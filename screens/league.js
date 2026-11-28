@@ -1191,7 +1191,7 @@ function membersView(C, fresh = false) {
   const again = () => league(gid, "members");
   bind(async ev => {
     if (await common(C, ev)) return;
-    if (roster && await rosterAct(ev)) return again();
+    if (roster && await rosterAct(ev, roster)) return again();
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;

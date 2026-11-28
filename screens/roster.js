@@ -1,13 +1,13 @@
-// A society whose members are kept on a list elsewhere (the Golf Goons' roster on golfgoons.org, src/goons.js on the
-// Worker). The Worker says so in the members answer, so this shows only for that society: founders keep the list here
-// as on the site, and nobody else can invite, take out or join round it.
+// A society whose members are kept on a list on its own site (src/society/ on the Worker, the Golf Goons' golfgoons.org).
+// The Worker says so in the members answer, with where the list is read, so this shows only for such a society: founders
+// keep the list here as on the site, and nobody else can invite, take out or join round it.
 import * as A from "../auth.js";
 import { esc, sect, toast, sheet, confirmSheet, plural } from "../ui.js";
 
 const host = roster => { try { return new URL(roster.site).host; } catch { return "its site"; } };
 
 /** The Worker's word on the roster, with every address on it for a founder, who alone may read them. */
-export const withList = async roster => roster && roster.founder ? { ...roster, list: (await A.api("/goons/roster")).roster } : roster;
+export const withList = async roster => roster && roster.founder ? { ...roster, list: (await A.api(roster.api)).roster } : roster;
 
 /** How somebody joins, and for a founder every address on the list with Remove, then Add. */
 export function rosterJoin(g, roster) {
@@ -26,7 +26,7 @@ export const rosterLeave = roster => roster.founder ? "" : `<div class="center l
 export const resignWords = g => ["Resign?", `Your address comes off the members list and you leave ${g.name}. Your rounds stay on its cards.`];
 
 /** The list's own buttons. Resolves true once the list changed, so the page draws it again. */
-export async function rosterAct(ev) {
+export async function rosterAct(ev, roster) {
   const b = ev.target.closest("[data-act=roster-add], [data-act=roster-out]");
   if (!b) return false;
   if (b.dataset.act === "roster-add") {
@@ -42,10 +42,10 @@ export async function rosterAct(ev) {
         f.querySelector("input").focus();
       } });
     if (v !== "ok") return false;
-    try { await A.api("/goons/roster", said); toast(`${said.name} is on the list`); return true; }
+    try { await A.api(roster.api, said); toast(`${said.name} is on the list`); return true; }
     catch (e) { toast(e.message, 5000); return false; }
   }
   if (!await confirmSheet(`Take ${b.dataset.name} off the list?`, "They leave the society. Their cards stay.", { label: "Take off", danger: true })) return false;
-  try { await A.api("/goons/roster/remove", { email: b.dataset.email }); toast("Taken off the list"); return true; }
+  try { await A.api(`${roster.api}/remove`, { email: b.dataset.email }); toast("Taken off the list"); return true; }
   catch (e) { toast(e.message, 5000); return false; }
 }
