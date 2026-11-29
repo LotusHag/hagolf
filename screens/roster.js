@@ -32,7 +32,7 @@ export async function rosterAct(ev, roster) {
   if (b.dataset.act === "roster-add") {
     const said = { name: "", email: "" };
     const v = await sheet({ title: "Add a member", lead: "They get an email asking them to sign in with this address.",
-      body: `<form id="rosteradd"><label>Name<input name="name" autocomplete="off"></label>
+      body: `<form id="rosteradd"><label>Name<input name="name" autocomplete="off" maxlength="80"></label>
         <label>The address they sign in with<input name="email" type="email" inputmode="email" autocapitalize="off" autocomplete="off"></label></form>`,
       actions: [{ label: "Add", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }],
       onOpen: (el, close) => {

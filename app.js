@@ -19,12 +19,31 @@ const undisturbed = () => !(document.activeElement && /^(INPUT|SELECT|TEXTAREA)$
   && !(document.querySelector(".thumbs, .progress, .sheet-wrap") || location.hash.startsWith("#join/"))
   && !(location.hash.startsWith("#score/") && Date.now() - lastTap < 2500);
 
+// A change held back while a sheet is open or a box is being typed in is drawn once that is over: the sheet closing
+// and the box losing focus are watched only while something is owed, and the score pad's pause runs out by itself.
+let owed = false, watch = null, timer = null;
+const settle = () => {
+  clearTimeout(timer);
+  if (owed && !undisturbed()) { timer = setTimeout(settle, 1500); return; }
+  if (watch) { watch.disconnect(); watch = null; }
+  if (owed) { owed = false; route(); }
+};
+const redraw = () => {
+  if (undisturbed()) { owed = false; return route(); }
+  owed = true;
+  if (!watch) { watch = new MutationObserver(() => setTimeout(settle, 0)); watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] }); }
+  clearTimeout(timer);
+  timer = setTimeout(settle, 1500);
+};
+document.addEventListener("focusout", () => setTimeout(settle, 0));
+window.addEventListener("hashchange", () => { owed = false; settle(); });
+
 // other phones' changes: redraw the current screen
 let lastSyncStatus = Y.sync.status;
 Y.onChange(({ changed, status }) => {
   const signedOutNow = Y.sync.status !== lastSyncStatus && (Y.sync.status === "signedout" || lastSyncStatus === "signedout");
   lastSyncStatus = Y.sync.status;
-  if ((changed || (signedOutNow && onHome())) && undisturbed()) route();
+  if (changed || (signedOutNow && onHome())) redraw();
 });
 S.setOnSave(Y.schedulePush);
 
@@ -60,9 +79,14 @@ S.takeAccountKeep(A.account());
 
 // What is waiting is asked for after every sync; the home screen and the bell redraw when it changes.
 N.onChange(() => { if (onHome() || location.hash === "#updates") route(); else { const b = document.querySelector(".top .iconbtn[href='#updates']"); if (b) route(); } });
-Y.onChange(({ changed }) => { if (changed) { N.refresh(); F.refresh(); B.refreshBrands().then(() => { if (undisturbed()) route(); }); } });
-A.onChange(() => { N.refresh(); F.refresh(); });
-if (A.signedIn()) { N.refresh(); F.refresh(); }
+// Notices and friends change on the server without any synced row changing (a place sent to my address, a friend
+// accepted elsewhere, an event called off), so they are asked after every pull and on coming back to the app, at
+// most twice a minute unless rows changed.
+let lastAsked = 0;
+const askAgain = (now = false) => { if (!now && Date.now() - lastAsked < 30_000) return; lastAsked = Date.now(); N.refresh(); F.refresh(); };
+Y.onChange(({ changed, status }) => { if (status) askAgain(!!changed); if (changed) B.refreshBrands().then(redraw); });
+A.onChange(() => askAgain(true));
+if (A.signedIn()) askAgain(true);
 Y.start();
 route();
 
@@ -70,4 +94,4 @@ route();
 // partner seats changed.
 const recheck = async () => { if (await A.recheck() && undisturbed()) route(); };
 recheck();
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") recheck(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { recheck(); askAgain(); } });

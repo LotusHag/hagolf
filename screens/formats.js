@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and the one place every standings table is computed.
 import * as S from "../store.js";
-import { esc, plural, safeCompute, ui } from "../ui.js";
-import { compute, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, leagueCards, tableMembers, fmtToPar, fix } from "../model.js";
+import { esc, plural, safeCompute, ui, sheet, ordinal } from "../ui.js";
+import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
   matchpts: "Matchplay (Stableford)", soccer: "Football table (stroke)", soccerpts: "Football table (Stableford)",
@@ -69,13 +69,13 @@ ${readsMatches(kind) ? `<p>${MATCH_ROUND}</p>` : "<p>A match play round does not
 
 export const FORMAT_NOTES = {
   stableford: "<b>Stroke play.</b> Everyone plays for their own score and nobody plays against anybody: each round gives you your Stableford points and this table adds them up. <b>Rds</b> is rounds played, <b>Wins</b> how often you had the most points on the day, <b>Avg</b> your points per round.",
-  stroke: "<b>Stroke play.</b> Each round counts the strokes you took against par, with no handicap, so −2 means two under. The lowest total wins. A round you did not finish a full card for counts nothing and is marked NR.",
+  stroke: "<b>Stroke play.</b> Each round counts the strokes you took against par, with no handicap, so −2 means two under, taken to 18 holes: a nine counts double. The table ranks on your average per 18 holes, lowest first, and equal averages go to whoever has more rounds with a score. <b>Rds</b> counts those rounds; a round you did not finish a full card for has no score and is marked NR beside your name.",
   match: "<b>Match play.</b> A match play round counts as the match that was played, with no handicap, side against side. On any other card, everyone out on it played a match against everyone else on it. Each hole goes to the fewest strokes taken, with no handicap, and whoever wins more holes wins the match. 2 points for a win, 1 each for a draw. <b>Up</b> is holes won minus holes lost across every match.",
   matchpts: "<b>Match play.</b> A match play round counts as the match that was played, with no handicap, side against side. On any other card, everyone out on it played a match against everyone else on it, and each hole goes to the higher Stableford points. Points stop at zero, so two ruined holes are halved where net scores would still separate them. 2 points for a win, 1 each for a draw. <b>Up</b> is holes won minus holes lost.",
   soccer: "<b>Match play, football table.</b> The same matches, each hole to the fewest strokes taken with no handicap, scored the way a football league is: 3 points for a win, 1 for a draw, nothing for a loss.",
   soccerpts: "<b>Match play, football table.</b> The same matches, each hole on the higher Stableford points, scored 3 for a win, 1 for a draw, nothing for a loss.",
-  gp: `<b>Stroke play.</b> Each card hands out points for where you finished on the day on Stableford points, as Formula 1 does: ${GP_POINTS.join(", ")} down the board and nothing after that. Equal points are separated by countback. Only this society's players count towards a position, so a guest cannot take the win off you.`,
-  gpstroke: `<b>Stroke play.</b> The same ${GP_POINTS.join(", ")} down the board, with the day finished on strokes against par with no handicap rather than on points, so the best card takes the win instead of the best points haul and a 9 and an 18 are ranked the same way. Equal scores are separated by countback on strokes. A card you did not finish has no position and scores nothing, marked NR.`,
+  gp: `<b>Stroke play.</b> Each card hands out points for where you finished on the day on Stableford points, as Formula 1 does: ${GP_POINTS.join(", ")} down the board and nothing after that. Equal points are separated by countback; golfers level on all of it share the place and split the points of the places they cover, so T1 of two is 21.5 each and a win for both. Only this society's players count towards a position, so a guest cannot take the win off you.`,
+  gpstroke: `<b>Stroke play.</b> The same ${GP_POINTS.join(", ")} down the board, with the day finished on strokes against par with no handicap rather than on points, so the best card takes the win instead of the best points haul and a 9 and an 18 are ranked the same way. Equal scores are separated by countback on strokes, and golfers level on all of it share the place and its points. A card you did not finish has no position and scores nothing, marked NR.`,
   elo: eloHow("elo"),
   elopts: eloHow("elopts"),
   elostroke: eloHow("elostroke"),
@@ -91,6 +91,21 @@ export const currentSeason = g => g.seasonStart ? seasonOf(g, S.today()) : null;
 export const shownSeason = g => g.seasonStart ? ui.season[g.id] ?? currentSeason(g) : null;
 export const inSeason = (g, date, season) => season === null || (!!date && seasonOf(g, date) === season);
 
+/** The bar over a society's pages that says which season they show, and opens the picker. */
+export const seasonBar = g => g.seasonStart ? `<button class="seasonbar" data-act="season"><span class="caps">Season</span><b class="num">${esc(seasonName(g, shownSeason(g)))}</b><span class="chev">›</span></button>` : "";
+
+/** Every season `rounds` were played in and the current one, newest first; true once one was picked. */
+export async function pickSeason(g, rounds) {
+  const years = [...new Set([currentSeason(g), ...rounds.filter(r => r.date).map(r => seasonOf(g, r.date))])].sort((a, b) => b - a);
+  const v = await sheet({ title: "Season",
+    body: `<div class="fmtpicks">${years.map(y => `<button class="fmtpick${y === shownSeason(g) ? " on" : ""}" data-sheet="${y}">
+      <span><b>${esc(seasonName(g, y))}</b><small>${plural(rounds.filter(r => r.date && seasonOf(g, r.date) === y).length, "round")}</small></span></button>`).join("")}</div>`,
+    actions: [{ label: "Cancel", value: "no" }] });
+  if (!v || v === "no") return false;
+  ui.season[g.id] = Number(v);
+  return true;
+}
+
 /** A society's finished rounds, in one season when it keeps them; `null` is every round. */
 export function seasonRounds(g, season = currentSeason(g)) {
   const ids = new Set(S.leagueRoundIds(g.id));
@@ -102,16 +117,50 @@ export function leagueResults(g, season = currentSeason(g)) {
   const matches = S.cleanFormats(g.formats).some(readsMatches);
   const Ms = [];
   for (const r of seasonRounds(g, season).filter(r => matches || !isMatchFormat(r.format))) {
-    const M = safeCompute(compute, r, true);   // a league counts claimed contacts as one golfer, not one per address book
+    // a league counts claimed contacts as one golfer, not one per address book; seats in the server's order, as the public board has them
+    const M = safeCompute(computeLeaving, { ...r, entries: inSeatOrder(r.entries) }, true);
     if (M) Ms.push(M);
   }
   const members = tableMembers(Ms, g.membersOnly ? S.tableCountingOf(g) : null);
   return { Ms, members, S: standings(Ms, members, g.bestN) };
 }
 
+/** The tables that count no handicap: a golfer left out for want of one still plays in them, off M.gross. */
+export const GROSS_KINDS = new Set(["stroke", "gpstroke", "match", "soccer", "elostroke", "elomatch"]);
+const grossOf = M => M.gross ? Object.assign({}, M.gross, { id: M.id }) : M;
+export const forTable = (Ms, kind) => GROSS_KINDS.has(kind) ? Ms.map(grossOf) : Ms;
+
+/**
+ * The golfers a set of rounds could not score, once each, and only those the table would count. `kind` is the table;
+ * `season` the rounds their numbers are counted over, so one day's line numbers a golfer as the season's tables do.
+ */
+export function leftOut(Ms, members, kind = null, season = Ms) {
+  const seen = new Map();
+  for (const x of forTable(Ms, kind).flatMap(M => M.left || [])) if (!seen.has(x.id ?? x.name) && (!members.since || members.since.has(x.id))) seen.set(x.id ?? x.name, x);
+  return numbered([...seen.values()], season);
+}
+
+/** Rows of a society's golfers with erased ones numbered (apartRemoved) and two of one name given `twin` (markTwins), as every table numbers them. */
+export const numbered = (rows, MsIn) => { const Ms = forTable(MsIn, "stroke"); return markTwins(apartRemoved(rows, Ms), Ms); };
+
+/** One quiet line naming who a board left out and why, so a missing day is never a mystery. */
+export function leftLine(left, fix = "") {
+  if (!left || !left.length) return "";
+  const said = x => x.name.startsWith(REMOVED) && x.why.startsWith(REMOVED) ? REMOVED : x.name;   // apartRemoved numbered the name, not the reason
+  const why = x => (x.why.startsWith(`${said(x)}:`) ? x.why.slice(said(x).length + 1) : x.why.slice(said(x).length)).replace(/;.*$/, "").trim();
+  return `<p class="muted small leftout">Left out: ${left.map(x => `${nameHtml(x)} (${esc(why(x))})`).join(" · ")}.${fix}</p>`;
+}
+
 /** The standings for one way of scoring a league. Every screen and every poster goes through here. */
 export function standingsFor(g, MsIn, members, kind) {
-  const Ms = forKind(MsIn, kind);
+  const Sx = tableFor(g, forKind(forTable(MsIn, kind), kind), members, kind);
+  return { ...Sx, rows: numbered(Sx.rows, MsIn) };
+}
+
+/** A golfer's name as a table shows it, with the quiet number that tells two of the same name apart (markTwins). */
+export const nameHtml = r => `${esc(r.name)}${r.twin ? ` <span class="muted small">(${r.twin})</span>` : ""}`;
+
+function tableFor(g, Ms, members, kind) {
   if (kind === "stroke") return strokeStandings(Ms, members, g.bestN);
   if (kind in GP_BASIS) return gpStandings(Ms, members, g.bestN, GP_POINTS, GP_BASIS[kind]);
   if (kind in MATCH_BASIS) return matchStandings(Ms, members, kind.startsWith("soccer") ? 3 : 2, 1, MATCH_BASIS[kind]);
@@ -119,13 +168,19 @@ export function standingsFor(g, MsIn, members, kind) {
   return standings(Ms, members, g.bestN);
 }
 
+export { REMOVED };
+
+/** A table place as it is shown: "T5" when it is shared, and the ordinal ("5th") or the bare number otherwise. */
+export const placeText = r => `${r.tied ? "T" : ""}${r.place}`;
+export const placeOrdinal = r => r.tied ? `T${r.place}` : ordinal(r.place);
+
 /**
  * The most recent day, and the table as it stood before it. A league counts by the day, so the question
  * "did I move?" is the same table run again over everything but the last card -- which works for every way
  * of scoring without any of them knowing about it, and needs nothing stored.
  */
 export function sinceLast(g, MsIn, members, kind) {
-  const Ms = forKind(MsIn, kind);
+  const Ms = forKind(forTable(MsIn, kind), kind);
   const cards = leagueCards(Ms).filter(c => c.date);
   if (!cards.length) return null;
   // the unit is the day, not the card: one Sunday split over two loops is two cards and one outing, so
@@ -167,7 +222,7 @@ export const climbs = kind => kind !== "stroke";
 /** What a player's line in a league's table is worth, in that league's own units. */
 export function standingValue(kind, r) {
   if (kind in ELO_BASIS) return `${Math.round(r.score)} pts`;
-  if (kind === "stroke") return r.played ? fmtToPar(r.counted) : "–";
+  if (kind === "stroke") return r.played ? fmtParAvg(r.counted) : "–";
   if (kind in MATCH_BASIS) return `${r.points} pts`;
   return `${r.counted} pts`;
 }
@@ -191,9 +246,10 @@ export function boardLine(kind, r, g) {
   }
   if (kind === "stroke") {
     const nr = r.nr ? ` · ${plural(r.nr, "no return")}` : "";
-    if (!r.played) return { value: "–", unit: g.bestN ? `best ${g.bestN}` : "to par", sub: r.nr ? `no card returned${nr}` : "no cards yet" };
-    return { value: fmtToPar(r.counted), unit: g.bestN ? `best ${g.bestN}` : "to par",
-      sub: `${cards(r.played)} · ${fmtToPar(r.avg)} avg${r.wins ? ` · ${plural(r.wins, "win")}` : ""}${nr}` };
+    const unit = g.bestN ? `best ${g.bestN} per 18` : "per 18";
+    if (!r.played) return { value: "–", unit, sub: r.nr ? `no card returned${nr}` : "no cards yet" };
+    return { value: fmtParAvg(r.counted), unit,
+      sub: `${cards(r.played)}${g.bestN ? ` · ${fmtParAvg(r.avg)} over all` : ""}${r.wins ? ` · ${plural(r.wins, "win")}` : ""}${nr}` };
   }
   if (kind in GP_BASIS) {
     const nr = r.nr ? ` · ${r.nr} scored nothing` : "";
@@ -203,6 +259,12 @@ export function boardLine(kind, r, g) {
   return { value: String(r.counted), unit: g.bestN ? `best ${g.bestN}` : "pts",
     sub: `${cards(r.played)} · ${fix(r.avg)} avg${r.wins ? ` · ${plural(r.wins, "win")}` : ""}` };
 }
+
+/** How each table splits a tie, in the order its standings sort does. */
+export const tieWords = kind => kind === "stroke" ? "Equal averages go to whoever has more rounds with a score, then the best round."
+  : kind in MATCH_BASIS ? "Equal points go to more holes up, then more matches won."
+  : kind in GP_BASIS ? "Equal points go to more wins, then the best day."
+  : "Equal totals go to the higher average, then the best round.";
 
 /** The value a table is actually ordered on, so the screen can tell when two rows were split on countback. */
 export const decidingValue = (kind, r) => kind in MATCH_BASIS ? r.points : kind in ELO_BASIS ? Math.round(r.score) : r.counted;
@@ -247,13 +309,22 @@ export function matchSentence(m) {
 
 export function dayBoard(kind, card) {
   const basis = dayBasis(kind);
-  const rows = [...(card.stbl_board || [])];
-  if (basis === "points") return { basis, rows, value: p => String(p.pts), unit: "pts" };
-  const par = card.course_par ?? 0, field = basis === "gross" ? "gross" : "net";
-  const net = p => (p[field] === null || p[field] === undefined ? null : p[field] - par);
-  rows.sort((a, b) => { const x = net(a), y = net(b); return x === null ? (y === null ? 0 : 1) : y === null ? -1 : x - y; });
-  return { basis, rows, value: p => net(p) === null ? "NR" : fmtToPar(net(p)), unit: field, key: net };
+  const rows = [...(card.stbl_board || [])], key = dayKey(card, basis);
+  if (basis === "points") return { basis, rows, value: p => String(p.pts), unit: "pts", key };
+  const par = card.course_par ?? 0;
+  const net = p => basis === "gross" ? p.topar ?? null : p.net === null || p.net === undefined ? null : p.net - par;
+  const back = p => net(p) === null || p.nr;
+  rows.sort((a, b) => back(a) - back(b) || (back(a) ? 0 : cmpTuple(key(a), key(b))));
+  return { basis, rows, value: p => net(p) === null ? "NR" : fmtToPar(net(p)), unit: basis === "gross" ? "gross" : "net", key: p => back(p) ? null : key(p) };
 }
+
+/** A day's board as it is ranked: golfers level on the whole countback share a place (`place`, `tied`); no return has none. */
+export const dayPlaces = (D, board) => {
+  const done = board.filter(p => D.key(p) !== null);
+  return [...sharedPlaces(done, D.key), ...board.filter(p => D.key(p) === null).map(p => ({ ...p, place: null, tied: false }))];
+};
+/** Who won the day: everyone on the first place. */
+export const dayWinners = board => board.filter(p => p.place === 1);
 
 /**
  * Which row is this phone's. A league collapses a claimed contact into the account that claimed it, so my
@@ -268,13 +339,13 @@ export function standingsTable(kind, Sx, g, me, cls = "") {
   const mark = r => isMyRow(r, me) ? "acc" : "";
   if (!rows.length) return `<p class="muted center">Nothing to rank yet.</p>`;
   if (kind === "stableford") return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Rds</th><th>Wins</th><th>Best</th><th>Avg</th><th>${g.bestN ? `Best ${g.bestN}` : "Points"}</th></tr></thead>
-    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${r.place}</td><td class="l">${esc(r.name)}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best}</td><td>${fix(r.avg)}</td><td class="acc">${r.counted}</td></tr>`).join("")}</tbody></table>`;
+    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best}</td><td>${fix(r.avg)}</td><td class="acc">${r.counted}</td></tr>`).join("")}</tbody></table>`;
   if (kind in GP_BASIS) return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Rds</th><th>Wins</th><th>Best</th><th>Avg</th><th>${g.bestN ? `Best ${g.bestN}` : "Points"}</th></tr></thead>
-    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${r.place}</td><td class="l">${esc(r.name)}${r.nr ? ` <span class="muted small">(${r.nr} NR)</span>` : ""}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best}</td><td>${fix(r.avg)}</td><td class="acc">${r.counted}</td></tr>`).join("")}</tbody></table>`;
+    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}${r.nr ? ` <span class="muted small">(${r.nr} NR)</span>` : ""}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best}</td><td>${fix(r.avg)}</td><td class="acc">${r.counted}</td></tr>`).join("")}</tbody></table>`;
   if (kind in ELO_BASIS) return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Days</th><th>W</th><th>D</th><th>L</th><th>Peak</th><th>Last</th><th>Pts</th></tr></thead>
-    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${r.place}</td><td class="l">${esc(r.name)}</td><td>${r.played}</td><td>${r.won}</td><td>${r.drawn}</td><td>${r.lost}</td><td>${Math.round(r.peak)}</td><td>${r.last === null ? "–" : eloDelta(r.last)}</td><td class="acc">${Math.round(r.score)}</td></tr>`).join("")}</tbody></table>`;
-  if (kind === "stroke") return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Rds</th><th>Wins</th><th>Best</th><th>Avg</th><th>${g.bestN ? `Best ${g.bestN}` : "To par"}</th></tr></thead>
-    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${r.place}</td><td class="l">${esc(r.name)}${r.nr ? ` <span class="muted small">(${r.nr} NR)</span>` : ""}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best === null ? "–" : fmtToPar(r.best)}</td><td>${r.played ? fmtToPar(Math.round(r.avg * 10) / 10) : "–"}</td><td class="acc">${r.played ? fmtToPar(r.counted) : "–"}</td></tr>`).join("")}</tbody></table>`;
+    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}</td><td>${r.played}</td><td>${r.won}</td><td>${r.drawn}</td><td>${r.lost}</td><td>${Math.round(r.peak)}</td><td>${r.last === null ? "–" : eloDelta(r.last)}</td><td class="acc">${Math.round(r.score)}</td></tr>`).join("")}</tbody></table>`;
+  if (kind === "stroke") return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Rds</th><th>Wins</th><th>Best</th><th>Avg</th><th>${g.bestN ? `Best ${g.bestN}` : "Per 18"}</th></tr></thead>
+    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}${r.nr ? ` <span class="muted small">(${r.nr} NR)</span>` : ""}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best === null ? "–" : fmtParAvg(r.best)}</td><td>${r.played ? fmtParAvg(r.avg) : "–"}</td><td class="acc">${r.played ? fmtParAvg(r.counted) : "–"}</td></tr>`).join("")}</tbody></table>`;
   return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>P</th><th>W</th><th>D</th><th>L</th><th>Up</th><th>Pts</th></tr></thead>
-    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${r.place}</td><td class="l">${esc(r.name)}</td><td>${r.played}</td><td>${r.won}</td><td>${r.drawn}</td><td>${r.lost}</td><td>${r.up > 0 ? "+" : ""}${r.up}</td><td class="acc">${r.points}</td></tr>`).join("")}</tbody></table>`;
+    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}</td><td>${r.played}</td><td>${r.won}</td><td>${r.drawn}</td><td>${r.lost}</td><td>${r.up > 0 ? "+" : ""}${r.up}</td><td class="acc">${r.points}</td></tr>`).join("")}</tbody></table>`;
 }

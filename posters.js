@@ -7,7 +7,7 @@
 // stand side by side or one under the other. What a column contains and how a row is ranked never varies.
 import { house, caps, note, posChip, outcomeBar, legend, on, rowBand, isPhone, brandTitle, brandDate } from "./draw.js";
 import { sheet, block, blockAxes, heading, headingIn, dense } from "./sheet.js";
-import { fmtToPar, fmtSigned, fmtHcp, fix, netBoard } from "./model.js";
+import { fmtToPar, fmtParAvg, fmtSigned, fmtHcp, fix, netBoard } from "./model.js";
 
 const ROW_IN = 0.5;
 const sum = xs => xs.reduce((a, b) => a + b, 0);
@@ -20,10 +20,13 @@ export function presentOutcomes(T, rows) {
 const col = (title, x0, x1, draw, ha = "center", legendItems = null) => ({ title, x0, x1, draw, ha, legend: legendItems });
 const cx = c => c.ha === "left" ? c.x0 : c.ha === "right" ? c.x1 : (c.x0 + c.x1) / 2;
 
+/** A golfer's name as the tables show it, with the number that tells two of one name apart (markTwins). */
+const shownName = r => r.twin ? `${r.name} (${r.twin})` : r.name;
+
 function dName(ax, c, y, r) {
   const T = ax.fig.T;
   if (isPhone(T)) return dNamePhone(ax, c, y, r);
-  const w = ax.text(c.x0, y, r.name, { size: c.size || 15, family: "display", color: T.INK, va: "center" });
+  const w = ax.text(c.x0, y, shownName(r), { size: c.size || 15, family: "display", color: T.INK, va: "center" });
   if (r.penalty_total) {
     const x = c.x0 + w / ax.wIn * (ax.xlim[1] - ax.xlim[0]) + 0.15;
     ax.rbox(x, y - 0.14, 0.66, 0.28, T.BRONZE, 0.05);
@@ -42,12 +45,12 @@ const badgeW = (ax, r) => r.penalty_total ? ax.textWidth(`pen +${r.penalty_total
 
 /** One size for a phone's name column, never under the floor, leaving room for a pen badge on the rows that carry one. */
 const phoneNameSize = (ax, c, rows) =>
-  Math.min(...rows.map(r => ax.fitSize([r.name], c.x1 - c.x0 - badgeW(ax, r), PH.name, PH.nameMin)));
+  Math.min(...rows.map(r => ax.fitSize([shownName(r)], c.x1 - c.x0 - badgeW(ax, r), PH.name, PH.nameMin)));
 
 // A name too long at the floor wraps where the row has room, and is cut short where figures sit under it.
 function dNamePhone(ax, c, y, r) {
   const T = ax.fig.T, room = c.x1 - c.x0 - badgeW(ax, r);
-  let s = r.name;
+  let s = shownName(r);
   if (ax.textWidth(s, c.size, "display") > room && !c.wrap) {
     while (s.length > 1 && ax.textWidth(s + "…", c.size, "display") > room) s = s.slice(0, -1);
     s = s.trimEnd() + "…";
@@ -110,7 +113,7 @@ function drawTable(ax, cols, rows, W, { rowH = 1, key = null } = {}) {
     if (c.draw.isName) {
       const reserve = rows.some(r => r.penalty_total) ? 0.8 : 0;
       if (ph) [c.size, c.wrap] = [phoneNameSize(ax, c, rows), rowH === 1];
-      else c.size = ax.fitSize(rows.map(r => r.name), c.x1 - c.x0 - reserve, 15);
+      else c.size = ax.fitSize(rows.map(shownName), c.x1 - c.x0 - reserve, 15);
     }
     if (c.line === 1) continue;   // a second-line column is explained by the key, not by a head of its own
     ax.text(cx(c), 0.55, caps(T, c.title), { size: 9, family: "display", color: T.INK_3, ha: c.ha, va: "center" });
@@ -181,7 +184,8 @@ function pointsMeter(scaleMax, level, key = "pts") {
 
 // ---------------------------------------------------------------- posters
 export function grossLeaderboard(M, T) {
-  const rows = M.gross_board, n = M.n, N = M.field;
+  // a golfer with no handicap still has a gross round: the gross copy keeps them
+  const G = M.gross || M, rows = G.gross_board, n = M.n, N = G.field;
   const finished = rows.filter(p => p.gross !== null).map(p => p.gross);
   const W = 10;
   const [cols, opts] = isPhone(T) ? grossPhone(T, rows, n) : [[
@@ -440,7 +444,7 @@ export function eventPoster(D, T) {
 
 /** One sheet with both boards, for the clubhouse wall. Two columns wherever the family will allow them. */
 export function bothBoards(M, T) {
-  const gRows = M.gross_board, sRows = M.stbl_board, n = M.n, N = M.field;
+  const gRows = (M.gross || M).gross_board, sRows = M.stbl_board, n = M.n, N = M.field;
   const level = 2 * n, bestPts = Math.max(...sRows.map(p => p.pts));
   const scaleMax = Math.max(level + 6, 3 * Math.ceil((bestPts + 2) / 3));
   const hcpTitle = M.allowance === 100 ? "Hcp" : `Hcp (${M.allowance}%)`;
@@ -666,13 +670,13 @@ export function standingsPoster(S, group, T, kind = "stableford") {
     cols = [pos, col("Player", 1.15, 4.6, dName, "left"),
       num("Rounds", 4.6, 5.4, r => String(r.played)), num("Wins", 5.5, 6.2, r => String(r.wins)),
       num("Best", 6.3, 7.1, r => r.best === null ? "–" : fmtToPar(r.best)),
-      num("Avg", 7.2, 8.1, r => r.played ? fmtToPar(Math.round(r.avg * 10) / 10) : "–"),
-      col(S.bestN > 0 ? `Best ${S.bestN}` : "To par", 8.2, 9.95, dVal(r => r.played ? fmtToPar(r.counted) : "–", 22, (r, T) => T.ACCENT, "display"))];
-    total = [S.bestN > 0 ? `Best ${S.bestN}` : "To par", r => r.played ? fmtToPar(r.counted) : "–"];
+      num("Avg", 7.2, 8.1, r => r.played ? fmtParAvg(r.avg) : "–"),
+      col(S.bestN > 0 ? `Best ${S.bestN}` : "To par", 8.2, 9.95, dVal(r => r.played ? fmtParAvg(r.counted) : "–", 22, (r, T) => T.ACCENT, "display"))];
+    total = [S.bestN > 0 ? `Best ${S.bestN}` : "To par", r => r.played ? fmtParAvg(r.counted) : "–"];
     pairs = r => [["rounds", r.played], ["wins", r.wins], ["best", r.best === null ? "–" : fmtToPar(r.best)],
-      ["avg", r.played ? fmtToPar(Math.round(r.avg * 10) / 10) : "–"]];
-    right = "Strokes against par, no handicap";
-    tiles = [[rows.length, "players"], [rounds.length, "rounds"], [fmtToPar(lead), "the leader", T.ACCENT]];
+      ["avg", r.played ? fmtParAvg(r.avg) : "–"]];
+    right = "Strokes against par per 18 holes, no handicap";
+    tiles = [[rows.length, "players"], [rounds.length, "rounds"], [rows.length && rows[0].played ? fmtParAvg(lead) : "–", "the leader", T.ACCENT]];
   } else if (kind.startsWith("match") || kind.startsWith("soccer")) {
     const maxPts = Math.max(1, ...rows.map(r => r.points));
     const scaleMax = 5 * Math.ceil((maxPts + 1) / 5);

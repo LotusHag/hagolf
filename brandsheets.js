@@ -3,7 +3,7 @@
 // read the same models the posters do (compute, standingsFor) and the brand draw.js holds (setBrand/brandNow).
 import { Fig, on, mix, isPhone, PHONE_W, brandNow, logoFit, drawLogo, drawQR, qrIn, scoreGlyph } from "./draw.js";
 import { inchAxes } from "./sheet.js";
-import { fmtToPar } from "./model.js";
+import { fmtParAvg } from "./model.js";
 
 export const BRAND_STYLES = {
   dayout: [{ key: "crest", name: "Crest" }, { key: "banner", name: "Banner" }, { key: "podium", name: "Podium" }, { key: "ticket", name: "Ticket" }],
@@ -548,7 +548,7 @@ export function leagueSheet(Sx, g, T, kind, style) {
   const line = [title, `${rounds.length} round${rounds.length === 1 ? "" : "s"}`, (B && B.date) || span].filter(Boolean).join(SEP);
   const match = kind.startsWith("match") || kind.startsWith("soccer"), elo = kind.startsWith("elo");
   const label = elo ? "Points" : match ? "Points" : kind === "stroke" ? (Sx.bestN > 0 ? `Best ${Sx.bestN}` : "To par") : Sx.bestN > 0 ? `Best ${Sx.bestN}` : "Points";
-  const value = r => elo ? String(Math.round(r.score)) : match ? String(r.points) : kind === "stroke" ? (r.played ? fmtToPar(r.counted) : "–") : String(r.counted);
+  const value = r => elo ? String(Math.round(r.score)) : match ? String(r.points) : kind === "stroke" ? (r.played ? fmtParAvg(r.counted) : "–") : String(r.counted);
   const rows = Sx.rows.map(r => ({ place: r.place, name: r.name, value: value(r), aside: r.played }));
   // a table reads equal figures as an equal place, =4 and =4, the way a society's noticeboard does
   rows.forEach((r, i) => {

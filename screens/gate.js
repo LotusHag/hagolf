@@ -5,15 +5,18 @@ import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
-import { page, bind, toast, esc, go, ui, parseHI, hiOk, sheet, firstName, avatar, plural, takeIntent, appBase, qrHtml, atDoor, installRoute, isAndroid, shortDate, courseBy, courseTitle, redraw } from "../ui.js";
+import { page, bind, toast, esc, go, ui, parseHI, hiOk, sheet, firstName, avatar, plural, takeIntent, peekIntent, rememberIntent, appBase, qrHtml, atDoor, installRoute, isAndroid, shortDate, courseBy, courseTitle, redraw } from "../ui.js";
 import { fmtIndex } from "../model.js";
 import { buildRound, courseOf } from "./public.js";
 import { isNative, plugin } from "../native.js";
 
+/** Where a link asked to go, if it is a screen worth going on to after signing in. */
+export const onward = h => typeof h === "string" && /^#[a-z]+(\/|$)/.test(h) && !/^#(welcome|signin|addemail|get|home)(\/|$)/.test(h);
+
 /** Where to go once signed in and named: whatever a link asked for, otherwise home. */
 export function landed() {
   const intent = takeIntent();
-  const to = intent && /^#(join|add|you|card|board|league|review)\//.test(intent) ? intent : "#home";
+  const to = onward(intent) ? intent : "#home";
   // the gate was drawn under the link's own hash, and going to the hash already there fires nothing
   if (location.hash === to) redraw(); else go(to);
 }
@@ -22,6 +25,8 @@ export function landed() {
 function settle(a) {
   if (!a || !a.name) return welcome();
   S.linkMe(a);
+  S.setSetting("nameHint", null);
+  ui.maybeMe = undefined;
   landed();
 }
 
@@ -122,30 +127,45 @@ function gate() {
   page("Hagolf", `<div class="gate">
       <div class="gatemark">Hagolf</div>
       <p class="tag">Score rounds, keep societies with friends, make the posters.</p>
-      <div class="card"><div id="gbtn"></div><div id="abtn"></div>
-        ${ui.authMethods.includes("email") ? `<form id="signinf"><label>Email<input name="email" type="email" inputmode="email" autocapitalize="off" autocomplete="email" placeholder="you@example.com" required></label>
-          <button class="btn primary wide" type="submit" style="margin-top:12px">Email me a code</button></form>` : ""}
-        ${ui.signinEmail ? `<form id="codef"><p class="muted small">A code went to <b>${esc(ui.signinEmail)}</b>.</p><label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="btn primary wide" type="submit" style="margin-top:12px">Sign in</button></form>` : ""}
-        <p id="gnone" class="muted small" hidden>Signing in is not set up on this backend yet.</p></div>
+      ${signinCard()}
       <p class="legal">By continuing you agree to the <a href="#legal/terms">terms</a> and the <a href="#legal/privacy">privacy policy</a>. Only your name is ever shown to other people.</p>
       ${atDoor() ? `<p class="small"><a href="#get">Put Hagolf on this phone ›</a></p>` : ""}
     </div>`, { bare: true });
-  googleButton(settle);
+  bindSignin(settle, gate, peekIntent());
+}
+
+/** The ways in, on the gate and on a link's own page: Google's and Apple's buttons where offered, and the emailed code. */
+const signinCard = () => `<div class="card"><div id="gbtn"></div><div id="abtn"></div>
+  ${ui.authMethods.includes("email") ? `<form id="signinf"><label>Email<input name="email" type="email" inputmode="email" autocapitalize="off" autocomplete="email" placeholder="you@example.com" value="${esc(ui.signinEmail || "")}" required></label>
+    <button class="btn ${ui.signinEmail ? "" : "primary "}wide" type="submit" style="margin-top:12px">${ui.signinEmail ? "Send a new code" : "Email me a code"}</button></form>` : ""}
+  ${ui.signinEmail ? `<form id="codef"><p class="muted small">A code went to <b>${esc(ui.signinEmail)}</b>. Type it here, or tap the link in the email.</p><label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="btn primary wide" type="submit" style="margin-top:12px">Sign in</button></form>` : ""}
+  <p id="gnone" class="muted small" hidden>Signing in is not set up on this backend yet.</p></div>`;
+
+/**
+ * The card's forms. `next` is where a link was going: the emailed link carries it, and it is remembered here too,
+ * so the code typed on this phone arrives there as well.
+ */
+function bindSignin(settleFn, redraw, next) {
+  googleButton(settleFn, redraw);
   const signinf = document.getElementById("signinf");
   if (signinf) signinf.addEventListener("submit", async ev => {
     ev.preventDefault();
-    const email = ev.target.email.value.trim();
-    try { await A.request(email); } catch (e) { return toast(`Could not send it: ${e.message}`, 6000); }
+    const b = signinf.querySelector("button"), email = ev.target.email.value.trim();
+    b.disabled = true;
+    try { await A.request(email, onward(next) ? next : null); } catch (e) { b.disabled = false; return toast(`Could not send it: ${e.message}`, 6000); }
+    if (onward(next)) rememberIntent(next);
     ui.signinEmail = email;
-    gate();
+    redraw();
   });
   const codef = document.getElementById("codef");
   if (codef) codef.addEventListener("submit", async ev => {
     ev.preventDefault();
+    const b = codef.querySelector("button");
+    b.disabled = true;
     let a;
-    try { a = await A.finishCode(ui.signinEmail, ev.target.code.value); } catch (e) { return toast(e.message, 6000); }
+    try { a = await A.finishCode(ui.signinEmail, ev.target.code.value); } catch (e) { b.disabled = false; return toast(e.message, 6000); }
     ui.signinEmail = null;
-    settle(a);
+    settleFn(a);
   });
 }
 
@@ -158,7 +178,7 @@ function onboarding(acct) {
       <h1>${acct.name ? "Is this you?" : "What is your name?"}</h1>
       <p class="lead">This is how you appear to the people you play with. Never your email.</p>
       <form id="mef" class="card">
-        <label>Your name<input name="name" autocapitalize="words" autocomplete="name" value="${esc(acct.name || S.state.settings.nameHint || "")}" placeholder="e.g. Anne-Fleur van 't Hof" required></label>
+        <label>Your name<input name="name" autocapitalize="words" autocomplete="name" maxlength="80" value="${esc(acct.name || S.state.settings.nameHint || "")}" placeholder="e.g. Anne-Fleur van 't Hof" required></label>
         <div class="two"><label>Handicap index <span class="muted">(optional)</span><input name="hi" inputmode="decimal" placeholder="18,4 or +2.1" value="${acct.hi !== null && acct.hi !== undefined ? esc(fmtIndex(Number(acct.hi))) : ""}"></label>
         <label>Rating<select name="gender"><option value="m" ${acct.gender !== "f" ? "selected" : ""}>Men's</option><option value="f" ${acct.gender === "f" ? "selected" : ""}>Women's</option></select></label></div>
         <button class="btn primary wide" type="submit" style="margin-top:16px">That's me</button>
@@ -172,6 +192,7 @@ function onboarding(acct) {
     const raw = f.hi.value.trim();
     const hi = raw ? parseHI(raw) : null;
     if (raw && !hiOk(hi)) return toast("Handicap index between +10 and 54, e.g. 18,4");
+    if (!acct.name) S.setSetting("movedSeen", 1);   // a new account has nothing that moved
     try { settle(await A.update({ name, hi, gender: f.gender.value })); } catch (e) { toast(e.message, 5000); }
   });
   bind(async ev => {
@@ -286,12 +307,17 @@ function otherWays(cfg, settleFn) {
   return apple || passkey;
 }
 
-/** The emailed link, tapped on this phone: `#signin/<token>`. */
-export async function signin(token) {
+/** The emailed link, tapped on this phone: `#signin/<token>`, then where the link that asked for it was going. */
+// the token this page already took: the screen is drawn again while the hash still holds it, and the first call draws what follows
+let signingWith = null;
+export async function signin(token, next) {
   if (!token) return welcome();
+  if (token === signingWith) return;
+  signingWith = token;
+  if (onward(next)) rememberIntent(next);
   page("Signing in…", `<p class="muted center">One moment…</p>`, { back: "" });
   let a;
-  try { a = await A.finish(token); } catch (e) { toast(`Could not sign in: ${e.message}`, 6000); return go("#welcome"); }
+  try { a = await A.finish(token); } catch (e) { signingWith = null; toast(`Could not sign in: ${e.message}`, 6000); return go("#welcome"); }
   settle(a);
 }
 
@@ -301,15 +327,19 @@ export async function signin(token) {
  */
 export function previewPage(title, body, intent) {
   const draw = () => {
+    const how = ui.authMethods.includes("email") ? "an email address" : isNative() ? "your Apple ID" : "a Google account";
     page(title, `<div class="gate"><div class="gatemark">Hagolf</div><div class="card preview">${body}</div>
-      <div class="card"><div id="gbtn"></div><div id="abtn"></div><p id="gnone" class="muted small" hidden>Signing in is not set up on this backend yet.</p></div>
-      <p class="legal">You only need ${isNative() ? "your Apple ID" : "a Google account"} and a name. <a href="#legal/privacy">Privacy</a></p></div>`, { bare: true });
-    googleButton(a => {
-      if (!a || !a.name) return welcome();
+      ${signinCard()}
+      <p class="legal">You only need ${how} and a name. <a href="#legal/privacy">Privacy</a></p></div>`, { bare: true });
+    bindSignin(a => {
+      // a new account names itself first, and the name step then goes on to the link
+      if (!a || !a.name) { rememberIntent(intent); return welcome(); }
       S.linkMe(a);
+      S.setSetting("nameHint", null);
+      takeIntent();
       // the link is usually still the hash, and assigning the same hash fires nothing
       if (location.hash === intent) dispatchEvent(new HashChangeEvent("hashchange")); else go(intent);
-    }, draw);
+    }, draw, intent);
   };
   draw();
 }
@@ -329,6 +359,7 @@ export async function join(arg) {
   let r;
   try { r = await F.joinLeague(token); } catch (e) { toast(e.message, 6000); return go("#leagues"); }
   await Y.pull();
+  ui.maybeMe = undefined;   // the society's cards are readable now, so Home asks again who I may be
   if (r.candidates && r.candidates.length) await claimSheet(r.league.id, r.candidates);
   toast(`You are in ${r.league.name}`);
   go(`#league/${r.league.id}`);
@@ -394,6 +425,7 @@ export async function claimSheet(leagueId, candidates) {
     await F.claim(leagueId, c.id, ticks.not);
     toast(`You are ${c.name} here`);
     await Y.pull();
+    ui.maybeMe = undefined;
   } catch (e) { toast(e.message, 5000); }
 }
 
@@ -418,8 +450,10 @@ function golferCards(P) {
     let pts = null;
     try { const M = course && buildRound(card, card.round, card.entries, card.scores, course); const me = M && M.players.find(x => x.id === card.you); pts = me ? me.pts : null; } catch (e) { /* the card still lists */ }
     const others = card.entries.filter(e => e.id !== card.you).map(e => firstName(e.name));
-    return { key: card.key, title: course ? course.name : card.round.name,
-      sub: [card.round.date ? shortDate(card.round.date) : "", others.length ? `with ${others.join(", ")}` : "", pts !== null ? `${pts} pts` : ""].filter(Boolean).join(" · ") };
+    // the round's own name first: two cards on one course are told apart by it, not only by the date
+    const where = course ? course.name : "", title = card.round.name || where;
+    return { key: card.key, title,
+      sub: [where !== title ? where : "", card.round.date ? shortDate(card.round.date) : "", others.length ? `with ${others.join(", ")}` : "", pts !== null ? `${pts} pts` : ""].filter(Boolean).join(" · ") };
   });
 }
 
@@ -432,6 +466,7 @@ export async function you(token) {
   catch (e) { const gone = `<h3>This link has been used</h3><p class="muted">Ask for a new one, or sign in: rounds already yours are waiting.</p>`; return A.signedIn() ? (toast("This link has been used", 5000), go("#home")) : previewPage("Your rounds", gone, "#home"); }
   const head = `<h3>${P.by ? `${esc(P.by)} kept your score` : "Your scores"}</h3><p class="muted">${plural(P.cards.length, "round")} as ${esc(P.name)}</p>`;
   const cards = golferCards(P);
+  if (!A.signedIn()) S.setSetting("nameHint", P.name);
   if (!A.signedIn()) return previewPage("Your rounds", `${head}<div class="list">${cards.map(c => `<div><div><div class="name">${esc(c.title)}</div><div class="muted small">${esc(c.sub)}</div></div></div>`).join("")}</div>`, `#you/${token}`);
   page("Your rounds", `<div class="card">${head}${cards.length > 1 ? `<p class="muted small">Untick any round that was somebody else.</p>` : ""}</div>${cardTicks(cards, true)}
     <div class="btnrow"><button class="btn primary" data-act="mine">These are mine</button><button class="btn" data-act="not">Not me</button></div>`, { back: "#home" });
@@ -445,6 +480,7 @@ export async function you(token) {
     try {
       const r = await F.openGolfer(token, ticks.not);
       await Y.pull();
+      ui.maybeMe = undefined;
       toast(`${plural(r.rounds, "round")} added to yours`);
       go("#stats/rounds");
     } catch (e) { b.disabled = false; toast(e.message, 5000); }

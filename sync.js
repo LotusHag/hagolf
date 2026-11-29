@@ -8,6 +8,8 @@ import * as A from "./auth.js";
 
 const ts = s => s ? new Date(s).getTime() : 0;  // Postgres returns +00:00, phones write Z: compare as numbers
 const iso = s => s ? new Date(s).toISOString() : s;
+// a json column once served as text came back encoded twice, or more; undone wherever it is read or sent
+const decoded = v => { while (typeof v === "string") { try { v = JSON.parse(v); } catch { return null; } } return v; };
 const dev = () => S.state.settings.deviceId;
 /** Newest updated_at wins; on an exact tie the higher device id wins, the same rule the server applies, so every phone converges. */
 const newer = (row, existing) => ts(row.updated_at) > ts(existing.updated_at)
@@ -26,16 +28,30 @@ function roundFor(id) {
 
 const holesOf = c => c ? (c.par || []).length : 18;
 
+/** A plan with every pick in `mine` that `theirs` lacks or made earlier (plan.at holds when each was made); `theirs` itself when there is none. */
+function withPicks(theirs, mine) {
+  if (!theirs || !mine || !mine.through) return theirs;
+  const through = { ...(theirs.through || {}) }, at = { ...(theirs.at || {}) }, when = mine.at || {};
+  let more = false;
+  for (const [k, v] of Object.entries(mine.through)) {
+    if (k in through && String(when[k] || "") <= String(at[k] || "")) continue;
+    if (!same(through[k], v)) more = true;
+    through[k] = v;
+    if (when[k]) at[k] = when[k];
+  }
+  return more ? { ...theirs, through, at } : theirs;
+}
+
 /** Each table: rows to push for a set of keys, and how to apply an incoming row. */
 const TABLES = {
   players: {
     collect: keys => S.state.players.filter(p => keys.has(p.id)).map(p => ({ id: p.id, owner_account: p.owner || null,
       linked_account: p.linkedAccount || null, name: p.name, hi: p.hi, gender: p.gender || "m",
-      hi_updated: p.hiUpdated || null, aliases: p.aliases || [], created: p.created || null, deleted: !!p.deleted, updated_at: p.updated_at, device_id: dev() })),
+      hi_updated: p.hiUpdated || null, aliases: S.keptAliases(p.aliases), created: p.created || null, deleted: !!p.deleted, updated_at: p.updated_at, device_id: dev() })),
     apply(r) {
       const rec = { id: r.id, owner: r.owner_account || null, linkedAccount: r.linked_account || null,
         name: r.name, hi: r.hi === null ? null : Number(r.hi), gender: r.gender || "m", hiUpdated: iso(r.hi_updated),
-        aliases: r.aliases || [], created: r.created, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id };
+        aliases: r.aliases || [], created: r.created, erased: !!r.erased, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id };
       return lww(S.state.players, p => p.id === r.id, rec, r);
     },
   },
@@ -56,26 +72,49 @@ const TABLES = {
   events: {
     collect: keys => S.state.events.filter(e => keys.has(e.id)).map(e => ({ id: e.id, owner_account: e.owner || null, league_id: e.leagueId || null, name: e.name,
       format: e.format || "stableford", spots: e.spots || 0, open_to: e.openTo || "none", plan: e.plan || null, deleted: !!e.deleted, updated_at: e.updated_at, device_id: dev() })),
-    apply: r => lww(S.state.events, e => e.id === r.id, { id: r.id, owner: r.owner_account || null, leagueId: r.league_id || null, name: r.name, format: r.format || "stableford",
-      spots: Number(r.spots) || 0, openTo: r.open_to || "none", plan: r.plan || null, token: r.token || null, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
+    apply(r) {
+      // the plan comes whole, but each pick in it is kept by when it was made: a stale copy from another device of whoever
+      // runs it never undoes one, and the plan goes back up with what that copy dropped
+      const was = S.state.events.find(e => e.id === r.id), mine = !!was && (!was.owner || was.owner === S.myAccount());
+      const plan = mine ? withPicks(decoded(r.plan) || null, was.plan) : r.plan || null;
+      const took = lww(S.state.events, e => e.id === r.id, { id: r.id, owner: r.owner_account || null, leagueId: r.league_id || null, name: r.name, format: r.format || "stableford",
+        spots: Number(r.spots) || 0, openTo: r.open_to || "none", plan, token: r.token || null, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r);
+      if (!mine) return took;
+      const now = S.state.events.find(e => e.id === r.id), theirs = decoded(r.plan) || null;
+      // stamped after the copy it mends, whatever this phone's clock says, or the server keeps the copy
+      if (took) { if (plan !== theirs) { S.touch("events", now); if (ts(now.updated_at) <= ts(r.updated_at)) now.updated_at = new Date(ts(r.updated_at) + 1).toISOString(); } return true; }
+      const kept = withPicks(now.plan, theirs);
+      if (kept === now.plan) return false;
+      now.plan = kept;
+      S.touch("events", now);
+      return true;
+    },
   },
   // An event's field. Read only: places are filled through /event/*, which checks who is asking.
   event_spots: {
     collect: () => [],
     apply: r => lww(S.state.eventSpots, x => x.event_id === r.event_id && x.spot === r.spot, { event_id: r.event_id, spot: r.spot, golfer: r.golfer_id || null,
-      account: r.account_id || null, name: r.name, invited: !!r.invited, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
+      account: r.account_id || null, name: r.name, invited: !!r.invited, erased: !!r.erased, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
   },
+  // `live` is read and never pushed: the Worker sets it through /round/<id>/golive, without a stamp of its own.
   rounds: {
-    collect: keys => S.state.rounds.filter(r => keys.has(r.id) && !r.stub).map(r => ({ id: r.id, owner_account: r.owner || null, name: r.name, date: r.date || null, course: r.course,
+    row: r => ({ id: r.id, owner_account: r.owner || null, name: r.name, date: r.date || null, course: r.course,
       default_tee: r.defaultTee, allowance: r.allowance || 100, status: r.status, hole: r.hole || 0, created: r.created || null, brand: r.brand || null,
-      format: r.format || "stableford", league_id: r.leagueId || null, live: !!r.live, event: r.event || null, event_id: r.eventId || null,
-      deleted: !!r.deleted, updated_at: r.updated_at, device_id: dev() })),
-    apply(r) {
+      format: r.format || "stableford", league_id: r.leagueId || null, event: decoded(r.event) || null, event_id: r.eventId || null,
+      deleted: !!r.deleted, updated_at: r.updated_at, device_id: dev() }),
+    collect: keys => S.state.rounds.filter(r => keys.has(r.id) && !r.stub).map(TABLES.rounds.row),
+    apply(r, force = false) {
       const mine = roundFor(r.id);
-      if (mine.updated_at && !newer(r, mine)) return false;
+      if (!force && mine.updated_at && !newer(r, mine)) {
+        // the server's alone to set, whatever the stamps say: a card going live, and leaving its event (kept when it is called off)
+        const theirs = { live: !!r.live, eventId: r.event_id || null, keptFrom: r.kept_from || null };
+        if (Object.entries(theirs).every(([k, v]) => (k === "live" ? !!mine.live : mine[k] || null) === v)) return false;
+        Object.assign(mine, theirs);
+        return true;
+      }
       Object.assign(mine, { owner: r.owner_account || null, name: r.name, date: r.date, course: r.course, defaultTee: r.default_tee, allowance: r.allowance || 100,
-        status: r.status, hole: r.hole || 0, created: iso(r.created), brand: r.brand || null, format: r.format || "stableford", leagueId: r.league_id || null, live: !!r.live, event: r.event || null, eventId: r.event_id || null,
-        deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id, stub: false });
+        status: r.status, hole: r.hole || 0, created: iso(r.created), brand: r.brand || null, format: r.format || "stableford", leagueId: r.league_id || null, live: !!r.live, event: decoded(r.event) || null, eventId: r.event_id || null,
+        keptFrom: r.kept_from || null, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id, stub: false });
       const n = holesOf(S.courseBy(mine.course));
       for (const e of [...mine.entries, ...mine.removed]) {  // entries that arrived before the header were sized at 18
         if (e.scores.length !== n) { e.scores = Array.from({ length: n }, (_, h) => e.scores[h] ?? null); e.scoreTs = Array.from({ length: n }, (_, h) => e.scoreTs[h] ?? null); }
@@ -84,22 +123,20 @@ const TABLES = {
     },
   },
   round_entries: {
+    row: (r, e) => ({ round_id: r.id, player_id: e.playerId, name: e.name, hi: e.hi, tee: e.tee, gender: e.gender || "m", course_handicap: e.courseHandicap ?? null,
+      grp: e.group || 1, from_hole: e.fromHole || 1, penalties: decoded(e.penalties) || [], track_stats: !!e.trackStats,
+      account_id: e.accountId || null, contact_id: e.contactId || e.playerId, side: e.side || null, role: e.role || "player", members: decoded(e.members) || [], squad: e.squad || 0, signed: !!e.signed,
+      deleted: !!e.deleted, updated_at: e.updated_at, device_id: dev() }),
     collect(keys) {
       const rows = [];
-      for (const r of S.state.rounds) for (const e of [...r.entries, ...r.removed]) {
-        if (!keys.has(`${r.id}|${e.playerId}`)) continue;
-        rows.push({ round_id: r.id, player_id: e.playerId, name: e.name, hi: e.hi, tee: e.tee, gender: e.gender || "m", course_handicap: e.courseHandicap ?? null,
-          grp: e.group || 1, from_hole: e.fromHole || 1, penalties: e.penalties || [], track_stats: !!e.trackStats,
-          account_id: e.accountId || null, contact_id: e.contactId || e.playerId, side: e.side || null, role: e.role || "player", members: e.members || [], squad: e.squad || 0, signed: !!e.signed,
-          deleted: !!e.deleted, updated_at: e.updated_at, device_id: dev() });
-      }
+      for (const r of S.state.rounds) for (const e of [...r.entries, ...r.removed]) if (keys.has(`${r.id}|${e.playerId}`)) rows.push(TABLES.round_entries.row(r, e));
       return rows;
     },
-    apply(row) {
+    apply(row, force = false) {
       const r = roundFor(row.round_id);
       const { e, i, j } = findEntry(r, row.player_id);
       // Who holds a seat is the server's to say (it checks consent), so it is taken even from a row that is not newer.
-      if (e && !newer(row, e)) {
+      if (!force && e && !newer(row, e)) {
         const acct = row.account_id || null;
         if ((e.accountId || null) === acct) return false;
         e.accountId = acct;
@@ -107,14 +144,19 @@ const TABLES = {
       }
       const n = holesOf(S.courseBy(r.course));
       const rec = { playerId: row.player_id, name: row.name, hi: row.hi === null ? null : Number(row.hi), tee: row.tee, gender: row.gender || "m",
-        courseHandicap: row.course_handicap, group: row.grp || 1, fromHole: row.from_hole || 1, penalties: row.penalties || [], trackStats: !!row.track_stats,
+        courseHandicap: row.course_handicap, group: row.grp || 1, fromHole: row.from_hole || 1, penalties: decoded(row.penalties) || [], trackStats: !!row.track_stats,
         accountId: row.account_id || null, contactId: row.contact_id || row.player_id, side: row.side || null,
-        role: row.role || "player", members: row.members || [], squad: row.squad || 0, signed: !!row.signed,
-        deleted: !!row.deleted, updated_at: iso(row.updated_at), dev: row.device_id, scores: e ? e.scores : new Array(n).fill(null), scoreTs: e ? e.scoreTs : new Array(n).fill(null),
-        stats: e ? e.stats : new Array(n).fill(null), statsTs: e ? e.statsTs : new Array(n).fill(null) };
-      if (i >= 0) r.entries.splice(i, 1);
-      if (j >= 0) r.removed.splice(j, 1);
-      (rec.deleted ? r.removed : r.entries).push(rec);
+        role: row.role || "player", members: decoded(row.members) || [], squad: row.squad || 0, signed: !!row.signed,
+        erasedKey: row.erased_key || null, deleted: !!row.deleted, updated_at: iso(row.updated_at), dev: row.device_id };
+      if (!e) {
+        (rec.deleted ? r.removed : r.entries).push({ ...rec, scores: new Array(n).fill(null), scoreTs: new Array(n).fill(null), stats: new Array(n).fill(null), statsTs: new Array(n).fill(null) });
+        return true;
+      }
+      // the same object, in the same place: a screen or a sheet holding this seat, or its row number, still means this golfer
+      Object.assign(e, rec);
+      if (i >= 0 && j >= 0) r.removed.splice(j, 1);   // a stray copy in both lists: the live one stays
+      if (rec.deleted && i >= 0) { r.entries.splice(i, 1); r.removed.push(e); }
+      else if (!rec.deleted && i < 0) { r.removed.splice(j, 1); r.entries.push(e); }
       return true;
     },
   },
@@ -231,14 +273,227 @@ function lww(list, match, rec, row) {
   return true;
 }
 
+// ---------------------------------------------------------------- what moved, column by column
+// A card's header and seats are written by several phones at once. Sending the whole row let a phone with an old
+// copy undo what others did since: a finished card back to scoring, a seat unsigned, the tee times gone. So each
+// row keeps its base, the columns as this phone last heard them from the server, and a push carries only the
+// columns that differ from it. The server keeps the rest; it answers with the row as it now stands, which is
+// taken whole except for a column changed again on this phone while the push was out. Each changed column goes
+// with its base value, which is also what tells the server this row is changed columns only, not an older build's whole row.
+const DIFFED = { rounds: ["id"], round_entries: ["round_id", "player_id"] };
+const BARE = ["updated_at", "device_id"];
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// a base never shares a list with the live record: a penalty taken off in place would take it off the base too, and the change would never go out
+const copy = x => x === undefined ? x : JSON.parse(JSON.stringify(x));
+const bases = table => { S.state.base = S.state.base || {}; return (S.state.base[table] = S.state.base[table] || {}); };
+
+function recOf(table, key) {
+  if (table === "rounds") return S.state.rounds.find(r => r.id === key && !r.stub) || null;
+  const [rid, pid] = key.split("|"), r = S.state.rounds.find(x => x.id === rid && !x.stub);
+  return r ? { r, e: findEntry(r, pid).e } : null;
+}
+/** The row this phone would push for a record, every column. */
+function shapeOf(table, key) {
+  const rec = recOf(table, key);
+  if (table === "rounds") return rec ? TABLES.rounds.row(rec) : null;
+  return rec && rec.e ? TABLES.round_entries.row(rec.r, rec.e) : null;
+}
+const stampOf = (table, key) => { const rec = recOf(table, key); return table === "rounds" ? rec : rec && rec.e; };
+
+/** The base becomes the record as it now stands: what a pull or a push just settled. */
+function rebase(table, key) {
+  const row = shapeOf(table, key), rec = stampOf(table, key);
+  if (row) bases(table)[key] = { ...copy(row), device_id: rec.dev ?? null }; else delete bases(table)[key];
+  forgetSettled(table, key);
+}
+
+// When each column last moved on this phone, {column: {v, at}}, for the columns that differ from the base: a push
+// sends these times (`_at`), so the server weighs a column by when it changed, not by the row's last stamp.
+/** Notes the columns a save moved; false when it moved none, so the save keeps the record's stamp (store.touch). */
+function noteColumns(table, key, rec, at) {
+  if (!DIFFED[table]) return true;
+  const b = bases(table)[key], row = shapeOf(table, key);
+  if (!b || !row) return true;
+  const was = rec.colAt || {}, now = {};
+  let moved = false;
+  for (const c of Object.keys(row)) {
+    if (DIFFED[table].includes(c) || BARE.includes(c)) continue;
+    if (same(row[c], b[c])) { if (was[c]) moved = true; continue; }
+    if (was[c] && same(was[c].v, row[c])) now[c] = was[c]; else { now[c] = { v: copy(row[c]), at }; moved = true; }
+  }
+  rec.colAt = now;
+  return moved;
+}
+S.setOnTouch(noteColumns);
+
+/** Drops the change times of columns that are back to what the server holds. */
+function forgetSettled(table, key) {
+  const rec = stampOf(table, key), b = bases(table)[key], row = shapeOf(table, key);
+  if (!rec || !rec.colAt) return;
+  for (const c of Object.keys(rec.colAt)) if (!b || !row || same(row[c], b[c])) delete rec.colAt[c];
+}
+
+/** The columns that moved since the base, with the key and the stamp; null when nothing did, and the stamp goes back. */
+function trim(table, row) {
+  const key = keyOf(table, row), b = bases(table)[key];
+  if (!b) return row;   // never heard from the server: the whole row, as it is created
+  const out = {}, was = {}, at = {}, rec = stampOf(table, key), moved = (rec && rec.colAt) || {};
+  for (const [c, v] of Object.entries(row)) {
+    if (DIFFED[table].includes(c) || BARE.includes(c)) out[c] = v;
+    else if (!same(v, b[c])) { out[c] = v; was[c] = b[c] ?? null; at[c] = moved[c] && same(moved[c].v, v) ? moved[c].at : row.updated_at; }
+  }
+  // what each column was changed from, and when: the server takes it whatever the clocks say while that is still so,
+  // and otherwise when it changed after the stored column did (index.js upsert)
+  if (Object.keys(was).length) return { ...out, _base: was, _at: at };
+  if (rec) { rec.updated_at = b.updated_at; rec.dev = b.device_id; }
+  return null;
+}
+
+/**
+ * The server's answer to a push: its row is taken, except a column this phone changed again while the push was out.
+ * Says whether the record now reads differently, so a screen showing it is drawn again.
+ */
+function settle(table, srow, sent) {
+  const key = keyOf(table, srow), local = shapeOf(table, key), rec = stampOf(table, key);
+  if (!local) return false;
+  const live = table === "rounds" && !!rec.live;
+  const was = { ...(bases(table)[key] || {}), ...(sent || {}) };
+  const kept = Object.keys(local).filter(c => !BARE.includes(c) && !same(local[c], was[c]));
+  const merged = { ...srow };
+  for (const c of kept) merged[c] = local[c];
+  if (kept.length) { merged.updated_at = local.updated_at; merged.device_id = rec.dev; }
+  TABLES[table].apply(merged, true);
+  const b = shapeOf(table, key);
+  const moved = Object.keys(b).some(c => !BARE.includes(c) && !same(b[c], local[c])) || (table === "rounds" && live !== !!rec.live);
+  for (const c of kept) b[c] = was[c];
+  bases(table)[key] = { ...copy(b), updated_at: iso(srow.updated_at), device_id: srow.device_id ?? null };
+  forgetSettled(table, key);
+  return moved;
+}
+
+/** Applies a row from the server; a record that took it has the row as its base, unless it is still queued here. */
+function take(table, row, dirty = null) {
+  const did = TABLES[table].apply(row);
+  if (did && DIFFED[table] && !(dirty && (dirty[table] || {})[keyOf(table, row)])) rebase(table, keyOf(table, row));
+  return did;
+}
+
+/** A phone from before bases: every record not waiting to go out is as the server last had it. */
+function seedBases() {
+  if (S.state.base) return;
+  const d = S.dirty(), q = t => d[t] || {};
+  for (const r of S.state.rounds) {
+    if (r.stub) continue;
+    if (!q("rounds")[r.id]) rebase("rounds", r.id);
+    for (const e of [...r.entries, ...r.removed]) if (!q("round_entries")[`${r.id}|${e.playerId}`]) rebase("round_entries", `${r.id}|${e.playerId}`);
+  }
+  bases("rounds");
+}
+
+/**
+ * The keys whose server rows a pull holds back until their change has gone out: every queued one but another account's
+ * card rows set aside (swapAside), which show the server's meanwhile.
+ */
+function holding() {
+  const d = S.dirty(), theirs = S.queuedByOthers(accountId());
+  // a key the signed-in account has queued since is its own again (store.mark): held for its push like any other
+  for (const x of S.state.aside || []) if ((theirs[x.table] || {})[x.key]) delete d[x.table][x.key];
+  return d;
+}
+
+// ---------------------------------------------------------------- a shared phone
+// A change is the account's it was made under (store.mark). While another account is signed in, the card rows a
+// signed-out account left unsent are set aside, values and bases, and the phone shows the server's; they are put back
+// as they were, still queued under it, when it signs in here again. A row the server never had stays (store heldFor).
+const ASIDE_TABLES = ["rounds", "round_entries", "scores", "hole_stats"];
+
+/** One queued card row of another account, taken off the screen: what to put back, or null when it stays as it is. */
+function setAside(table, key, by) {
+  const [rid, pid, hole] = key.split("|"), h = Number(hole), r = S.state.rounds.find(x => x.id === rid && !x.stub);
+  if (!r) return null;
+  const base = bases(table)[key];
+  if (table === "rounds") {
+    if (!base) return null;
+    const x = { by, table, key, row: shapeOf(table, key), base: copy(base), colAt: copy(r.colAt || {}) };
+    TABLES.rounds.apply({ ...base, live: r.live, kept_from: r.keptFrom }, true);
+    r.colAt = {};
+    return x;
+  }
+  const e = findEntry(r, pid).e;
+  if (!e) return null;
+  if (table === "round_entries") {
+    if (!base) { dropRow(table, key); return { by, table, key, entry: copy(e) }; }
+    const x = { by, table, key, row: shapeOf(table, key), base: copy(base), colAt: copy(e.colAt || {}) };
+    TABLES.round_entries.apply(base, true);
+    e.colAt = {};
+    return x;
+  }
+  const [vals, stamps] = table === "scores" ? [e.scores, e.scoreTs] : [e.stats, e.statsTs];
+  if (!(h < vals.length)) return null;
+  const x = { by, table, key, v: copy(vals[h]), at: stamps[h] };
+  vals[h] = null;
+  stamps[h] = null;   // the server's own value, read with the next pull, is newer than nothing
+  return x;
+}
+
+/** A row set aside, back as its account left it. */
+function putAsideBack(x) {
+  const [rid, pid, hole] = x.key.split("|"), h = Number(hole), r = S.state.rounds.find(y => y.id === rid);
+  if (x.table === "rounds") {
+    TABLES.rounds.apply({ ...x.row, live: r ? r.live : false, kept_from: r ? r.keptFrom : null }, true);
+    bases("rounds")[x.key] = x.base;
+    S.state.rounds.find(y => y.id === rid).colAt = x.colAt;
+    return;
+  }
+  if (!r) return;
+  if (x.entry) { if (!findEntry(r, pid).e) (x.entry.deleted ? r.removed : r.entries).push(x.entry); return; }
+  if (x.table === "round_entries") {
+    TABLES.round_entries.apply(x.row, true);
+    bases("round_entries")[x.key] = x.base;
+    const e = findEntry(r, pid).e;
+    if (e) e.colAt = x.colAt;
+    return;
+  }
+  const e = findEntry(r, pid).e;
+  if (!e) return;
+  const [vals, stamps] = x.table === "scores" ? [e.scores, e.scoreTs] : [e.stats, e.statsTs];
+  if (h < vals.length) { vals[h] = x.v; stamps[h] = x.at; }
+}
+
+/** Signed in: my rows set aside come back, still queued under me, and another account's go aside. Whether the phone moved. */
+function swapAside() {
+  const me = accountId();
+  if (!me) return false;
+  S.state.aside = S.state.aside || [];
+  let moved = false;
+  // held a month for an account that has not signed in here since: let go, with what was set aside for it
+  const stale = S.dropStaleHeld(me), gone = x => !!(stale[x.table] || {})[x.key];
+  if (S.state.aside.some(gone)) { S.state.aside = S.state.aside.filter(x => !gone(x)); moved = true; }
+  const back = S.state.aside.filter(x => x.by === me);
+  if (back.length) {
+    const q = S.queueFor(me);
+    // a key somebody else changed since is theirs now (store.mark): what I had on it goes
+    for (const t of ASIDE_TABLES) for (const x of back.filter(y => y.table === t)) if ((q[t] || {})[x.key]) { putAsideBack(x); moved = true; }
+    S.state.aside = S.state.aside.filter(x => x.by !== me);
+  }
+  const theirs = S.queuedByOthers(me), had = new Set(S.state.aside.map(x => `${x.table}|${x.key}`));
+  for (const t of ASIDE_TABLES) for (const [key, by] of Object.entries(theirs[t] || {})) {
+    if (had.has(`${t}|${key}`)) continue;
+    const x = setAside(t, key, by);
+    if (x) { S.state.aside.push(x); moved = true; }
+  }
+  if (moved) S.afterPull();
+  return moved;
+}
+
 /** Rows held back during a pull because I had an unpushed change for them: applied once that change has gone out. */
 function drainHeld() {
-  const still = S.dirty();
+  const still = holding();
   let changed = false;
   const held = S.state.held.splice(0);
   for (const { table, row } of held) {
     if ((still[table] || {})[keyOf(table, row)]) { S.state.held.push({ table, row }); continue; }
-    if (TABLES[table].apply(row)) changed = true;
+    if (take(table, row)) changed = true;
   }
   S.afterPull();
   return changed;
@@ -247,31 +502,48 @@ function drainHeld() {
 /**
  * After a read from the start, drops what the server did not send: rows this account may no longer see, or
  * never should have -- a phone that synced on the shared key before its first sign-in held every contact in
- * the database. A round with anything unpushed stays whole; so does any other row still in the queue.
+ * the database. A round with anything unpushed stays whole; so does any other row that was queued when the read
+ * began or is queued now, and any row changed on this phone since then, which the read could not have seen
+ * (a new account's own contact, pushed while the read was under way).
  */
-function sweep(seen) {
+function sweep(seen, since) {
   const dirty = S.dirty();
-  const queued = (table, key) => !!(dirty[table] || {})[key];
-  const roundQueued = id => ["rounds", "round_entries", "scores", "hole_stats"].some(t => Object.keys(dirty[t] || {}).some(k => k === id || k.startsWith(id + "|")));
+  const queued = (table, key) => !!(dirty[table] || {})[key] || !!(since.queued[table] || {})[key];
+  const recent = x => ts(x.updated_at) >= since.at;
+  const inQueue = id => [dirty, since.queued].some(d => ["rounds", "round_entries", "scores", "hole_stats"].some(t => Object.keys(d[t] || {}).some(k => k === id || k.startsWith(id + "|"))));
+  const roundQueued = r => recent(r) || inQueue(r.id);
   let dropped = 0;
   const prune = (list, keep) => { const left = list.filter(keep); dropped += list.length - left.length; list.splice(0, list.length, ...left); };
-  prune(S.state.players, p => seen.players.has(p.id) || queued("players", p.id));
-  prune(S.state.rounds, r => seen.rounds.has(r.id) || roundQueued(r.id));
+  prune(S.state.players, p => seen.players.has(p.id) || queued("players", p.id) || recent(p));
+  prune(S.state.rounds, r => seen.rounds.has(r.id) || roundQueued(r));
   for (const r of S.state.rounds) {
-    const keep = e => seen.round_entries.has(`${r.id}|${e.playerId}`) || roundQueued(r.id);
+    const keep = e => seen.round_entries.has(`${r.id}|${e.playerId}`) || roundQueued(r) || recent(e);
     prune(r.entries, keep);
     prune(r.removed, keep);
   }
-  prune(S.state.leagues, g => seen.leagues.has(g.id) || queued("leagues", g.id));
-  prune(S.state.leagueRounds, x => seen.league_rounds.has(`${x.league_id}|${x.round_id}`) || queued("league_rounds", `${x.league_id}|${x.round_id}`));
+  prune(S.state.leagues, g => seen.leagues.has(g.id) || queued("leagues", g.id) || recent(g));
+  prune(S.state.leagueRounds, x => seen.league_rounds.has(`${x.league_id}|${x.round_id}`) || queued("league_rounds", `${x.league_id}|${x.round_id}`) || recent(x));
   prune(S.state.leagueMembers, x => seen.league_members.has(`${x.league_id}|${x.account_id}`));
-  prune(S.state.leagueTable, x => seen.league_table.has(`${x.league_id}|${x.golfer_id}`) || queued("league_table", `${x.league_id}|${x.golfer_id}`));
-  prune(S.state.events, x => seen.events.has(x.id) || queued("events", x.id));
+  prune(S.state.leagueTable, x => seen.league_table.has(`${x.league_id}|${x.golfer_id}`) || queued("league_table", `${x.league_id}|${x.golfer_id}`) || recent(x));
+  prune(S.state.events, x => seen.events.has(x.id) || queued("events", x.id) || recent(x));
   prune(S.state.eventSpots, x => seen.event_spots.has(`${x.event_id}|${x.spot}`));
   prune(S.state.roundShares, x => seen.round_shares.has(`${x.round_id}|${x.account_id}`));
   prune(S.state.roundMembers, x => seen.round_members.has(`${x.round_id}|${x.account_id}`));
-  prune(S.state.bag, x => seen.club_bag.has(`${x.account_id}|${x.club_id}`) || queued("club_bag", `${x.account_id}|${x.club_id}`));
-  prune(S.state.pch, x => seen.player_course_handicap.has(`${x.player_id}|${x.course}|${x.tee}`) || queued("player_course_handicap", `${x.player_id}|${x.course}|${x.tee}`));
+  prune(S.state.bag, x => seen.club_bag.has(`${x.account_id}|${x.club_id}`) || queued("club_bag", `${x.account_id}|${x.club_id}`) || recent(x));
+  prune(S.state.pch, x => seen.player_course_handicap.has(`${x.player_id}|${x.course}|${x.tee}`) || queued("player_course_handicap", `${x.player_id}|${x.course}|${x.tee}`) || recent(x));
+  // a card on this phone only for another account's unsent changes is theirs: kept, and hidden from whoever reads now
+  const me = accountId(), queues = S.cardQueues();
+  for (const r of S.state.rounds) {
+    const who = queues.get(r.id);
+    if (me && !seen.rounds.has(r.id) && who && !who.has(me) && !who.has("")) r.heldFor = [...who][0]; else delete r.heldFor;
+  }
+  // and so is a golfer, event, society, club or course handicap only another account's unsent change keeps here (lane 3 #2)
+  const others = me ? S.queuedByOthers(me) : {};
+  for (const [list, table] of [[S.state.players, "players"], [S.state.events, "events"], [S.state.leagues, "leagues"], [S.state.bag, "club_bag"], [S.state.pch, "player_course_handicap"]]) {
+    for (const x of list) { const by = (others[table] || {})[keyOf(table, x)]; if (by && !seen[table].has(keyOf(table, x))) x.heldFor = by; else delete x.heldFor; }
+  }
+  const held = new Set(S.state.rounds.map(r => r.id));
+  for (const t of Object.keys(DIFFED)) for (const k of Object.keys(bases(t))) if (!held.has(k.split("|")[0])) delete bases(t)[k];
   if (dropped) console.info(`sync: dropped ${dropped} rows this account is not sent`);
   return dropped > 0;
 }
@@ -295,6 +567,10 @@ const CFG_KEY = "hagolf-sync-config", CURSOR_KEY = "hagolf-sync-cursors", ACCOUN
 const FULL_EVERY = 24 * 3600 * 1000;
 
 function cursors() { try { return JSON.parse(localStorage.getItem(CURSOR_KEY)) || {}; } catch (e) { return {}; } }
+// Forgetting the cursors while a pull is out must outlast it: that pull began from the old ones and would write them
+// back, so it writes nothing and a read from the start follows it (doPull).
+let epoch = 0;
+function forgetCursors() { epoch++; localStorage.removeItem(CURSOR_KEY); }
 /** Whom the phone reads as: the account id, or "" on the shared key. */
 const accountId = () => A.account() ? A.account().id : "";
 export const sync = { status: "off", error: null, lastPull: null, config: null, pushing: false, pulling: false, timer: null };
@@ -320,7 +596,7 @@ export function isDefault() {
 export function setConfig(c) {
   if (c && c.url) localStorage.setItem(CFG_KEY, JSON.stringify(c));
   else localStorage.removeItem(CFG_KEY);
-  localStorage.removeItem(CURSOR_KEY);
+  forgetCursors();
   start();
 }
 
@@ -335,8 +611,18 @@ async function headers(extra = {}) {
   return { apikey: sync.config.anonKey, Authorization: `Bearer ${access || sync.config.anonKey}`, "Content-Type": "application/json", ...extra };
 }
 
+// A request that never answers (a dead 4G cell) would hold every later push behind it: given up after this, and the queue kept.
+const WAIT = { POST: 20000, GET: 60000 };
+
 async function rest(path, init = {}, retried = false) {
-  const res = await fetch(`${sync.config.url}/rest/v1/${path}`, { ...init, headers: await headers(init.headers) });
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT[init.method || "GET"] || WAIT.GET);
+  try { return await answer(path, init, retried, stop.signal); }
+  catch (e) { if (stop.signal.aborted) throw new Error(`${init.method || "GET"} ${path.split("?")[0]}: no answer from the server`); throw e; }
+  finally { clearTimeout(timer); }
+}
+
+async function answer(path, init, retried, signal) {
+  const res = await fetch(`${sync.config.url}/rest/v1/${path}`, { ...init, headers: await headers(init.headers), signal });
   const served = Date.parse(res.headers.get("date"));
   if (served) S.setServerTime(served);
   if (res.status === 401 && A.signedIn() && !retried) {
@@ -362,43 +648,82 @@ let pushPromise = null, pullPromise = null;
 export function push() {
   if (!sync.config) return Promise.resolve();
   if (pushPromise) return pushPromise;  // a caller during a push waits for it instead of being dropped
-  pushPromise = doPush().finally(() => { pushPromise = null; });
+  // a tap made while a push was out is in the queue, not in that push: it goes out next, not on the next timer
+  pushPromise = doPush().finally(() => { pushPromise = null; if (!stuck() && queued()) schedulePush(); });
   return pushPromise;
 }
 
+// a push that failed or was refused waits for the next timer, a sign-in or the connection coming back
+const stuck = () => sync.status === "error" || sync.status === "signedout";
+
+/**
+ * Each queued change goes out only under the account it was made under. Without a session, nothing goes out: the
+ * server takes no new rows on the shared key, and a phone whose account was erased must not bring its golfers back;
+ * what was changed signed out goes up with whoever signs in next, unless it is on a card held for another account, whose
+ * queue it joins (store.mark). Made under another account, a change is never sent
+ * as this one: it stays queued, held until that account signs in here again (store.queueFor). What to send, or null.
+ */
+function mayPush() {
+  const me = accountId();
+  if (!me) {
+    sync.status = "signedout";
+    sync.error = "Sign in to sync this phone";
+    emit({ status: true });
+    return null;
+  }
+  return S.queueFor(me);
+}
+
 async function doPush() {
-  const dirty = S.dirty();
-  if (!Object.values(dirty).some(m => Object.keys(m).length)) return;
+  if (!S.hasDirty()) return;
+  if (swapAside()) emit({ status: true, changed: true });
+  const dirty = mayPush();
+  if (!dirty || !Object.values(dirty).some(m => Object.keys(m).length)) return;
   sync.pushing = true;
   sync.status = "syncing";
   emit({ status: true });
   try {
-    let refused = null;
+    let refused = null, merged = false;
+    const undo = {};   // refused keys, by table: put back to what the server holds
     for (const table of Object.keys(TABLES)) {
       const all = Object.keys(dirty[table] || {});
       for (let i = 0; i < all.length; i += BATCH) {  // a season of offline scoring goes out in slices the server can take in one transaction
         const sent = Object.fromEntries(all.slice(i, i + BATCH).map(k => [k, dirty[table][k]]));
-        const rows = TABLES[table].collect(new Set(Object.keys(sent)));
+        const diffed = !!DIFFED[table];
+        let rows = TABLES[table].collect(new Set(Object.keys(sent)));
+        if (diffed) rows = rows.map(r => trim(table, r)).filter(Boolean);
+        rows = rows.map(restamp);
         try {
           const out = rows.length ? await rest(`${table}?on_conflict=${CONFLICT[table] || "id"}`, { method: "POST", body: JSON.stringify(rows),
-            headers: { Prefer: "resolution=merge-duplicates,return=minimal" } }) : null;
+            headers: { Prefer: `resolution=merge-duplicates,return=${diffed ? "representation" : "minimal"}` } }) : null;
           if (out && Array.isArray(out.rejected) && out.rejected.length) {  // the Worker took the rest and named the rows it will never take
             const bad = {};
             for (const x of out.rejected) if (x.key in sent) { bad[x.key] = sent[x.key]; delete sent[x.key]; }
             S.quarantine(table, bad, out.rejected[0].message);
             refused = out.rejected[0].message;
+            (undo[table] = undo[table] || []).push(...Object.keys(bad));
           }
           S.clearDirty(table, sent);
+          if (diffed) {
+            const mine = new Map(rows.map(r => [keyOf(table, r), r]));
+            for (const row of Array.isArray(out) ? out : (out && out.rows) || []) if (settle(table, row, mine.get(keyOf(table, row)))) merged = true;
+          }
         } catch (e) {
           // A 401 is about who is asking, not about the rows: the queue is kept whole and goes out once the phone
           // is signed in again. Every other 4xx is the server saying it will never take these, so they are parked.
           if (e.status === 401 || e.status === 429) throw e;
-          if (e.status && e.status >= 400 && e.status < 500) { S.quarantine(table, sent, e.message); refused = e.message; continue; }
+          if (e.status && e.status >= 400 && e.status < 500) {
+            S.quarantine(table, sent, e.message);
+            refused = e.message;
+            (undo[table] = undo[table] || []).push(...Object.keys(sent));
+            continue;
+          }
           throw e;
         }
       }
     }
-    const changed = drainHeld();
+    for (const [table, keys] of Object.entries(undo)) if (await putBack(table, keys)) merged = true;
+    const changed = drainHeld() || merged;
     sync.status = "idle";
     sync.error = refused ? `some changes were refused by the server (${refused.slice(0, 80)}); see Settings` : null;
     sync.pushing = false;
@@ -415,6 +740,96 @@ async function doPush() {
 }
 
 const PAGE = 1000, BATCH = 200;
+
+// a change stamped while the phone's clock said a year before the app existed goes out stamped now: the server takes no such time
+const EARLIEST = Date.UTC(2020, 0, 1);
+export function restamp(row) {
+  const now = S.clockNow(), old = s => !(Date.parse(s) >= EARLIEST);
+  if (now < EARLIEST) return row;
+  const at = new Date(now).toISOString();
+  if (old(row.updated_at)) row.updated_at = at;
+  if (row._at) for (const c of Object.keys(row._at)) if (old(row._at[c])) row._at[c] = at;
+  return row;
+}
+
+// A card's rows the server refused, and an event's: the phone's copy goes back to the server's, so a score or a seat
+// nobody else will ever see does not stay on this phone alone. A row the server never had is taken off, on a card it does have.
+const CARD_TABLES = { rounds: "id", round_entries: "round_id", scores: "round_id", hole_stats: "round_id", events: "id" };
+// any other table's refused rows go back the same way, read one key at a time (refusals are few); where on the phone each is kept
+const OWN_ROWS = { players: ["players", ["id"]], leagues: ["leagues", ["id"]], courses: ["courses", ["slug"]], league_rounds: ["leagueRounds", ["league_id", "round_id"]],
+  league_table: ["leagueTable", ["league_id", "golfer_id"]], club_bag: ["bag", ["account_id", "club_id"]], player_course_handicap: ["pch", ["player_id", "course", "tee"]] };
+// and one the server never had is taken off the phone only where nothing else hangs on it: a course handicap
+const DROPS = new Set(["player_course_handicap"]);
+async function putBackOwn(table, keys) {
+  const [list, pk] = OWN_ROWS[table], have = new Map();
+  try {
+    for (const key of keys) {
+      const vals = key.split("|"), q = pk.map((c, i) => `${c}=eq.${encodeURIComponent(vals[i] ?? "")}`).join("&");
+      for (const row of await rest(`${table}?select=*&${q}`) || []) have.set(keyOf(table, row), row);
+    }
+  } catch (e) { console.warn("sync: reading back refused rows", e.message); return false; }
+  let changed = false;
+  for (const key of keys) {
+    if ((S.dirty()[table] || {})[key]) continue;
+    const row = have.get(key), at = S.state[list].findIndex(x => keyOf(table, x) === key);
+    if (!row && !DROPS.has(table)) continue;
+    if (at >= 0) S.state[list].splice(at, 1);
+    if (row) TABLES[table].apply(row);
+    changed = changed || !!row || at >= 0;
+  }
+  if (changed) S.afterPull();
+  return changed;
+}
+async function putBack(table, keys) {
+  if (OWN_ROWS[table]) return putBackOwn(table, keys);
+  const col = CARD_TABLES[table];
+  if (!col) return false;
+  const ids = [...new Set(keys.map(k => k.split("|")[0]))], have = new Map(), cards = new Set();
+  try {
+    for (let i = 0; i < ids.length; i += 40) {
+      const part = `in.(${ids.slice(i, i + 40).map(encodeURIComponent).join(",")})`;
+      for (const row of await rest(`${table}?select=*&${col}=${part}&limit=5000`) || []) have.set(keyOf(table, row), row);
+      for (const row of await rest(`rounds?select=id&id=${part}`) || []) cards.add(row.id);
+    }
+  } catch (e) { console.warn("sync: reading back refused rows", e.message); return false; }
+  let changed = false;
+  for (const key of keys) {
+    if ((S.dirty()[table] || {})[key]) continue;   // changed again since: that change goes out and is judged on its own
+    const row = have.get(key);
+    if (row) { if (putRow(table, key, row)) changed = true; }
+    else if (cards.has(key.split("|")[0])) { if (dropRow(table, key)) changed = true; }
+  }
+  if (changed) S.afterPull();
+  return changed;
+}
+
+/** The server's row over this phone's, whatever the stamps say. */
+function putRow(table, key, row) {
+  if (table === "events") { S.state.events = S.state.events.filter(e => e.id !== key); return TABLES.events.apply(row); }
+  if (DIFFED[table]) { TABLES[table].apply(row, true); rebase(table, key); return true; }
+  const r = S.state.rounds.find(x => x.id === row.round_id), e = r && findEntry(r, row.player_id).e;
+  if (!e) return false;
+  (table === "scores" ? e.scoreTs : e.statsTs)[row.hole] = null;
+  return TABLES[table].apply(row);
+}
+
+/** A row the server does not have, on a card it does: a seat or a hole that exists on this phone alone. */
+function dropRow(table, key) {
+  if (table === "rounds" || table === "events") return false;
+  const [rid, pid, hole] = key.split("|"), h = Number(hole), r = S.state.rounds.find(x => x.id === rid);
+  if (!r) return false;
+  if (table === "round_entries") {
+    const n = r.entries.length + r.removed.length;
+    r.entries = r.entries.filter(e => e.playerId !== pid);
+    r.removed = r.removed.filter(e => e.playerId !== pid);
+    delete bases(table)[key];
+    return r.entries.length + r.removed.length !== n;
+  }
+  const e = findEntry(r, pid).e;
+  if (!e || h >= e.scores.length) return false;
+  if (table === "scores") { e.scores[h] = null; e.scoreTs[h] = null; } else { e.stats[h] = null; e.statsTs[h] = null; }
+  return true;
+}
 
 /**
  * Pulls rows the server accepted since the last pull (by the server's clock, so a phone with a slow clock cannot
@@ -448,39 +863,45 @@ async function doPull(again = false) {
   sync.pulling = true;
   sync.status = "syncing";
   emit({ status: true });
-  if (Date.now() - ts(localStorage.getItem(FULL_KEY)) > FULL_EVERY) localStorage.removeItem(CURSOR_KEY);
-  const cur = cursors();  // one cursor per table: a row landing in an already-read table during the pull is not skipped
+  if (Date.now() - ts(localStorage.getItem(FULL_KEY)) > FULL_EVERY) forgetCursors();
+  const began = epoch, cur = cursors();  // one cursor per table: a row landing in an already-read table during the pull is not skipped
   const full = !Object.keys(cur).length, seen = {};   // a read from the start says what this account may see, in full
   const leaguesBefore = S.myLeagueIds();
   const sharesBefore = S.sharedWithMe();
   const arrived = new Set();   // rounds this pull told us about, as a header or as a card added to a league
-  let changed = drainHeld();
+  // what the sweep may not judge: rows queued when the read began, and rows changed here since
+  const since = { queued: S.dirty(), at: S.clockNow() - 1000 };
+  let lost = false;   // taken off a card: what I may no longer read is let go by a read from the start
+  let changed = swapAside();
+  if (drainHeld()) changed = true;
   try {
     for (const [table, t] of Object.entries(TABLES)) {
       let since = cur[table] || "1970-01-01T00:00:00Z", page;
       seen[table] = new Set();
       do {
         page = await rest(`${table}?select=*&server_ts=gt.${encodeURIComponent(since)}&order=server_ts.asc&limit=${PAGE}`);
-        const dirtyKeys = S.dirty()[table] || {};
+        const dirtyKeys = holding()[table] || {};
         for (const row of page) {
           since = row.server_ts;
           if (full) seen[table].add(keyOf(table, row));
           if (dirtyKeys[keyOf(table, row)]) { S.state.held.push({ table, row }); changed = true; continue; }  // mine is unpushed: decide after the push
-          if (t.apply(row)) {
+          if (!full && table === "round_members" && row.deleted && row.account_id === accountId() && S.state.rounds.some(r => r.id === row.round_id)) lost = true;
+          if (take(table, row)) {
             changed = true;
             if (table === "rounds") arrived.add(row.id);
             if (table === "league_rounds" && !row.deleted) arrived.add(row.round_id);
           }
         }
         cur[table] = since;
-        localStorage.setItem(CURSOR_KEY, JSON.stringify(cur));
+        if (epoch === began) localStorage.setItem(CURSOR_KEY, JSON.stringify(cur));
       } while (page.length === PAGE);
     }
     const orphans = S.state.orphanScores.splice(0);  // scores that arrived before their entry
     for (const row of orphans) { if (TABLES.scores.apply(row)) changed = true; }
     const orphanStats = S.state.orphanStats.splice(0);
     for (const row of orphanStats) { if (TABLES.hole_stats.apply(row)) changed = true; }
-    if (full && sweep(seen)) changed = true;
+    // signed out, the shared key sees next to nothing: what is on the phone stays, as signing out says
+    if (full && accountId() && sweep(seen, since)) changed = true;
     if (full) { localStorage.setItem(ACCOUNT_KEY, accountId()); localStorage.setItem(FULL_KEY, new Date().toISOString()); }
     if (S.foldMe()) changed = true;
     if (changed || orphans.length || S.state.orphanScores.length) S.afterPull();
@@ -495,21 +916,23 @@ async function doPull(again = false) {
     if (late.length) { await fetchRounds(late); changed = true; }
     // Somebody else's golfer on a card I can now read is older than my cursor too, so it is fetched by id.
     if (await fetchGolfers()) changed = true;
-    if (!again && newLeaguesSince(leaguesBefore)) {   // a league just became visible: its history predates the cursor
-      localStorage.removeItem(CURSOR_KEY);
-      sync.pulling = false;
-      console.info("sync: joined a league, reading its history from the start");
-      return await doPull(true);
-    }
-    sync.status = "idle";
-    sync.error = null;
-    sync.lastPull = new Date().toISOString();
     // The golfers in my address book who have claimed themselves keep their own index on their account; a
     // round they are added to prefills from that rather than from this phone's copy. Best effort: a failure
     // here is not a sync failure.
     if (A.signedIn()) {
       try { const r = await A.api("/account/linked"); if (r && r.linked && S.applyLinkedIndexes(r.linked)) changed = true; } catch (e) { /* offline, or an older Worker */ }
     }
+    // told to read from the start while this one was out (the read above is its last wait), it reads again (lane 4 B2)
+    if (epoch !== began) return await pullAgain(again, changed);
+    if (!again && (lost || newLeaguesSince(leaguesBefore))) {   // a league just became visible: its history predates the cursor
+      forgetCursors();
+      console.info(lost ? "sync: taken off a card, reading again from the start" : "sync: joined a league, reading its history from the start");
+      return await pullAgain(true, changed);
+    }
+    sync.status = "idle";
+    sync.error = null;
+    sync.lastPull = new Date().toISOString();
+    if (queued() && accountId()) schedulePush();   // a push that failed while this read went through goes again now
   } catch (e) {
     sync.status = e.status === 401 ? "signedout" : "error";
     sync.error = e.status === 401 ? "Sign in to sync this phone" : e.message;
@@ -521,17 +944,37 @@ async function doPull(again = false) {
   return changed;
 }
 
+/** A pull run again from the start: what this one already changed is still news, or Home is not redrawn. */
+async function pullAgain(again, changed) {
+  sync.pulling = false;
+  const more = await doPull(again);
+  if (changed && !more) emit({ status: true, changed: true });
+  return more || changed;
+}
+
+/**
+ * Two golfers merged into one (store.mergePlayers), on cards read fresh first: a card still in play may hold scores
+ * another phone sent for the seat that moves, which a stale copy would leave behind under the seat taken off. A phone
+ * that cannot read them now merges nothing, and says so ({offline}); otherwise what store.mergePlayers says.
+ */
+export async function mergeFresh(keepId, dropId) {
+  const ids = S.state.rounds.filter(r => r.status !== "done" && !r.deleted && r.entries.some(e => e.playerId === dropId)).map(r => r.id);
+  if (ids.length && sync.config && A.signedIn()) { await push(); if (!await fetchRounds(ids)) return { offline: true }; }
+  return S.mergePlayers(keepId, dropId);
+}
+
 /** One card, fetched whole now: what a phone needs the moment it is let onto somebody else's card. */
 export async function fetchRound(id) { if (sync.config) await fetchRounds([id]); }
 
-/** Reads named rounds in full -- header, entries, scores, extras -- and applies them like any pull. */
+/** Reads named rounds in full -- header, entries, scores, extras -- and applies them like any pull. False when a read failed. */
 async function fetchRounds(ids) {
+  const dirty = S.dirty();
   for (let i = 0; i < ids.length; i += 40) {
     const part = `in.(${ids.slice(i, i + 40).map(encodeURIComponent).join(",")})`;
     for (const [table, col] of [["rounds", "id"], ["round_entries", "round_id"], ["scores", "round_id"], ["hole_stats", "round_id"], ["round_members", "round_id"]]) {
       let rows;
-      try { rows = await rest(`${table}?select=*&${col}=${part}&limit=5000`); } catch (e) { console.warn("sync: fetching shared rounds", e.message); return; }
-      for (const row of rows || []) TABLES[table].apply(row);
+      try { rows = await rest(`${table}?select=*&${col}=${part}&limit=5000`); } catch (e) { console.warn("sync: fetching shared rounds", e.message); return false; }
+      for (const row of rows || []) take(table, row, dirty);
     }
   }
   const orphans = S.state.orphanScores.splice(0);
@@ -539,6 +982,7 @@ async function fetchRounds(ids) {
   const orphanStats = S.state.orphanStats.splice(0);
   for (const row of orphanStats) TABLES.hole_stats.apply(row);
   S.afterPull();
+  return true;
 }
 
 const golfersAsked = new Set();
@@ -559,6 +1003,7 @@ async function fetchGolfers() {
 }
 
 let pushTimer = null;
+const queued = () => { const d = S.queueFor(accountId()); return Object.keys(TABLES).some(t => Object.keys(d[t] || {}).length > 0); };
 /** Called by the store after every save: pushes a moment later so a burst of taps is one request. */
 export function schedulePush() {
   if (!sync.config || pushTimer || !S.hasDirty()) return;
@@ -572,7 +1017,7 @@ export async function pushAndPull() {
 
 /** Forgets where the pulls left off and fetches the whole database again; harmless, every row is newest-wins. */
 export async function resync() {
-  localStorage.removeItem(CURSOR_KEY);
+  forgetCursors();
   await pull();
   return { players: S.players().length, rounds: S.rounds().length, leagues: S.leagues().length };
 }
@@ -588,14 +1033,15 @@ async function pullRound(id) {
   let out;
   try { out = await A.api(`/round/${encodeURIComponent(id)}/since?ts=${encodeURIComponent(live.ts)}`); } catch (e) { return false; }
   let changed = false;
-  const dirty = S.dirty();
+  const dirty = holding();
   for (const table of ["rounds", "round_entries", "scores", "hole_stats", "round_members"]) {
     for (const row of out[table] || []) {
       if (String(row.server_ts) > live.ts) live.ts = String(row.server_ts);
       if ((dirty[table] || {})[keyOf(table, row)]) { S.state.held.push({ table, row }); continue; }
-      if (TABLES[table].apply(row)) changed = true;
+      if (take(table, row)) changed = true;
     }
   }
+  if (out.upto && out.upto > live.ts) live.ts = out.upto;   // the server read every table up to here
   if (changed) { S.afterPull(); emit({ status: true, changed: true }); }
   return changed;
 }
@@ -633,13 +1079,14 @@ let lastFull = 0;
 export function start() {
   sync.config = config();
   clearInterval(sync.timer);
+  seedBases();
   A.setOrigin(sync.config ? sync.config.url : null);   // sign-in happens against the same backend the data does
   if (!sync.config) { sync.status = "off"; emit({ status: true }); return; }
   sync.status = "idle";
   // an empty phone that still has pull bookmarks (the app was reinstalled, or the data was cleared) would otherwise never see anything
-  if (!S.state.players.length && !S.state.rounds.length && Object.keys(cursors()).length) { console.warn("sync: empty phone with old cursors, fetching everything again"); localStorage.removeItem(CURSOR_KEY); }
+  if (!S.state.players.length && !S.state.rounds.length && Object.keys(cursors()).length) { console.warn("sync: empty phone with old cursors, fetching everything again"); forgetCursors(); }
   // Read as somebody else, or as nobody on the shared key: read again from the start, and drop what this account is not sent.
-  if (localStorage.getItem(ACCOUNT_KEY) !== accountId()) localStorage.removeItem(CURSOR_KEY);
+  if (localStorage.getItem(ACCOUNT_KEY) !== accountId()) forgetCursors();
   pushAndPull();
   lastFull = Date.now();
   // a full read every two minutes; a watched card with no socket is read on its own every twenty seconds
@@ -692,7 +1139,8 @@ A.onChange(s => {
   const id = s.account ? s.account.id : null;
   if (id === lastAccount) return;
   lastAccount = id;
-  localStorage.removeItem(CURSOR_KEY);
+  if (id) S.keepRefusalsOf(id);
+  forgetCursors();
   if (sync.config) pushAndPull();
 });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pushAndPull(); });

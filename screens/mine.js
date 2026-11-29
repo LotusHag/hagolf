@@ -3,7 +3,7 @@
 import * as S from "../store.js";
 import * as A from "../auth.js";
 import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, emptyState, ordinal, sheet, subtabs } from "../ui.js";
-import { compute, fix, STAT_SWITCHES, matchWith } from "../model.js";
+import { computeLeaving, fix, STAT_SWITCHES, matchWith } from "../model.js";
 import { myGame, gameBody } from "./stats.js";
 import { dayBlock, nowCard, formatLabel } from "./home.js";
 import { sendMine } from "../images.js";
@@ -33,6 +33,19 @@ function tiles(p) {
   return `<div class="mecard"><div class="stats">${hi !== null ? tile(fix(hi), "hcp") : ""}${tile(fix(p.avgPts), "avg pts")}${tile(p.bestPts, "best")}${tile(p.played, plural(p.played, "round").split(" ")[1])}</div></div>`;
 }
 
+/** The rounds of mine these numbers leave out, and why: a round played with no index is not silently missing. `none`: nothing is counted yet. */
+function missedLine({ Ms, meId }, none = false) {
+  const why = Ms.map(M => (M.left || []).find(x => x.id === meId)).filter(Boolean)
+    .map(x => (x.why.startsWith(`${x.name}:`) ? x.why.slice(x.name.length + 1) : x.why.slice(x.name.length)).replace(/;.*$/, "").trim());
+  if (!why.length) return "";
+  const reasons = esc([...new Set(why)].join("; "));
+  // the account's index is for cards from now on; a card already played keeps the index its seat had
+  const link = why.some(w => w.includes("handicap index")) ? ` <a href="#me/account">Set your index for new rounds ›</a> A round already played takes one on its own card, from whoever ran it.` : "";
+  const says = none ? `${why.length === 1 ? "Your round is not counted" : `None of your ${why.length} rounds is counted`}: ${reasons}.`
+    : `${plural(why.length, "round")} ${why.length === 1 ? "is" : "are"} not in these numbers: ${reasons}.`;
+  return `<p class="muted small center">${says}${link}</p>`;
+}
+
 export function stats(view, topic) {
   const t = FORMER[topic] || topic;
   const on = view === "rounds" ? "rounds" : view === "t" && TOPICS.some(([k]) => k === t) ? t : "scoring";
@@ -44,7 +57,8 @@ export function stats(view, topic) {
     ${p ? `${on === "scoring" ? tiles(p) : ""}${gameBody(game, on)}
         ${on === "scoring" ? `<div class="sendrow"><button class="sendlink" data-act="send-mine">Send your season</button></div>` : ""}
         ${on === "shots" && !anyExtras ? `<p class="muted small center">Keep putts and fairways on your card and greens, the spread off the tee and your putting appear here. <a href="#me/keep">Choose what you keep ›</a></p>` : ""}`
-      : emptyState("chart", "No numbers yet", "Play a round, or scan an old card, and they start here.")}`,
+      : missedLine(game, true) ? emptyState("chart", "No numbers yet") : emptyState("chart", "No numbers yet", "Play a round, or scan an old card, and they start here.")}
+    ${missedLine(game, !p)}`,
     { back: "", tabs: "stats", keepScroll: ui.statsTab === on });
   ui.statsTab = on;
   bindTabs();
@@ -86,14 +100,14 @@ function roundsList() {
   const hit = r => !q || [fmtDate(r.date), roundWhere(r), r.name, ...r.entries.map(e => e.name)].join(" ").toLowerCase().includes(q);
   const thisYear = String(new Date().getFullYear());
   const row = r => {
-    const M = safeCompute(compute, r);
+    const M = safeCompute(computeLeaving, r);
     const seat = S.mySeat(r);
     const mine = M && seat ? M.players.find(x => x.id === seat.playerId) : null;
     const year = r.date && !String(r.date).startsWith(thisYear) ? String(r.date).slice(0, 4) : "";
     const won = M && seat ? matchFor(M, seat, r) : null;
     const val = won ? `<span class="v">${esc(won.margin)}<small class="u"> ${won.word}</small><small class="pl">${esc(won.against)}</small></span>`
       : !mine ? `<span class="chev">›</span>` : r.format === "stroke" ? `<span class="v">${mine.net ?? "NR"}<small class="u"> NET</small></span>`
-      : `<span class="v">${mine.pts}<small class="u"> PTS</small><small class="pl">${ordinal(mine.splace)} of ${M.field}</small></span>`;
+      : `<span class="v">${mine.pts}<small class="u"> PTS</small><small class="pl">${mine.stied ? "T" : ""}${ordinal(mine.splace)} of ${M.field}</small></span>`;
     return `<a class="rround hrow lead" href="${resumeHash(r)}">${dayBlock(r.date)}
       <span class="t"><b>${esc(roundClub(r))}${shared.has(r.id) ? ` <i class="tag">shared</i>` : ""}</b>
         <span>${esc([year, roundLoop(r), formatLabel(r.format), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(" · "))}</span></span>

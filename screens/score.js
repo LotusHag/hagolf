@@ -6,52 +6,57 @@ import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firstName, toast, land , roundName, roundPlace} from "../ui.js";
-import { handicapFor, scratchFor, stableford, NO_SCORE } from "../model.js";
+import { handicapFor, scratchFor, stableford } from "../model.js";
 import { scoreStepper, extrasRows, ptsSoFar, mark } from "../pad.js";
 import { statTap, statStep, seedStats } from "./extras.js";
-import { dropRound, inviteSheet } from "./players.js";
+import { dropRound, inviteSheet, pchOf } from "./players.js";
 import { formatLabel, liveBoard, pointsHidden } from "./home.js";
+import { nameHtml } from "./formats.js";
+import { writesSeat, setsSeat, runsEventCard, runsCard, hasBye, fixtureCard, lockedCard } from "./event.js";
 
 const groupOf = rid => ui.groupFilter[rid] || 0;
+const seatNow = (r, pid) => r.entries.find(e => e.playerId === pid) || null;
+const rowOf = pid => [...document.querySelectorAll(".prow")].find(el => el.dataset.i === pid) || null;
 /** The card as the model reads it, one group of it when `g` is given: on a card of several groups each plays its own match. */
 const groupRound = (r, g) => { const m = { ...S.toModelRound(r), final: false }; if (g) m.entries = m.entries.filter(e => (e.group || 1) === g); return m; };
 const infoFor = (r, c, e) => {
   try {
     if (Mo.isMatchFormat(r.format)) return scratchFor(c, e, r.defaultTee);
-    return handicapFor(c, { ...e, courseHandicap: e.courseHandicap ?? S.getPch(e.contactId || e.playerId, r.course, e.tee) }, r.defaultTee, r.allowance);
+    return handicapFor(c, { ...e, courseHandicap: pchOf(r, e), memberSeats: S.memberSeats(r, e) }, r.defaultTee, r.allowance);
   } catch (err) { return null; }
 };
 
 // ---------------------------------------------------------------- one player, everything about this hole
 function block(r, c, e, i, h, kinds) {
-  const info = infoFor(r, c, e);
+  const info = infoFor(r, c, e), ro = !writesSeat(r, e);
   const par = info ? info.par[h] : c.par[h];
   if (S.joinsLate(r, e, h))
-    return `<div class="prow skip" data-i="${i}"><div class="phead"><span class="pname">${esc(e.name)}</span>
+    return `<div class="prow skip" data-i="${esc(i)}"><div class="phead"><span class="pname">${esc(e.name)}</span>
       <span class="muted small">joins at hole ${c.first_hole + e.fromHole - 1}</span></div></div>`;
   const v = e.scores[h], st = info && !c.unlisted ? info.strokes[h] : 0;
   const entered = e.scores.some(x => x !== null);
   // points come off the same strokes in every format, so every card shows them beside the total; a match on strokes counts strokes
   const scored = !!info && !c.unlisted && !(Mo.isMatchFormat(r.format) && !Mo.onPoints(r.format));
-  const pts = !scored || v === null ? null : v === 0 ? 0 : stableford(v, par, info.strokes[h]);
-  const played = e.scores.map((x, k) => [x, k]).filter(([x]) => x !== null);
-  const gross = played.reduce((t, [x]) => t + (x || NO_SCORE), 0);
-  const toPar = info ? gross - played.reduce((t, [, k]) => t + info.par[k], 0) : null;
+  // counted the way the boards count it: a pick-up is NO_SCORE strokes, penalties on top
+  const pen = Mo.penaltyStrokes(e.penalties, e.scores.length);
+  const pts = !scored || v === null ? null : stableford(Mo.holeStrokes(v, pen[h]), par, info.strokes[h]);
+  const zero = e.scores.map(() => 0), t = Mo.soFar(e.scores, e.penalties, info ? info.par : zero, info ? info.strokes : zero);
+  const gross = t.gross, toPar = info ? t.gross - t.par : null;
   // with points hidden, the second number is net to par, the way stroke play is counted
   const net = scored && pointsHidden(r), byPts = scored && !net;
-  const vsPar = net ? toPar - played.reduce((t, [, k]) => t + info.strokes[k], 0) : toPar;
+  const vsPar = net ? toPar - t.shots : toPar;
   const tally = !entered ? "" : `<span class="ptally">
       <span class="ptot"><b class="num">${gross}</b><small>strokes</small>${byPts ? `<b class="num">${ptsSoFar(e, info)}</b><small>pts</small>`
         : vsPar !== null ? `<b class="num">${vsPar === 0 ? "E" : vsPar > 0 ? `+${vsPar}` : vsPar}</b><small>${net ? "net" : "to par"}</small>` : ""}</span>
       ${byPts ? (pts === null ? `<b class="phole gap" aria-hidden="true"></b>` : `<b class="phole num ${pts ? "" : "nil"}">+${pts}</b>`) : ""}</span>`;
   const who = e.role === "team" ? `<small class="members">${esc(r.entries.filter(m => e.members.includes(m.playerId)).map(m => firstName(m.name)).join(" · "))}</small>` : "";
-  return `<div class="prow" data-i="${i}">
+  return `<div class="prow" data-i="${esc(i)}">
     <div class="phead">
       <span class="pname">${Mo.isMatchFormat(r.format) && (e.side === "A" || e.side === "B") ? `<i class="side">${e.side}</i>` : ""}${esc(e.name)}${st > 0 ? `<i class="dots"><span>${"•".repeat(Math.min(st, 4))}</span><span class="sr">${plural(st, "stroke")}</span></i>` : st < 0 ? `<i class="dots"><span>${"−".repeat(Math.min(-st, 4))}</span><span class="sr">gives ${plural(-st, "stroke")} back</span></i>` : ""}${who}</span>
       ${tally}
     </div>
-    ${scoreStepper(e, i, h, par)}
-    ${e.role === "team" ? "" : extrasRows(c, e, i, h, kinds)}</div>`;
+    ${ro ? `<div class="pscore"><span></span><span class="sval">${mark(v, par)}</span><span></span></div>`
+      : `${scoreStepper(e, esc(i), h, par)}${e.role === "team" ? "" : extrasRows(c, e, esc(i), h, kinds)}`}</div>`;
 }
 
 /** The state of a match, in one line, with a concede button for each side on this hole. */
@@ -59,29 +64,42 @@ function matchStrip(r, c, h, g) {
   if (!Mo.isMatchFormat(r.format) || !Mo.matchPlay) return "";
   if (!g && S.manyGroups(r)) return "";
   let M;
-  try { M = Mo.matchPlay(c, groupRound(r, g)); } catch (e) { return `<div class="matchstrip warn">${esc(e.message)} · <a href="#players/${r.id}${g ? `/${g}` : ""}">fix the sides</a></div>`; }
+  try { M = Mo.matchPlay(c, groupRound(r, g)); } catch (e) {
+    // an event's group with one side is a bye, or a late name still to be given a match: nothing to fix here
+    const sides = new Set(groupRound(r, g).entries.map(x => x.side).filter(Boolean));
+    if (r.eventId && sides.size < 2) return `<div class="matchstrip">${sides.size ? "A bye: nobody to play in this group" : "No match yet: whoever runs the event gives this group one"}</div>`;
+    return `<div class="matchstrip warn">${esc(e.message)} · <a href="#players/${r.id}${g ? `/${g}` : ""}">fix the sides</a></div>`;
+  }
   const hole = M.holes[h];
-  const decided = hole && hole.winner;
+  const decided = hole && hole.winner, mine = groupRound(r, g).entries.every(x => writesSeat(r, x));
   return `<div class="matchstrip"><b>${esc(M.result || M.status)}</b>
-    ${decided || M.result ? "" : `<span class="concede">${["A", "B"].map(sd => {
+    ${decided || M.result || !mine ? "" : `<span class="concede">${["A", "B"].map(sd => {
       const team = M.kind === "scramble", who = team ? M.sides[sd][0] : M.sides[sd].map(firstName).join(" & ");
       return `<button class="btn small ghost" data-act="concede" data-s="${sd}">${esc(who)} concede${M.sides[sd].length > 1 || team && / & /.test(who) ? "" : "s"}</button>`;
     }).join("")}</span>`}</div>`;
 }
 
-/** Synced, waiting, or offline: the trust signal on a shared card with one bar of signal. */
-function syncPill() {
+const CARD_TABLES = new Set(["rounds", "round_entries", "scores", "hole_stats"]);
+/**
+ * Whether the server turned down a change this phone made lately, to this card (`rid`) or to anything: a score it will
+ * never take must not read as synced, and a refusal on another card is not this one's.
+ */
+export const refusedNow = (rid = null) => (!!Y.sync.error && Y.sync.status === "idle")
+  || S.unseenRefusals().some(q => !rid || (CARD_TABLES.has(q.table) && String(q.key).split("|")[0] === rid));
+
+/** Synced, waiting, refused or offline: the trust signal on a shared card with one bar of signal. */
+function syncPill(rid) {
   if (!Y.enabled()) return "";
   const waiting = Object.values(S.dirty()).reduce((n, m) => n + Object.keys(m).length, 0);
   const off = typeof navigator !== "undefined" && navigator.onLine === false;
   const [cls, word] = off ? ["off", "Offline · saved on phone"] : Y.sync.status === "error" ? ["off", "Not sent yet · saved on phone"]
-    : waiting ? ["wait", `${waiting} waiting`] : ["ok", "Synced"];
-  return `<span class="syncpill ${cls}">${word}</span>`;
+    : waiting ? ["wait", `${waiting} waiting`] : refusedNow(rid) ? ["off", "Some changes refused"] : ["ok", "Synced"];
+  return `<span class="syncpill ${cls}" data-rid="${esc(rid)}">${word}</span>`;
 }
 /** The pill redrawn in place, easing in only when what it says has changed. */
 function swapPill(pill) {
   const was = pill.textContent;
-  pill.outerHTML = syncPill();
+  pill.outerHTML = syncPill(pill.dataset.rid);
   const now = document.querySelector(".syncpill");
   if (now && now.textContent !== was) now.classList.add("fresh");
 }
@@ -140,29 +158,51 @@ function holeGrid(r, c, list, onStrokes, hidePts = false) {
     const e = seats.get(x.id);
     if (!e) return "";
     const info = infoFor(r, c, e);
-    const pts = h => { const v = e.scores[h]; return hidePts || !info || c.unlisted || v === null ? "" : v === 0 ? 0 : stableford(v, info.par[h], info.strokes[h]); };
+    const pen = Mo.penaltyStrokes(e.penalties, e.scores.length);
+    const pts = h => { const v = e.scores[h]; return hidePts || !info || c.unlisted || v === null ? "" : stableford(Mo.holeStrokes(v, pen[h]), info.par[h], info.strokes[h]); };
     const cells = holes.map(h => S.joinsLate(r, e, h) ? `<td data-h="${h}"></td>`
       : `<td data-h="${h}">${mark(e.scores[h], info ? info.par[h] : c.par[h])}<small class="hgpts num">${pts(h)}</small></td>`).join("");
     const tot = !x.holes ? "" : `${hidePts ? "" : `<small>${x.pts} pts</small>`}${onStrokes ? `<small>${esc(x.main)}</small>` : ""}`;
-    return `<tr><th class="hgname"><b>${x.place ?? "–"}</b> ${esc(x.name)}</th>${cells}<td class="hgtot"><b class="num">${x.holes ? x.gross : "–"}</b>${tot}</td></tr>`;
+    return `<tr><th class="hgname"><b>${x.place ?? "–"}</b> ${nameHtml(x)}</th>${cells}<td class="hgtot"><b class="num">${x.holes ? x.gross : "–"}</b>${tot}</td></tr>`;
   }).join("");
   return `<div class="hgwrap"><table class="hgrid">${head}${rows}</table></div>`;
 }
 
-async function menuSheet(r) {
+/** Penalty strokes on this hole for one golfer: a breach found after the hole, which the card adds on top. */
+const penaltyTakers = (r, h) => S.scoringSeats(r).filter(e => !S.joinsLate(r, e, h) && setsSeat(r, e));
+async function penaltySheet(r, c, h) {
+  const who = penaltyTakers(r, h);
+  const pid = await sheet({ title: `Penalty on hole ${c.first_hole + h}`, lead: "Who takes it?",
+    body: `<div class="list">${who.map(e => `<button data-sheet="${esc(e.playerId)}"><span class="lead"><div class="name">${esc(e.name)}</div></span></button>`).join("")}</div>`,
+    actions: [{ label: "Cancel", value: "no" }] });
+  const was = who.find(x => x.playerId === pid);
+  if (!was) return;
+  const n = await sheet({ title: `Penalty for ${firstName(was.name)}`, lead: `Added to hole ${c.first_hole + h}. Remove it on the card if it was wrong.`,
+    actions: [{ label: "2 strokes", value: "2", kind: "primary" }, { label: "1 stroke", value: "1" }, { label: "Cancel", value: "no" }] });
+  if (n !== "1" && n !== "2") return;
+  const e = seatNow(r, pid);   // looked up again: the card may have moved on while the sheet was open
+  if (!e) return;
+  e.penalties = [...(e.penalties || []), { hole: h + 1, strokes: Number(n) }];
+  S.saveEntry(r, e);
+  toast(`+${n} for ${firstName(e.name)} on hole ${c.first_hole + h}`);
+}
+
+async function menuSheet(r, c, h) {
   const mine = S.mySeat(r);
   const v = await sheet({ title: roundName(r), body: `<div class="list">
-      <button data-sheet="players"><span class="lead">${ICONS.people}<div><div class="name">Players, sides and handicaps</div></div></span><span class="chev">›</span></button>
-      <button data-sheet="invite"><span class="lead">${ICONS.link}<div><div class="name">Invite to this card</div><div class="muted small">They score with you, live</div></div></span><span class="chev">›</span></button>
+      ${lockedCard(r) ? "" : `<button data-sheet="players"><span class="lead">${ICONS.people}<div><div class="name">Players, sides and handicaps</div></div></span><span class="chev">›</span></button>`}
+      ${!runsEventCard(r) || fixtureCard(r) ? "" : `<button data-sheet="invite"><span class="lead">${ICONS.link}<div><div class="name">Invite to this card</div><div class="muted small">They score with you, live</div></div></span><span class="chev">›</span></button>`}
       ${mine ? `<button data-sheet="track"><span class="lead">${ICONS.chart}<div><div class="name">${mine.trackStats ? "Stop keeping my putts and the rest" : "Keep my putts and the rest"}</div></div></span></button>` : ""}
       ${Mo.isMatchFormat(r.format) ? "" : `<button data-sheet="pts"><span class="lead">${ICONS.settings}<div><div class="name">${pointsHidden(r) ? "Show Stableford points" : "Hide Stableford points"}</div><div class="muted small">On this phone; the card still keeps them</div></div></span></button>`}
+      ${penaltyTakers(r, h).length ? `<button data-sheet="pen"><span class="lead">${ICONS.plus}<div><div class="name">Penalty strokes on hole ${c.first_hole + h}</div><div class="muted small">For a breach found after the hole</div></div></span><span class="chev">›</span></button>` : ""}
       <button data-sheet="card"><span class="lead">${ICONS.card}<div><div class="name">The whole card</div></div></span><span class="chev">›</span></button>
       <button data-sheet="live"><span class="lead">${ICONS.trophy}<div><div class="name">${r.live ? "Live board is on" : "Show it on a live board"}</div><div class="muted small">For the people at home and the clubhouse screen</div></div></span><span class="chev">›</span></button>
-    </div>`, actions: [{ label: "Discard this round", value: "drop", kind: "danger" }, { label: "Close", value: "no" }] });
+    </div>`, actions: [...(runsCard(r) && !fixtureCard(r) && !r.keptFrom ? [{ label: "Discard this round", value: "drop", kind: "danger" }] : []), { label: "Close", value: "no" }] });
   if (v === "players") return go(`#players/${r.id}`);
   if (v === "invite") return inviteSheet(r);
   if (v === "track") { S.setTrackStats(r, mine, !mine.trackStats); return score(r.id, S.holeOf(r)); }
   if (v === "pts") { S.setSetting("hidePoints", !S.state.settings.hidePoints); return score(r.id, S.holeOf(r)); }
+  if (v === "pen") { await penaltySheet(r, c, h); return score(r.id, h); }
   if (v === "card") return go(`#review/${r.id}`);
   if (v === "live") { const { liveSheet } = await import("./together.js"); return liveSheet(r); }
   if (v === "drop") return dropRound(r.id);
@@ -188,9 +228,14 @@ export function score(rid, hArg) {
   const seats = S.scoringSeats(r);
   const groups = [...new Set(seats.map(e => e.group || 1))].sort((a, b) => a - b);
   const myGroup = mine ? mine.group || 1 : 0;
-  if (ui.groupFilter[rid] === undefined && groups.length > 1 && myGroup) ui.groupFilter[rid] = myGroup;
+  // the pad follows my group, also when the organiser moves me, until a group is picked for it
+  ui.groupAuto = ui.groupAuto || {};
+  const auto = ui.groupFilter[rid] === undefined || ui.groupFilter[rid] === ui.groupAuto[rid];
+  if (auto && groups.length > 1 && myGroup) ui.groupFilter[rid] = ui.groupAuto[rid] = myGroup;
   const gf = groups.includes(groupOf(rid)) ? groupOf(rid) : 0;
-  const shown = seats.map(e => [e, r.entries.indexOf(e)]).filter(([e]) => !gf || (e.group || 1) === gf);
+  // a bye on an event's knockout has nothing to score: said once, with the way back, instead of a pad for one
+  const bye = !!r.eventId && hasBye(r, mine) && (gf ? gf === myGroup : groups.length === 1);
+  const shown = seats.filter(e => !gf || (e.group || 1) === gf);
   const kinds = S.statsFor(rid);
   const tee = (mine && mine.tee) || r.defaultTee;
   const metres = c.tees[tee] && c.tees[tee].metres;
@@ -208,24 +253,26 @@ export function score(rid, hArg) {
     ? `<div class="efield hpar"><span class="flab">Par</span><div class="eseg">${[3, 4, 5].map(p => `<button data-act="set-par" data-p="${p}" class="${c.par[h] === p ? "on" : ""}">${p}</button>`).join("")}</div></div>`
     : `<div class="hmeta"><b>Par ${c.par[h]}</b>${metres ? ` · ${S.lengthIn(metres[h])} ${S.units()}` : ""} · SI ${c.stroke_index[h]}</div>`;
   const body = `
-    <div class="holebar"><span class="hnum num">${c.first_hole + h}</span>${meta}${syncPill()}</div>
+    <div class="holebar"><span class="hnum num">${c.first_hole + h}</span>${meta}${syncPill(rid)}</div>
     <div class="holestrip" style="grid-template-columns:repeat(${Math.ceil(n / rows)},1fr)">${strip}</div>
     ${gf ? `<button class="gfchip" data-act="board">Group ${gf} · all groups ›</button>` : ""}${r.event ? `<a class="gfchip" href="#event/${rid}">Tee sheet ›</a>` : ""}
-    ${matchStrip(r, c, h, gf)}
+    ${bye ? `<p class="muted center">You have a bye: nobody to play in this round, so you go through with no card to score. Nothing to do here.</p>
+      <p class="center"><a class="btn" href="${r.eventId && S.getEvent(r.eventId) ? `#series/${r.eventId}` : `#event/${rid}`}">Back to the event ›</a></p>`
+    : `${matchStrip(r, c, h, gf)}
     ${noPar ? `<p class="muted center">What par is hole ${c.first_hole + h}? Pick it above and the scores open.</p>`
-      : `<div class="prows" id="rows">${shown.map(([e, i]) => block(r, c, e, i, h, kinds)).join("")}</div>`}
-    ${seats.length ? "" : `<p class="muted center">No players. <a href="#players/${rid}">Add some</a>.</p>`}
+      : `${shown.some(e => !writesSeat(r, e)) ? `<p class="muted small center">${r.status !== "done" ? "Other groups score on their own phones: you follow them here." : r.eventId ? "The card is closed: only whoever runs it changes a score now." : "The card is closed: you change only your own scores now."}</p>` : ""}<div class="prows" id="rows">${shown.map(e => block(r, c, e, e.playerId, h, kinds)).join("")}</div>`}
+    ${seats.length ? "" : `<p class="muted center">No players. <a href="#players/${rid}">Add some</a>.</p>`}`}
     <p class="sr" id="said" aria-live="polite"></p>`;
   // the card runs round from the hole this group teed off on: off the tenth, 10 to 18 and then 1 to 9
   const start = S.groupStart(r, gf || myGroup || 1) ?? 0;
   const next = (h + 1) % n, prev = (h - 1 + n) % n, last = next === start;
   const onward = last ? "Finish" : `Hole ${c.first_hole + next}`;
   const done = () => { const p = seats.filter(x => !S.joinsLate(r, x, h)); return p.length && p.every(x => x.scores[h] !== null); };
-  const bar = `${h === start ? `<a class="btn half" href="#players/${rid}">‹ Players</a>` : `<a class="btn half" href="#score/${rid}/${prev}">‹ Hole ${c.first_hole + prev}</a>`}
+  const bar = `${h === start ? (lockedCard(r) ? `<a class="btn half" href="#review/${rid}">‹ The card</a>` : `<a class="btn half" href="#players/${rid}">‹ Players</a>`) : `<a class="btn half" href="#score/${rid}/${prev}">‹ Hole ${c.first_hole + prev}</a>`}
     <a class="btn half ${done() ? "primary" : ""}" href="${last ? `#review/${rid}` : `#score/${rid}/${next}`}">${esc(onward)} ›</a>`;
   const here = `${rid}/${h}`, again = ui.lastScore === here;
   ui.lastScore = here;
-  const before = again ? SEEN.get(here) : null, now = r.entries.map(e => e.scores[h]);
+  const before = again ? SEEN.get(here) : null, now = Object.fromEntries(r.entries.map(e => [e.playerId, e.scores[h]]));
   SEEN.set(here, now);
   page(roundName(r), body, { back: "#home", bar, sub: [formatLabel(r.format), roundPlace(r, c)].filter(Boolean).join(" · "), bell: false, keepScroll: again,
     actions: `<button class="iconbtn" data-act="bag" aria-label="My bag">${ICONS.bag}</button><button class="iconbtn" data-act="board" aria-label="The board">${ICONS.table}</button><button class="iconbtn" data-act="menu" aria-label="More">${ICONS.more}</button>` });
@@ -240,13 +287,13 @@ export function score(rid, hArg) {
     if (pill) swapPill(pill);
     if (Mo.isMatchFormat(r.format)) { const ms = document.querySelector(".matchstrip"); if (ms) ms.outerHTML = matchStrip(r, c, h, gf); }
   };
-  const refresh = i => {
-    const el = document.querySelector(`.prow[data-i="${i}"]`);
-    if (el) el.outerHTML = block(r, c, r.entries[i], i, h, kinds);
-    now[i] = r.entries[i].scores[h];
+  const refresh = e => {
+    const el = rowOf(e.playerId);
+    if (el) el.outerHTML = block(r, c, e, e.playerId, h, kinds);
+    now[e.playerId] = e.scores[h];
     remark();
   };
-  if (before) now.forEach((v, i) => { if (before[i] !== v) document.querySelector(`.prow[data-i="${i}"] .sval`)?.classList.add("fresh"); });
+  if (before) for (const [pid, v] of Object.entries(now)) if (before[pid] !== v) rowOf(pid)?.querySelector(".sval")?.classList.add("fresh");
 
   // a swipe across the card turns the page, as a scorecard would; the bar's arrows stay the visible way
   let x0 = null, y0 = null;
@@ -267,34 +314,40 @@ export function score(rid, hArg) {
     if (!b) return;
     const act = b.dataset.act;
     if (act === "bag") return bagSheet(r, c, h);
-    if (act === "board") { const v = await boardSheet(r, c); if (v && String(v).startsWith("gf-")) { ui.groupFilter[rid] = Number(String(v).slice(3)); return score(rid, h); } return; }
-    if (act === "menu") return menuSheet(r);
+    if (act === "board") { const v = await boardSheet(r, c); if (v && String(v).startsWith("gf-")) { ui.groupFilter[rid] = Number(String(v).slice(3)); delete ui.groupAuto[rid]; return score(rid, h); } return; }
+    if (act === "menu") return menuSheet(r, c, h);
     if (act === "set-par") { S.setPar(r, h, Number(b.dataset.p)); return score(rid, h); }
     if (act === "concede") {
+      if (!shown.every(x => writesSeat(r, x))) return;
       // conceding is the side picking up: their ball is out of the hole, which loses it to any score
-      const mine = shown.map(([x]) => x);
-      for (const e of mine.filter(x => x.side === b.dataset.s)) S.setScore(r, e, h, 0);
-      for (const e of mine.filter(x => x.side !== b.dataset.s && x.scores[h] === null)) S.setScore(r, e, h, c.par[h]);
+      const mine = shown;
+      // a partner who joins later has no hole here to give up
+      for (const e of mine.filter(x => x.side === b.dataset.s && !S.joinsLate(r, x, h))) S.setScore(r, e, h, 0);
+      // the hole waits for a ball from the other side: give it par only when nobody there has a score, and only one of them
+      const them = mine.filter(x => x.side !== b.dataset.s);
+      const stand = them.find(x => !S.joinsLate(r, x, h));
+      if (stand && them.every(x => x.scores[h] === null)) S.setScore(r, stand, h, c.par[h]);
       toast("Hole conceded");
       return score(rid, h);
     }
     if (noPar) return;
-    const i = Number(b.dataset.i);
-    const e = r.entries[i];
-    if (!e || S.joinsLate(r, e, h)) return;
+    // a row is its golfer, never a row number: another phone's change can reorder the card under the finger
+    const e = seatNow(r, b.dataset.i);
+    if (!e || S.joinsLate(r, e, h) || !writesSeat(r, e)) return;
     if (["inc", "dec", "par"].includes(act)) {
       const par = c.par[h], v = e.scores[h];
       if (act === "inc") S.setScore(r, e, h, (v === null || v === 0) ? par : Math.min(30, v + 1));
-      else if (act === "dec") S.setScore(r, e, h, (v === null || v === 0) ? par : Math.max(1, v - 1));
+      else if (act === "dec" && v !== 0) S.setScore(r, e, h, v === null ? par : v - 1);   // one below 1 is a pick-up
+      else if (act === "dec") return;
       else if (v === null || v === 0) S.setScore(r, e, h, par);
       else return;
       if (e.role !== "team") seedStats(r, e, h, c, kinds);
-      refresh(i);
+      refresh(e);
       const said = document.getElementById("said");
-      if (said) said.textContent = `${e.name}: ${e.scores[h]}, ${Mo.SCORE_BUCKETS[Mo.scoreBucket(e.scores[h] - par)].label.toLowerCase()}`;
-      return land(document.querySelector(`.prow[data-i="${i}"] .sval .mk`));
+      if (said) said.textContent = e.scores[h] === 0 ? `${e.name}: picked up` : `${e.name}: ${e.scores[h]}, ${Mo.SCORE_BUCKETS[Mo.scoreBucket(e.scores[h] - par)].label.toLowerCase()}`;
+      return land(rowOf(e.playerId)?.querySelector(".sval .mk"));
     }
-    if (act === "x-inc" || act === "x-dec") { statStep(r, e, h, b.dataset.k, act === "x-inc" ? 1 : -1, c, kinds); return refresh(i); }
-    if (act === "st-fw") { statTap(r, e, h, act, b); return refresh(i); }
+    if (act === "x-inc" || act === "x-dec") { statStep(r, e, h, b.dataset.k, act === "x-inc" ? 1 : -1, c, kinds); return refresh(e); }
+    if (act === "st-fw") { statTap(r, e, h, act, b); return refresh(e); }
   });
 }

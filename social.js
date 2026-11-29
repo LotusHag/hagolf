@@ -112,7 +112,9 @@ export const unclaim = (leagueId, accountId = null) => A.api(`/league/${encodeUR
 const ev = id => `/event/${encodeURIComponent(id)}`;
 export const eventField = (id, add) => A.api(`${ev(id)}/field`, { add });
 export const eventOut = (id, spot) => A.api(`${ev(id)}/field/remove`, { spot });
-export const eventLink = id => A.api(`${ev(id)}/link`, {});
+export const eventLink = (id, reset = false) => A.api(`${ev(id)}/link`, reset ? { reset: true } : {});
+export const cancelEvent = id => A.api(`${ev(id)}/cancel`, {});
+export const eventIndexes = id => A.api(`${ev(id)}/indexes`);
 export const joinEvent = id => A.api(`${ev(id)}/join`, {});
 export const acceptPlace = (id, spot) => A.api(`${ev(id)}/accept`, { spot });
 export const declinePlace = (id, spot) => A.api(`${ev(id)}/decline`, { spot });

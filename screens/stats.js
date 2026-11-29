@@ -1,7 +1,7 @@
 // What a pile of rounds says: the field, one player, their rivals, and the nines they walked.
 import * as S from "../store.js";
 import { esc, plural, firstName, ordinal, fmtDate, shortDate, courseBy, h2tip as tipHead, infoBtn, safeCompute, ui, switched, ICONS, TROPHIES } from "../ui.js";
-import { compute, computeNine, leagueStats, achievements, rivals, SCORE_BUCKETS, fmtToPar, fmtSigned, fix, strokesGained, leagueCards, statReadings, statSummary, fmtPct, RATE_MIN, NO_SCORE, isTeamFormat, isMatchFormat, TABLE_KEYS } from "../model.js";
+import { computeLeaving, computeNine, leagueStats, achievements, rivals, SCORE_BUCKETS, fmtToPar, fmtSigned, fix, strokesGained, leagueCards, statReadings, statSummary, fmtPct, RATE_MIN, NO_SCORE, isTeamFormat, isMatchFormat, TABLE_KEYS } from "../model.js";
 import { sgWords } from "./extras.js";
 import { H2H_BASES, basisUnit, basisWord, seasonRounds, shownSeason, ELO_BASIS, standingsFor } from "./formats.js";
 import { nineName } from "./play.js";
@@ -397,7 +397,7 @@ export function gameOf(Ms, id, rounds = []) {
 export function myGame() {
   const meId = S.myAccount() || S.state.settings.meId;
   const rounds = S.myRounds().filter(r => r.status === "done" && !isTeamFormat(r.format));
-  return { meId, ...gameOf(rounds.map(r => safeCompute(compute, r, true)).filter(Boolean), meId, rounds) };
+  return { meId, ...gameOf(rounds.map(r => safeCompute(computeLeaving, r, true)).filter(Boolean), meId, rounds) };
 }
 
 /** One topic of a golfer's game: scoring, shots, trends or nines. `them` is a friend's first name; mine has none. */
@@ -508,13 +508,20 @@ export function ninesPlayed(rounds, pid = null) {
 }
 
 /** Every finished round a player has a result in, newest first, with that player's line from it. */
-export function playerRounds(pid) {
+export function playerRounds(pid, ids = [pid]) {
   const out = [];
-  for (const r of S.roundsOf(pid)) {
+  for (const r of S.rounds()) {
     if (r.status !== "done") continue;
-    const M = safeCompute(compute, r);
-    const x = M && M.players.find(q => q.id === pid);
-    if (x) out.push({ r, M, x });
+    // a card knows its golfers by seat, and a seat split off or handed back is not its golfer's id: the golfer's
+    // seat answers to the golfer here, so everything read off M by `pid` finds them; `ids` are golfers who are one person (an erased one)
+    const seat = r.entries.find(e => ids.includes(e.contactId || e.playerId)), c = seat && courseBy(r.course);
+    if (!c) continue;
+    const m = S.toModelRound(r), clash = m.entries.some(e => e.id === pid && e.id !== seat.playerId);
+    if (!clash) m.entries = m.entries.map(e => e.id === seat.playerId ? { ...e, id: pid } : e);
+    let M;
+    try { M = Object.assign(computeLeaving(c, m), { id: r.id }); } catch (e) { continue; }
+    const x = M.players.find(q => q.id === (clash ? seat.playerId : pid));
+    if (x) out.push({ r, M, x, seat });
   }
   return out;
 }

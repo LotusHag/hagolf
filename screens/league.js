@@ -7,10 +7,10 @@ import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import { brandField } from "./partner.js";
-import { page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, sectRaw, tip, h2tip, infoBtn, sheet, confirmSheet, shareLink, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, onDesk, courseTitle } from "../ui.js";
-import { headToHead, leagueCards, leagueStats, fmtToPar, fmtIndex, memberSet, golfersOf } from "../model.js";
+import { page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, sectRaw, tip, h2tip, infoBtn, sheet, confirmSheet, shareLink, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, onDesk, courseTitle, courseBy } from "../ui.js";
+import { headToHead, leagueCards, leagueStats, fmtToPar, fmtIndex, memberSet, golfersOf, isMatchFormat, isTeamFormat, computeLeaving, roundRanking, dayCard, inSeatOrder } from "../model.js";
 import { ANIMALS, FIELDS, choices, crestOf, crestKey, swatchOf, isCrest } from "../avatar.js";
-import { seasonOf, seasonName, currentSeason, shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, FORMAT_NOTES, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, dayBoard, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker } from "./formats.js";
+import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, FORMAT_NOTES, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, dayBoard, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayPlaces, dayWinners, nameHtml, numbered } from "./formats.js";
 import { leagueStatsBody, leaguePlayerBody, basisSheetBody, h2hParts, honourSheet, honoursPage } from "./stats.js";
 import { claimSheet, candidateSub } from "./gate.js";
 import { sendTable, sendSeason, sendDay } from "../images.js";
@@ -64,9 +64,15 @@ async function boardShare(g, kind) {
   if (!g.token || !g.visibility || g.visibility === "private") {
     const ok = await confirmSheet("Share the board?", "Anyone with the link can read the table, without signing in. Reading is not joining.", { label: "Make it readable by link" });
     if (!ok) return;
-    try { const r = await F.setVisibility(g.id, { visibility: "link" }); Object.assign(g, { visibility: r.visibility, token: r.token }); S.afterPull(); } catch (e) { return toast(e.message, 5000); }
+    try { const r = await setVisibility(g.id, { visibility: "link" }); Object.assign(g, { visibility: r.visibility, token: r.token }); S.afterPull(); } catch (e) { return toast(e.message, 5000); }
   }
   await shareLink(`${location.origin}${location.pathname}#board/${g.token}`, `${g.name} on Hagolf`, `The ${g.name} table`);
+}
+
+/** The Worker only knows a society once it has been pushed, so a new one goes up before its board is changed. */
+async function setVisibility(gid, body) {
+  await Y.push();
+  return F.setVisibility(gid, body);
 }
 
 // ---------------------------------------------------------------- the pieces every view shares
@@ -92,7 +98,7 @@ const segs = (g, on) => `<div class="filter lsegs">${[["", "Board"], ["stats", "
   .map(([v, l]) => `<a href="#league/${g.id}${v ? `/${v}` : ""}" class="${on === v ? "on" : ""}">${l}</a>`).join("")}</div>`;
 
 function shell(g, title, body, { back = "#leagues", keepScroll = false, runs = runsIt(g), seg = null, wide = false, gear = true } = {}) {
-  const season = seg !== null && seg !== "members" && g.seasonStart ? `<button class="seasonbar" data-act="season"><span class="caps">Season</span><b class="num">${esc(seasonName(g, shownSeason(g)))}</b><span class="chev">›</span></button>` : "";
+  const season = seg !== null && seg !== "members" ? seasonBar(g) : "";
   page(title, `${seg !== null ? segs(g, seg) : ""}${season}${body}`, { back, actions: headActions(g, runs && gear), bell: false, keepScroll, wide });
 }
 
@@ -121,8 +127,8 @@ function boardRow(C, r, move, Sx) {
   const arrow = d === undefined ? "" : d === null ? `<i class="mv new">new</i>`
     : d > 0 ? `<i class="mv up">▲${d}</i>` : d < 0 ? `<i class="mv dn">▼${-d}</i>` : `<i class="mv"></i>`;   // held its place: nothing shown, the width kept so the points line up
   return `<a class="hrow lrow${mine ? " me" : ""}${r.place <= 3 ? " pod" : ""}" href="#league/${C.gid}/p/${esc(r.id)}" data-flip="${esc(r.id)}">
-    <span class="lp num">${r.place}</span>${C.g.showGolfers ? avatar(r.name, "", F.lookOf(r.id)) : ""}
-    <span class="t"><b>${esc(r.name)}</b><span>${esc(L.sub)}</span></span>
+    <span class="lp num">${placeText(r)}</span>${C.g.showGolfers ? avatar(r.name, "", F.lookOf(r.id)) : ""}
+    <span class="t"><b>${nameHtml(r)}</b><span>${esc(L.sub)}</span></span>
     ${arrow}<span class="v num">${esc(L.value)}<small class="u">${esc(L.unit)}</small></span></a>`;
 }
 
@@ -169,7 +175,7 @@ function lastDay(C, Sx, move, cards) {
   if (!move) return "";
   const c = move.last;
   const D = dayBoard(C.kind, c);
-  const board = D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date));
+  const board = numbered(dayPlaces(D, D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date))), C.Ms);
   const m = (c.matches || [])[0];
   const link = text => `<a class="thru caps dayl" href="#league/${C.gid}/day/${cardKey(c)}">${text} ›</a>`;
   if (!board.length && m) {
@@ -182,11 +188,11 @@ function lastDay(C, Sx, move, cards) {
   // unless the table is a rating, where the day's own gains and losses are news the season list does not carry
   const rows = elo ? (board.length > 7 ? board.slice(0, 6) : board) : cards > 1 ? board.slice(0, 3) : [];
   const win = board[0];
-  const shared = board.filter(p => D.value(p) === D.value(win));
+  const shared = dayWinners(board);
   const who = shared.length > 1 ? shared.slice(0, 2).map(p => firstName(p.name)).join(" & ") : firstName(win.name);
-  const row = (x, i) => {
+  const row = x => {
     const e = elo && x.id !== null ? eloMoved(Sx, x.id, move.day) : { side: "", under: "" };
-    return `<div><span class="p">${i + 1}</span><span class="who">${esc(x.name)}${e.under}</span><span class="v">${esc(D.value(x))}</span>${elo ? e.side || `<span class="dv"></span>` : ""}</div>`;
+    return `<div><span class="p">${x.place ? placeText(x) : "–"}</span><span class="who">${nameHtml(x)}${e.under}</span><span class="v">${esc(D.value(x))}</span>${elo ? e.side || `<span class="dv"></span>` : ""}</div>`;
   };
   return `<div class="panel lastout">${lastHead(`Last time out${shared.length > 1 ? " · shared" : ""}`, who, c)}
     ${rows.length ? `<div class="board${elo ? " elo" : ""}">${rows.map(row).join("")}</div>` : ""}
@@ -204,10 +210,10 @@ function leagueHero(C, Sx, move, nCards) {
   const d = move && move.was && move.was.has(r.id) ? move.was.get(r.id) - r.place : null;
   const mv = d === null ? "–" : d > 0 ? `<i class="mv up">▲${d}</i>` : d < 0 ? `<i class="mv dn">▼${-d}</i>` : "=";
   const tile = (big, small) => `<div><b class="num">${big}</b><small>${small}</small></div>`;
-  const suffix = ordinal(r.place).slice(String(r.place).length);
+  const suffix = r.tied ? "" : ordinal(r.place).slice(String(r.place).length);
   return `<div class="panel hero lhero">${id}
     <a class="youline" href="#league/${C.gid}/p/${esc(r.id)}"><span class="caps">You</span><div class="stats">
-      ${tile(`${r.place}<small>${suffix}</small>`, `of ${Sx.rows.length}`)}${tile(esc(L.value), esc(L.unit) || "&nbsp;")}${tile(mv, "last card")}</div><span class="chev">›</span></a></div>`;
+      ${tile(`${placeText(r)}<small>${suffix}</small>`, `of ${Sx.rows.length}`)}${tile(esc(L.value), esc(L.unit) || "&nbsp;")}${tile(mv, "last card")}</div><span class="chev">›</span></a></div>`;
 }
 
 // ---------------------------------------------------------------- the climb
@@ -317,14 +323,17 @@ function boardNotes(C, Sx) {
   const out = [];
   const val = r => decidingValue(C.kind, r);
   const ranked = Sx.rows.filter(r => r.played);
-  if (!(C.kind in ELO_BASIS) && ranked.some((r, i) => i && val(r) === val(ranked[i - 1]))) out.push("Equal totals were separated on countback.");
+  if (!(C.kind in ELO_BASIS) && ranked.some((r, i) => i && val(r) === val(ranked[i - 1]))) out.push(tieWords(C.kind));
   if (C.g.bestN && !(C.kind in MATCH_BASIS) && !(C.kind in ELO_BASIS)) {
     const top = Sx.rows[0];
     out.push(top && top.counted_n >= C.g.bestN
       ? `Each player's best ${C.g.bestN} cards count. ${esc(firstName(top.name))} is counting ${top.counted_n} of ${top.played}.`
       : `Each player's best ${C.g.bestN} cards count — nobody has ${C.g.bestN} yet, so every card is counting.`);
   }
-  return out.length ? `<p class="muted small bnotes">${out.join(" ")}</p>` : "";
+  // a member counts from the date beside them, so cards they played before it drop out: say so rather than let a day vanish
+  const from = C.members.since, early = from ? C.Ms.flatMap(M => golfersOf(M).filter(p => from.get(p.id) && M.date && M.date < from.get(p.id))).length : 0;
+  if (early) out.push(`${plural(early, "card")} played before a member's date ${early === 1 ? "does" : "do"} not count; the dates are under Members.`);
+  return (out.length ? `<p class="muted small bnotes">${out.join(" ")}</p>` : "") + leftLine(leftOut(C.Ms, C.members, C.kind));
 }
 
 function boardView(C, keepScroll) {
@@ -380,7 +389,7 @@ function tableView(C, fmt, keep = false) {
     : `<div class="tblhead one">${esc(FORMAT_NAMES[kind])}</div>`;
   shell(C.g, C.g.name, `
     <div class="tblbar">${head}${climbBtn(kind, C.Ms)}${infoBtn(FORMAT_NAMES[kind], FORMAT_NOTES[kind])}</div>
-    ${C.formats.length > 1 ? `<p class="muted small" style="margin:0 4px 6px">${plural(C.formats.length, "way")} of scoring these rounds${mine ? ` · you are ${ordinal(mine.place)} here` : ""}. Tap the name to change it.</p>` : ""}
+    ${C.formats.length > 1 ? `<p class="muted small" style="margin:0 4px 6px">${plural(C.formats.length, "way")} of scoring these rounds${mine ? ` · you are ${placeOrdinal(mine)} here` : ""}. Tap the name to change it.</p>` : ""}
     ${stateOfPlay(Cx, Sx)}
     ${Sx.rows.length ? `<div class="rows lboard roomy">${Sx.rows.map(r => boardRow(Cx, r, move, Sx)).join("")}</div>`
       : `<p class="muted center" style="margin:22px 0">${kind in ELO_BASIS ? "Nobody has a rating yet — it needs two of the society's players out on the same day." : kind in MATCH_BASIS ? `Nobody has played a match yet — a ${esc(FORMAT_NAMES[kind])} table needs two of its players out on the same day.` : "Nothing to rank yet."}</p>`}
@@ -403,7 +412,7 @@ function tableView(C, fmt, keep = false) {
 
 /** Any member of the league, by name. The old screen had two selects; this is the same reach, one tap. */
 async function pickMember(C, title, exclude) {
-  const nameOf = id => { for (const M of C.Ms) { const p = M.players.find(x => x.id === id); if (p) return p.name; } return id; };
+  const nameOf = id => saidIn(C, id);
   const list = C.members.filter(m => m !== exclude).sort((x, y) => nameOf(x).localeCompare(nameOf(y)));
   const v = await sheet({ title, lead: "Anybody who has played a round in this society.",
     body: `<div class="fmtpicks">${list.map(m => `<button class="fmtpick" data-sheet="${esc(m)}"><span><b>${esc(nameOf(m))}</b></span></button>`).join("")}</div>`,
@@ -471,7 +480,7 @@ async function formatSheet(C) {
     const mine = myRow(T.rows, C.me);
     return `<button class="fmtpick${f === C.kind ? " on" : ""}" data-sheet="${f}">
       <span><b>${esc(FORMAT_NAMES[f])}</b><small>${esc(FORMAT_BLURB[f])}</small></span>
-      ${mine ? `<i>you ${ordinal(mine.place)}</i>` : T.rows[0] ? `<i>${esc(firstName(T.rows[0].name))} leads</i>` : ""}</button>`;
+      ${mine ? `<i>you ${placeOrdinal(mine)}</i>` : T.rows[0] ? `<i>${esc(firstName(T.rows[0].name))} leads</i>` : ""}</button>`;
   };
   const v = await sheet({ title: "How this society is scored",
     lead: "Every way this society keeps, and where you are in each. They are the same rounds read differently, so the places can disagree — that is the point.",
@@ -486,22 +495,42 @@ const columnsSheet = (C, Sx) => sheet({ title: FORMAT_NAMES[C.kind],
   actions: [{ label: "Done", value: "ok", kind: "primary" }] });
 
 // ---------------------------------------------------------------- the days
+/** How many played the day's rounds of golf: one its board leaves out for want of an index played too. */
+const dayField = (C, c) => new Set((c.rounds || []).filter(M => !isMatchFormat(M.format)).flatMap(golfersOf)
+  .filter(p => p.id === null || memberSet(C.members).has(p.id, c.date)).map(p => p.id ?? `name:${p.name}`)).size;
+
+/** A scramble's teams on the day, ranked as the card's own review ranks them: the society's tables count golfers, so they leave teams out. */
+function teamBoards(c) {
+  return (c.rounds || []).filter(M => isTeamFormat(M.format) && !isMatchFormat(M.format)).map(M => {
+    const r = S.getRound(M.id), course = r && courseBy(r.course);
+    if (!course) return null;
+    try {
+      const scored = S.toModelRound(r), left = computeLeaving(course, scored).left;
+      scored.entries = inSeatOrder(scored.entries, e => e.id);
+      return { M, rows: roundRanking(course, { ...scored, entries: scored.entries.filter(e => !left.some(x => x.id === e.id)), final: true }).rows };
+    } catch (e) { return null; }
+  }).filter(x => x && x.rows.length);
+}
+const teamsWon = T => T.rows.filter(x => x.place === 1).map(x => x.name).join(" & ");
+const teamCount = Ts => plural(Ts.reduce((n, T) => n + T.rows.length, 0), "team");
+
 function daysView(C) {
   const cards = leagueCards(C.Ms).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   const upcoming = comingUp().filter(r => r.leagueId === C.gid);
   const row = c => {
     const D = dayBoard(C.kind, c);
-    const board = D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date));
-    const top = board[0];
+    const board = numbered(dayPlaces(D, D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date))), C.Ms);
+    const top = board[0], won = dayWinners(board);
     const mine = C.me ? board.find(p => isMyRow(p, C.me)) : null;
     const matches = (c.matches || []).map(matchSentence);
+    const teams = top ? [] : teamBoards(c);
     return `<a class="hrow" href="#league/${C.gid}/day/${cardKey(c)}">
       <span class="t"><b>${esc(c.date ? fmtDate(c.date) : c.name)}</b>
-        <span>${esc([dayWhere(c), top ? `${firstName(top.name)} ${D.value(top)} ${D.unit}` : "", board.length ? `${plural(board.length, "player")}` : "", ...matches].filter(Boolean).join(" · "))}</span></span>
+        <span>${esc([dayWhere(c), top ? `${won.length > 1 ? won.slice(0, 2).map(p => firstName(p.name)).join(" & ") : firstName(top.name)} ${D.value(top)} ${D.unit}` : teams.length ? `${teamsWon(teams[0])} ${teams[0].rows[0].main}` : "", dayField(C, c) ? plural(dayField(C, c), "player") : teams.length ? teamCount(teams) : "", ...matches].filter(Boolean).join(" · "))}</span></span>
       ${mine ? `<span class="v num">${esc(D.value(mine))}<small class="u">${esc(D.unit)}</small></span>` : `<span class="chev">›</span>`}</a>`;
   };
   shell(C.g, C.g.name, `
-    ${tip("<p>A society counts by the day, not by the sheet a group handed in. Every round in this society with the same date on the same loop is one card, so two fourballs round the same nine on a Sunday are one field of eight rather than two fields of four.</p><p>That is what every table here is built on.</p>", "One card is one day")}
+    ${tip("<p>A society counts by the day, not by the sheet a group handed in. Every round in this society with the same date on the same loop is one card, so two fourballs round the same nine on a Sunday are one field of eight rather than two fields of four. A golfer on two of those cards, going round again, makes the second a day of its own, so nobody is in one field twice.</p><p>That is what every table here is built on.</p>", "One card is one day")}
     ${upcoming.length || C.runs ? `<h2>Coming up</h2><div class="rows">${upcoming.map(eventRow).join("")}${C.runs ? `<button class="hrow more" data-act="new-event"><span class="t"><b>New event</b><span>A date, a loop, the field, tee times and the draw</span></span></button>` : ""}</div><h2>Played</h2>` : ""}
     ${cards.length ? `<div class="rows">${cards.map(row).join("")}</div>` : `<p class="muted center" style="margin:30px 0">No cards in this society yet.</p>`}
     <button class="btn primary big" data-act="new-in-league">Start today's card</button>
@@ -516,29 +545,35 @@ function daysView(C) {
 }
 
 function dayView(C, key) {
-  const want = key || "";   // router.js has already decoded it
-  const c = leagueCards(C.Ms).find(x => String(x.key ?? x.id) === want);
+  const c = dayCard(leagueCards(C.Ms), key || "");   // router.js has already decoded it
   if (!c) return go(`#league/${C.gid}/days`);
   const D = dayBoard(C.kind, c);
-  const board = D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date));
+  const board = numbered(dayPlaces(D, D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date))), C.Ms);
   const move = sinceLast(C.g, C.Ms, C.members, C.kind);
-  const isLast = move && String(move.last.key ?? move.last.id) === want;
-  const changed = isLast && move.was ? movedOnTheDay(C, move) : "";
+  const isLast = move && String(move.last.key ?? move.last.id) === String(c.key ?? c.id);
+  // the table moves by the date, not the card: every card of the last date shows what that date did, and says so
+  const changed = move && move.was && c.date && String(c.date) === move.day ? movedOnTheDay(C, move) : "";
   const sheets = c.rounds || [];
   const matches = c.matches || [];
+  const teams = teamBoards(c);
   shell(C.g, c.date ? fmtDate(c.date) : c.name, `
     <section class="inplay"><div class="rule"></div>
       <div class="k">${esc(dayWhere(c) || "The day")}</div>
-      <h1>${esc(board[0] ? firstName(board[0].name) : matches[0] && matches[0].leader ? matches[0].sides[matches[0].leader].map(firstName).join(" & ") : matches[0] ? "Halved" : "No scores")}</h1>
-      <p class="where">${esc([c.date ? fmtDate(c.date) : "", board.length ? plural(board.length, "player") : ""].filter(Boolean).join(" · "))}</p></section>
-    ${board.length ? `<div class="rows lboard">${board.map((p, i) => `<${p.id ? "a" : "div"} class="hrow lrow${isMyRow(p, C.me) ? " me" : ""}"${p.id ? ` href="#league/${C.gid}/p/${esc(p.id)}"` : ""}>
-      <span class="lp num">${i + 1}</span><span class="t"><b>${esc(p.name)}</b><span>${esc([p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join(" · "))}</span></span>
+      <h1>${esc(board[0] ? firstName(board[0].name) : matches[0] && matches[0].leader ? matches[0].sides[matches[0].leader].map(firstName).join(" & ") : matches[0] ? "Halved" : teams[0] ? teamsWon(teams[0]) : "No scores")}</h1>
+      <p class="where">${esc([c.date ? fmtDate(c.date) : "", dayField(C, c) ? plural(dayField(C, c), "player") : "", teams.length ? teamCount(teams) : ""].filter(Boolean).join(" · "))}</p></section>
+    ${board.length ? `<div class="rows lboard">${board.map(p => `<${p.id ? "a" : "div"} class="hrow lrow${isMyRow(p, C.me) ? " me" : ""}"${p.id ? ` href="#league/${C.gid}/p/${esc(p.id)}"` : ""}>
+      <span class="lp num">${p.place ? placeText(p) : "–"}</span><span class="t"><b>${nameHtml(p)}</b><span>${esc([p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join(" · "))}</span></span>
       <span class="v num">${esc(D.value(p))}<small class="u">${esc(D.unit)}</small></span></${p.id ? "a" : "div"}>`).join("")}</div>` : ""}
+    ${leftLine(leftOut(sheets, C.members, C.kind, C.Ms))}
     ${board.length || matches.length ? `<div class="sendrow"><button class="sendlink" data-act="send-day">Send the day</button></div>` : ""}
     ${matches.length ? `${sect("Match play")}<div class="rows">${matches.map(m => `<a class="hrow" href="#review/${m.roundId}"><span class="t"><b>${esc(`${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}`)}</b><span>${esc(m.result || m.status)}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}
+    ${teams.map(T => `${sect(teams.length > 1 || board.length ? `Scramble · ${T.M.name}` : "Scramble")}<div class="rows lboard">${T.rows.map(x => `<a class="hrow lrow" href="#review/${T.M.id}">
+      <span class="lp num">${x.place ? placeText(x) : "–"}</span><span class="t"><b>${esc(x.name)}</b>${x.sub ? `<span>${esc(x.sub)}</span>` : ""}</span>
+      <span class="v num">${esc(x.main)}</span></a>`).join("")}</div>`).join("")}
+    ${teams.length ? `<p class="muted small">A scramble is played by teams, so it counts in none of the society's tables.</p>` : ""}
     ${changed}
     ${sect(sheets.length > 1 ? "The sheets handed in" : "The card")}
-    <div class="rows">${sheets.map(M => `<a class="hrow" href="#review/${M.id}"><span class="t"><b>${esc(M.name)}</b><span>${plural(M.players.length, "player")}</span></span><span class="chev">›</span></a>`).join("")}</div>`,
+    <div class="rows">${sheets.map(M => `<a class="hrow" href="#review/${M.id}"><span class="t"><b>${esc(M.name)}</b><span>${teams.some(T => T.M === M) ? plural(teams.find(T => T.M === M).rows.length, "team") : plural(M.players.length, "player")}</span></span><span class="chev">›</span></a>`).join("")}</div>`,
     { back: isLast ? `#league/${C.gid}` : `#league/${C.gid}/days`, runs: C.runs });
   bind(async ev => {
     if (await common(C, ev)) return;
@@ -559,9 +594,9 @@ function dayImage(C, c, D, board, move) {
     sub: [dayWhere(c), board.length ? plural(board.length, "player") : ""].filter(Boolean).join("  ·  "),
     right: `${FORMAT_NAMES[C.kind]}\n${D.basis === "points" ? "Stableford points" : D.basis === "gross" ? "gross strokes against par" : "net strokes against par"}`,
     unit: D.unit === "pts" ? "Points" : D.unit === "net" ? "Net" : "Gross",
-    rows: board.map((p, i) => ({ place: i + 1, name: p.name, value: D.value(p), sub: line(p) })),
+    rows: board.map(p => ({ place: p.place, tied: p.tied, name: p.name, value: D.value(p), sub: line(p) })),
     matches: (c.matches || []).map(matchSentence), moved, table: moved.length ? `${FORMAT_NAMES[C.kind]}, before the day and after it` : "",
-    says: top ? `${firstName(top.name)} first on ${D.value(top)} ${D.unit}` : plural((c.matches || []).length, "match", "matches"),
+    says: top ? `${dayWinners(board).length > 1 ? dayWinners(board).map(p => firstName(p.name)).join(" & ") : firstName(top.name)} first on ${D.value(top)} ${D.unit}` : plural((c.matches || []).length, "match", "matches"),
   };
 }
 
@@ -571,9 +606,11 @@ function movedOnTheDay(C, move) {
   const climbed = now.map(r => ({ r, d: move.was.has(r.id) ? move.was.get(r.id) - r.place : null }))
     .filter(x => x.d !== null && x.d !== 0).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 3);
   if (!climbed.length) return "";
-  return `${h2tip("What it changed", `Where everybody stood in the ${esc(FORMAT_NAMES[C.kind])} table before this card, against where they stand after it.`)}
+  const n = move.onTheDay.length;
+  return `${h2tip("What it changed", `Where everybody stood in the ${esc(FORMAT_NAMES[C.kind])} table before ${n > 1 ? "this date's cards" : "this card"}, against where they stand after ${n > 1 ? "them" : "it"}.`)}
+    ${n > 1 ? `<p class="muted small">All ${n} cards of ${esc(fmtDate(move.day))} together: the table moves by the day.</p>` : ""}
     <div class="rows">${climbed.map(({ r, d }) => `<a class="hrow" href="#league/${C.gid}/p/${esc(r.id)}">
-      <span class="t"><b>${esc(r.name)}</b><span>${ordinal(move.was.get(r.id))} to ${ordinal(r.place)}</span></span>
+      <span class="t"><b>${nameHtml(r)}</b><span>${ordinal(move.was.get(r.id))} to ${placeOrdinal(r)}</span></span>
       ${d > 0 ? `<i class="mv up">▲${d}</i>` : `<i class="mv dn">▼${-d}</i>`}</a>`).join("")}</div>`;
 }
 
@@ -585,23 +622,25 @@ function playerView(C, pid, keep = false) {
   const row = Sx.rows.find(r => r.id === pid);
   const St = leagueStats(C.Ms, C.members);
   const p = St.players.find(x => x.id === pid);
-  if (!p) return go(`#league/${C.gid}`);
+  // a golfer with no index is in the tables without a handicap only, and has no Stableford season to show
+  const name = p ? p.name : row ? row.name : (C.Ms.flatMap(golfersOf).find(x => x.id === pid) || {}).name;
+  if (!name) return go(`#league/${C.gid}`);
   const L = row ? boardLine(C.kind, row, C.g) : null;
   const hi = (S.state.players.find(x => x.id === pid) || {}).hi;
   const others = Sx.rows.filter(r => r.id !== pid);
-  shell(C.g, p.name, `
+  shell(C.g, name, `
     <section class="inplay"><div class="rule"></div>
-      <div class="k">${esc(FORMAT_NAMES[C.kind])}</div><h1>${esc(p.name)}</h1>
-      <p class="where">${esc([row ? `${ordinal(row.place)} of ${Sx.rows.length}` : "not in this table", L ? `${L.value} ${L.unit}` : "", hi === undefined ? "" : `index ${fmtIndex(Number(hi))}`].filter(Boolean).join(" · "))}</p></section>
-    ${leaguePlayerBody(C.g, C.Ms, C.members, pid)}
-    ${sect(`${firstName(p.name)} against`)}
+      <div class="k">${esc(FORMAT_NAMES[C.kind])}</div><h1>${esc(name)}</h1>
+      <p class="where">${esc([row ? `${placeOrdinal(row)} of ${Sx.rows.length}` : "not in this table", L ? `${L.value} ${L.unit}` : "", hi === undefined ? "" : `index ${fmtIndex(Number(hi))}`].filter(Boolean).join(" · "))}</p></section>
+    ${p ? leaguePlayerBody(C.g, C.Ms, C.members, pid) : `<p class="muted small center">No handicap index on these cards, so ${esc(firstName(name))} counts only in the tables played without a handicap.</p>`}
+    ${sect(`${firstName(name)} against`)}
     <div class="rows">${others.slice(0, 5).map(o => `<a class="hrow" href="#league/${C.gid}/vs/${esc(pid)}/${esc(o.id)}">
-      <span class="t"><b>${esc(o.name)}</b><span>${ordinal(o.place)} in this table</span></span><span class="chev">›</span></a>`).join("")}
+      <span class="t"><b>${nameHtml(o)}</b><span>${placeOrdinal(o)} in this table</span></span><span class="chev">›</span></a>`).join("")}
       ${others.length > 5 ? `<button class="hrow" data-act="pick-rival"><span class="t"><b>Somebody else</b><span>${plural(others.length - 5, "more player")} in this society</span></span><span class="chev">›</span></button>` : ""}</div>
     ${sect("Elsewhere")}
     <div class="rows">
       <a class="hrow" href="${personHash(pid)}"><span class="t"><b>Everything they have played</b><span>Every round, in every society</span></span><span class="chev">›</span></a>
-      <button class="hrow" data-act="send-season"><span class="t"><b>Send ${esc(firstName(p.name))}'s season</b><span>One image: the form, the best, against the rest</span></span><span class="chev">›</span></button>
+      ${p ? `<button class="hrow" data-act="send-season"><span class="t"><b>Send ${esc(firstName(name))}'s season</b><span>One image: the form, the best, against the rest</span></span><span class="chev">›</span></button>` : ""}
     </div>`,
     { back: `#league/${C.gid}`, runs: C.runs, keepScroll: keep });
   bind(async ev => {
@@ -614,7 +653,7 @@ function playerView(C, pid, keep = false) {
       return;
     }
     if (b.dataset.act === "pick-rival") {
-      const v = await pickMember(C, `${firstName(p.name)} against`, pid);
+      const v = await pickMember(C, `${firstName(name)} against`, pid);
       if (v) go(`#league/${C.gid}/vs/${pid}/${v}`);
       return;
     }
@@ -883,6 +922,8 @@ function shrinkIcon(file, size = 128) {
 }
 
 const nameIn = (C, id) => { for (const M of C.Ms) { const p = M.players.find(x => x.id === id); if (p) return p.name; } return id; };
+/** A golfer's name as the tables say it, with the number that tells two of one name apart. */
+const saidIn = (C, id) => { const [x] = numbered([{ id, name: nameIn(C, id) }], C.Ms); return x.twin ? `${x.name} (${x.twin})` : x.name; };
 
 function wireSettings(C) {
   const { g, gid } = C;
@@ -922,7 +963,7 @@ function wireSettings(C) {
   const hcp = document.getElementById("showhcp");
   if (hcp) hcp.addEventListener("change", async () => {
     hcp.disabled = true;
-    try { const r = await F.setVisibility(gid, { showHandicaps: hcp.checked }); g.showHandicaps = r.showHandicaps; S.afterPull(); }
+    try { const r = await setVisibility(gid, { showHandicaps: hcp.checked }); g.showHandicaps = r.showHandicaps; S.afterPull(); }
     catch (e) { hcp.checked = !hcp.checked; toast(e.message, 5000); }
     hcp.disabled = false;
   });
@@ -962,7 +1003,7 @@ function wireSettings(C) {
       grp.setAttribute("aria-busy", "true");
       grp.querySelectorAll("button").forEach(x => { x.disabled = true; });
       try {
-        const r = await F.setVisibility(gid, { visibility: b.dataset.v });
+        const r = await setVisibility(gid, { visibility: b.dataset.v });
         Object.assign(g, { visibility: r.visibility, token: r.token || g.token, showHandicaps: r.showHandicaps });
         S.afterPull();
       } catch (e) { toast(e.message, 5000); }
@@ -970,7 +1011,7 @@ function wireSettings(C) {
     }
     if (act === "reset-board") {
       if (!await confirmSheet("Reset the board link?", "The old link stops working for everyone who has it.", { label: "Reset", danger: true })) return;
-      try { const r = await F.setVisibility(gid, { resetLink: true }); g.token = r.token; S.afterPull(); toast("New link made"); } catch (e) { toast(e.message, 5000); }
+      try { const r = await setVisibility(gid, { resetLink: true }); g.token = r.token; S.afterPull(); toast("New link made"); } catch (e) { toast(e.message, 5000); }
       return;
     }
     if (act === "del-league") {
@@ -998,15 +1039,7 @@ async function common(C, ev) {
 
 /** Every season this society has played, newest first; picking one turns every part of the society to it. */
 async function seasonSheet(g) {
-  const all = seasonRounds(g, null);
-  const years = [...new Set([currentSeason(g), ...all.filter(r => r.date).map(r => seasonOf(g, r.date))])].sort((a, b) => b - a);
-  const v = await sheet({ title: "Season",
-    body: `<div class="fmtpicks">${years.map(y => `<button class="fmtpick${y === shownSeason(g) ? " on" : ""}" data-sheet="${y}">
-      <span><b>${esc(seasonName(g, y))}</b><small>${plural(all.filter(r => r.date && seasonOf(g, r.date) === y).length, "round")}</small></span></button>`).join("")}</div>`,
-    actions: [{ label: "Cancel", value: "no" }] });
-  if (!v || v === "no") return;
-  ui.season[g.id] = Number(v);
-  league(g.id, ...location.hash.split("/").slice(2).map(decodeURIComponent));
+  if (await pickSeason(g, seasonRounds(g, null))) league(g.id, ...location.hash.split("/").slice(2).map(decodeURIComponent));
 }
 
 /** One league, one export. `view` is the second part of the hash; the router spreads the rest. */
@@ -1155,12 +1188,14 @@ function membersView(C, fresh = false) {
   const says = roster ? "Only members count in the table, each from the date beside them. A +1 stays on the day's card, never in the table."
     : g.membersOnly ? "Only members count in the table, each from the date beside them, and anyone else an organiser puts in. Everyone stays on each round's own card."
     : `Everyone on the society's cards counts in the table, on every card.${runs ? " Choose Members only to count members alone, each from a date you set." : ""}`;
+  // two members (or golfers on the cards) of one name are numbered as the tables number them
+  const named = new Map(numbered([...(R && R.members || []).map(m => ({ id: m.id, name: m.name || "Somebody" })), ...others.map(([id, name]) => ({ id, name }))], C.Ms).map(x => [x.id, x]));
   const memberRow = m => {
     const sub = [ROLE[m.role] || "", m.playsAs && m.playsAs !== m.name ? `on the cards as ${m.playsAs}` : "", counting ? countWords(memberFrom(gid, m.id)) : ""].filter(Boolean).join(" · ");
-    return `<div><a class="lead" href="${m.id === me ? "#me" : `#person/${esc(m.id)}`}">${avatar(m.name || "?", "", F.lookOf(m.id))}<div><div class="name">${esc(m.name || "Somebody")}</div>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</div></a>
+    return `<div><a class="lead" href="${m.id === me ? "#me" : `#person/${esc(m.id)}`}">${avatar(m.name || "?", "", F.lookOf(m.id))}<div><div class="name">${nameHtml(named.get(m.id))}</div>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</div></a>
       ${runs && memberCan(C, m, R).any ? `<button class="btn small" data-act="member" data-id="${esc(m.id)}">Edit</button>` : ""}</div>`;
   };
-  const otherRow = ([id, name]) => `<div><span class="lead">${avatar(name)}<div><div class="name">${esc(name)}</div><div class="muted small">${counting.has(id) ? `In the table · ${countWords(counting.get(id))}` : "Not in the table"}</div></div></span>
+  const otherRow = ([id, name]) => `<div><span class="lead">${avatar(name)}<div><div class="name">${nameHtml(named.get(id))}</div><div class="muted small">${counting.has(id) ? `In the table · ${countWords(counting.get(id))}` : "Not in the table"}</div></div></span>
     ${runs ? `<button class="btn small" data-act="other" data-id="${esc(id)}" data-name="${esc(name)}">Edit</button>` : ""}</div>`;
   const mineM = R && R.members && R.members.find(m => m.id === me);
   const list = !A.signedIn() ? `<p class="muted">Sign in to see the members.</p>`
@@ -1185,7 +1220,7 @@ function membersView(C, fresh = false) {
     ${roster ? rosterJoin(g, roster) : joining}
     ${runs && C.members.length > 1 ? `<details class="card fold"><summary>Two spellings of one person?</summary>
       <p class="muted small">Merge them: every round, score and course handicap moves to the kept name, and the old spelling becomes an alias.</p>
-      <div class="merge"><select id="mkeep">${C.members.map(m => `<option value="${m}">${esc(nameIn(C, m))}</option>`).join("")}</select><span>←</span><select id="mdrop">${C.members.map((m, i) => `<option value="${m}" ${i === 1 ? "selected" : ""}>${esc(nameIn(C, m))}</option>`).join("")}</select></div>
+      <div class="merge"><select id="mkeep">${C.members.map(m => `<option value="${m}">${esc(saidIn(C, m))}</option>`).join("")}</select><span>←</span><select id="mdrop">${C.members.map((m, i) => `<option value="${m}" ${i === 1 ? "selected" : ""}>${esc(saidIn(C, m))}</option>`).join("")}</select></div>
       <button class="btn small" data-act="merge" style="margin-top:8px">Merge into the first name</button></details>` : ""}
     ${leave}`, { runs, seg: "members", keepScroll: fresh });
   const again = () => league(gid, "members");
@@ -1201,9 +1236,11 @@ function membersView(C, fresh = false) {
     if (act === "merge") {
       const keep = document.getElementById("mkeep").value, drop = document.getElementById("mdrop").value;
       if (keep === drop) return toast("Pick two different names");
-      if (!await confirmSheet("Merge these names?", `${nameIn(C, drop)} becomes ${nameIn(C, keep)} on every phone. This cannot be undone.`, { label: "Merge", danger: true })) return;
-      if (!S.mergePlayers(keep, drop)) return toast("Those two cannot be merged on this phone", 5000);
-      toast("Merged"); return again();
+      if (!await confirmSheet("Merge these names?", `${saidIn(C, drop)} becomes ${saidIn(C, keep)} on every phone. This cannot be undone.`, { label: "Merge", danger: true })) return;
+      const merged = await Y.mergeFresh(keep, drop);
+      if (!merged) return toast("Those two cannot be merged on this phone", 5000);
+      if (merged.offline) return toast("Their cards could not be read from the server, so nothing was merged: try again when you're online", 6000);
+      toast(merged.skipped ? `Merged. ${plural(merged.skipped, "card")} you don't run keep the old name` : "Merged", merged.skipped ? 6000 : undefined); return again();
     }
     if (act === "revoke") { try { await F.revokeInvite(gid, b.dataset.id); toast("Link revoked"); again(); } catch (e) { toast(e.message, 5000); } }
     if (act === "send-name") {

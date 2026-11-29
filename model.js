@@ -60,7 +60,7 @@ function mean(xs) {
 
 const sum = xs => xs.reduce((a, b) => a + b, 0);
 
-function cmpTuple(a, b) {
+export function cmpTuple(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
   return 0;
 }
@@ -268,22 +268,43 @@ function courseFromClub(club, keys, composes) {
 }
 
 /** Course handicap, playing handicap and strokes per hole for one entry, before any score is in. Throws on bad input. */
-export function handicapFor(courseIn, entry, defaultTee, allowance = 100) {
+export function handicapFor(courseIn, seat, defaultTee, allowance = 100) {
   const course = prepareCourse(courseIn);
+  const entry = withTeamHandicap(course, seat, defaultTee);
   const tee = entry.tee || defaultTee;
   const t = course.tees[tee];
   if (!t) throw new Error(`tee '${tee}' is not on the course`);
-  const hi = Number(entry.hi);
-  if (!(hi >= -10 && hi <= 54)) throw new Error(`handicap index ${entry.hi} is outside the WHS range (+10 to 54)`);
+  // as compute: a course handicap from the club table is all it needs; without one, no index is no handicap, never scratch
+  const override = entry.courseHandicap !== null && entry.courseHandicap !== undefined && entry.courseHandicap !== "";
+  const noIndex = entry.role === "team" || entry.hi === null || entry.hi === undefined || entry.hi === "";
+  if (noIndex && !override) throw new Error(entry.role === "team" ? "no team handicap until every player has a handicap index" : "needs a handicap index");
+  const hi = noIndex ? null : Number(entry.hi);
+  if (!noIndex && !(hi >= -10 && hi <= 54)) throw new Error(`handicap index ${entry.hi} is outside the WHS range (+10 to 54)`);
   const gender = String(entry.gender || "m")[0];
   let ch;
-  const override = entry.courseHandicap !== null && entry.courseHandicap !== undefined && entry.courseHandicap !== "";
   if (override) ch = Math.trunc(Number(entry.courseHandicap));
   else if (t.ratings && t.ratings[gender]) ch = courseHandicap(hi, t.ratings[gender].cr, t.ratings[gender].slope, t.par_total, course.n);
   else throw new Error(`the ${tee} tees have no ${gender === "f" ? "women's" : "men's"} rating on this course; pick another tee or set a course handicap`);
   const ph = playingHandicap(ch, Number(allowance) || 100);
   return { ch, ph, strokes: strokesPerHole(ph, course.stroke_index), par: t.par, tee };
 }
+
+/**
+ * A scramble team's course handicap from its members' (`memberSeats`: hi, tee, gender, courseHandicap) as they
+ * stand now, with the WHS team weights; null while one of them gives none.
+ */
+export function teamCourseHandicap(courseIn, memberSeats, defaultTee) {
+  if (!Array.isArray(memberSeats) || !memberSeats.length) return null;
+  try { return teamHandicap(memberSeats.map(m => handicapFor(courseIn, { ...m, role: "member" }, defaultTee).ch)); } catch (e) { return null; }
+}
+
+// an index changed since the team was drawn (the server placing an account, another phone) still counts:
+// the course handicap on the team's seat only stands in while its members cannot give one
+const withTeamHandicap = (course, p, defaultTee) => {
+  if (p.role !== "team") return p;
+  const ch = teamCourseHandicap(course, p.memberSeats, defaultTee);
+  return ch === null ? p : { ...p, courseHandicap: ch };
+};
 
 /** What handicapFor gives a match player: the tee's par and not a shot anywhere. */
 export function scratchFor(courseIn, entry, defaultTee) {
@@ -292,6 +313,31 @@ export function scratchFor(courseIn, entry, defaultTee) {
   const t = course.tees[tee];
   if (!t) throw new Error(`tee '${tee}' is not on the course`);
   return { ch: 0, ph: 0, strokes: new Array(course.n).fill(0), par: t.par, tee };
+}
+
+/** The strokes a hole counts: a pick-up (0) counts NO_SCORE, and penalties land on top either way. */
+export const holeStrokes = (v, pen = 0) => (v || NO_SCORE) + pen;
+
+/** The penalty strokes on each of `n` holes, from a card's penalties ({hole: 1-based, strokes}). */
+export function penaltyStrokes(penalties, n) {
+  const pen = new Array(n).fill(0);
+  for (const x of penalties || []) { const h = Number(x.hole) - 1; if (h in pen) pen[h] += Number(x.strokes) || 0; }
+  return pen;
+}
+
+/**
+ * A card part-way through, over the holes that have a score, counted the way compute counts the finished card.
+ * `par` and `shots` are per hole, as handicapFor gives them.
+ */
+export function soFar(scores, penalties, par, shots) {
+  const pen = penaltyStrokes(penalties, scores.length);
+  const t = { holes: 0, gross: 0, par: 0, shots: 0, pts: 0 };
+  scores.forEach((v, h) => {
+    if (v === null || v === undefined || v === "") return;
+    const s = holeStrokes(Number(v), pen[h]);
+    t.holes++; t.gross += s; t.par += par[h]; t.shots += shots[h]; t.pts += stableford(s, par[h], shots[h]);
+  });
+  return t;
 }
 
 /**
@@ -305,11 +351,12 @@ function boards(players, n, segments) {
   const finished = players.filter(p => !p.nr).sort((a, b) => cmpTuple(keyGross(a), keyGross(b)));
   const noReturn = players.filter(p => p.nr).sort((a, b) => cmpTuple([-a.holes_played, -a.pts], [-b.holes_played, -b.pts]));
   const stbl = [...players].sort((a, b) => cmpTuple(keyPts(a), keyPts(b)));
-  // positions run 1, 2, 3 in board order: equal scores are separated by the countback
-  finished.forEach((p, i) => { p.gplace = i + 1; });
-  noReturn.forEach(p => { p.gplace = null; });
-  stbl.forEach((p, i) => { p.splace = i + 1; });
+  // positions run 1, 2, 3 in board order: equal scores are separated by the countback, and golfers level on the
+  // whole of it (the same card, hole for hole) share a place and are `tied`
   players.forEach(p => { p.gtied = p.stied = false; p.gcb = p.scb = null; });
+  placeDown(finished, keyGross, "gplace", "gtied");
+  noReturn.forEach(p => { p.gplace = null; });
+  placeDown(stbl, keyPts, "splace", "stied");
   return { gross_board: [...finished, ...noReturn], stbl_board: stbl };
 }
 
@@ -340,16 +387,19 @@ export function compute(courseIn, round) {
 
   const players = [];
   const seen = new Set();
-  for (const p of entries) {
+  for (const seat of entries) {
+    const p = scratch ? seat : withTeamHandicap(course, seat, defaultTee);
     const name = String(p.name || "").trim();
     if (!name) continue;
     // a seat is who a player is, not their name: two Jans on one card are two players
     const key = p.id !== undefined && p.id !== null ? `id:${p.id}` : `name:${name}`;
     if (seen.has(key)) throw new Error(`'${name}' is on the card twice`);
     seen.add(key);
+    // a seat the card cannot score says which seat it is, so a board can leave that one golfer out (computeLeaving)
+    const fail = (message, noHandicap = false) => Object.assign(new Error(message), { entry: seat, entryId: seat.id ?? null, noHandicap });
     let scores = p.scores;
     const fromHole = Number(p.fromHole || 1) || 1;
-    if (!(fromHole >= 1 && fromHole <= n)) throw new Error(`${name}: from hole must be between 1 and ${n}`);
+    if (!(fromHole >= 1 && fromHole <= n)) throw fail(`${name}: from hole must be between 1 and ${n}`);
     const start = Number.isInteger(p.startHole) && p.startHole >= 0 && p.startHole < n ? p.startHole : 0;
     const skipped = [...Array(n).keys()].map(h => missedHole(h, n, fromHole, start));  // joined late: these holes were not played at all
     const empty = s => s === null || s === undefined || s === "";
@@ -360,39 +410,44 @@ export function compute(courseIn, round) {
       M.unfinished.push(name);
       continue;
     }
-    if (scores.some(s => s !== null && !Number.isInteger(s))) throw new Error(`${name}: scores must be whole numbers`);
-    if (scores.some(s => s !== null && (s < 0 || s > 30))) throw new Error(`${name}: a hole score outside 0 to 30 looks like a typo`);
+    if (scores.some(s => s !== null && !Number.isInteger(s))) throw fail(`${name}: scores must be whole numbers`);
+    if (scores.some(s => s !== null && (s < 0 || s > 30))) throw fail(`${name}: a hole score outside 0 to 30 looks like a typo`);
     const tee = p.tee || defaultTee;
     const t = course.tees[tee];
-    if (!t) throw new Error(`${name}: tee '${tee}' is not on the course`);
+    if (!t) throw fail(`${name}: tee '${tee}' is not on the course`);
     const par = t.par;
     const gender = String(p.gender || "m").toLowerCase()[0];
-    if (gender !== "m" && gender !== "f") throw new Error(`${name}: gender must be m or f`);
+    if (gender !== "m" && gender !== "f") throw fail(`${name}: gender must be m or f`);
     // match play is played off the strokes taken: nobody gets a shot, so nobody needs an index
     let hi = null, ch = 0, override = false;
     if (!scratch) {
-      if (p.hi === null || p.hi === undefined || p.hi === "") throw new Error(`${name}: needs a handicap index`);
-      hi = Number(p.hi);
-      if (!(hi >= -10 && hi <= 54)) throw new Error(`${name}: handicap index ${hi} is outside the WHS range (+10 to 54)`);
+      // a course handicap from the club table is all the scoring needs; without one, the index is
       override = p.courseHandicap !== null && p.courseHandicap !== undefined && p.courseHandicap !== "";
+      // a scramble team's handicap is its course handicap, made from its players' (withTeamHandicap), never an index of its own
+      const noIndex = p.role === "team" || p.hi === null || p.hi === undefined || p.hi === "";
+      if (noIndex && !override) throw fail(p.role === "team" ? `${name}: no team handicap until every player has a handicap index` : `${name}: needs a handicap index`, p.role !== "team");
+      hi = noIndex ? null : Number(p.hi);
+      if (!noIndex && !(hi >= -10 && hi <= 54)) throw fail(`${name}: handicap index ${hi} is outside the WHS range (+10 to 54)`);
       if (override) ch = Math.trunc(Number(p.courseHandicap));
       else if (t.ratings && t.ratings[gender]) ch = courseHandicap(hi, t.ratings[gender].cr, t.ratings[gender].slope, t.par_total, n);
-      else throw new Error(`${name} plays the ${tee} tees, which have no ${gender === "f" ? "women's" : "men's"} rating; ` +
-                           `pick another tee or give ${name} a course handicap from the club table`);
+      else throw fail(`${name} plays the ${tee} tees, which have no ${gender === "f" ? "women's" : "men's"} rating; ` +
+                      `pick another tee or give ${name} a course handicap from the club table`, true);
     }
     const ph = scratch ? 0 : playingHandicap(ch, allowance);
     const pen = new Array(n).fill(0);
     const pens = [];
     for (const x of p.penalties || []) {
       const h = Number(x.hole), k = Number(x.strokes);
-      if (!(h >= 1 && h <= n) || !(k >= 1)) throw new Error(`${name}: penalty on hole ${h} with ${k} strokes is not possible`);
+      // a hole the card doesn't have counts nothing, as penaltyStrokes treats it on the pad
+      if (!(h >= 1 && h <= n)) continue;
+      if (!(k >= 1)) throw fail(`${name}: penalty on hole ${h} with ${k} strokes is not possible`);
       pen[h - 1] += k;
       pens.push({ hole: h, label: course.labels[h - 1], strokes: k, reason: String(x.reason || "") });
     }
     const picked = scores.map(s => s === 0);
     // Nothing entered, or picked up: the hole counts NO_SCORE strokes, plus any penalty, like every other hole.
     const filled = scores.map((s, h) => !skipped[h] && (s === null || s === 0));
-    const sc = scores.map((s, h) => skipped[h] ? null : (filled[h] ? NO_SCORE : s) + pen[h]);
+    const sc = scores.map((s, h) => skipped[h] ? null : holeStrokes(s, pen[h]));
     const strokes = strokesPerHole(ph, si);
     const nets = sc.map((s, h) => s === null ? null : s - strokes[h]);
     const hpts = sc.map((s, h) => s === null ? 0 : stableford(s, par[h], strokes[h]));
@@ -521,8 +576,7 @@ export function matchPlay(courseIn, round) {
     const name = String(e.name).trim();
     const tee = course.tees[e.tee || defaultTee] || course.tees[defaultTee];
     const from = Number(e.fromHole || 1) || 1;
-    const pen = new Array(n).fill(0);
-    for (const x of e.penalties || []) { const h = Number(x.hole); if (h >= 1 && h <= n) pen[h - 1] += Number(x.strokes) || 0; }
+    const pen = penaltyStrokes(e.penalties, n);
     const raw = Array.isArray(e.scores) ? e.scores : [];
     const start = Number.isInteger(e.startHole) && e.startHole >= 0 && e.startHole < n ? e.startHole : 0;
     const late = h => missedHole(h, n, from, start), picked = h => !blank(raw[h]) && Number(raw[h]) === 0;
@@ -580,8 +634,11 @@ export function matchPlay(courseIn, round) {
 
 /** The match a seat played in: its own, or its scramble team's. */
 export const matchWith = (matches, seatId) => (matches || []).find(m => m.ids.A.includes(seatId) || m.ids.B.includes(seatId)) || null;
-/** Everyone who played a card: a match's golfers, a scramble team's members, never the team itself. */
-export const golfersOf = M => (M.matches && M.matches.length ? M.matches.flatMap(m => [...m.players.A, ...m.players.B]) : M.players);
+/** Everyone who played a card: a match's golfers, a scramble team's members, never the team itself; one with no handicap too, off M.gross. */
+export function golfersOf(MIn) {
+  const M = MIn.gross || MIn;
+  return M.matches && M.matches.length ? M.matches.flatMap(m => [...m.players.A, ...m.players.B]) : M.players;
+}
 
 /**
  * Who a society's table counts: everyone on its cards, or, for a society that chooses, only the golfers in `only`
@@ -699,18 +756,22 @@ export function roundRanking(courseIn, round) {
   if (!FORMATS_ROUND.some(f => f.key === format)) throw new Error(`'${format}' is not a round format`);
   if (isMatchFormat(format)) {
     const matches = matchesOf(courseIn, round), many = matches.length > 1;
-    const rows = matches.flatMap(m => ["A", "B"].map(k => ({ place: !m.leader || m.leader === k ? 1 : 2, id: many ? `${m.group}${k}` : k, name: m.sides[k].join(" & "), main: m.status,
+    const rows = matches.flatMap(m => ["A", "B"].map(k => ({ place: !m.leader || m.leader === k ? 1 : 2, tied: !m.leader, id: many ? `${m.group}${k}` : k, name: m.sides[k].join(" & "), main: m.status,
       sub: many ? `group ${m.group}` : null, group: m.group })).sort((a, b) => a.place - b.place));
     return { format, rows, matches, match: many ? null : matches[0] };
   }
   const M = compute(courseIn, round);
-  const row = (p, place, main, sub) => ({ place, id: p.id ?? p.name, name: p.name, main, sub });
+  const row = (p, place, tied, main, sub) => ({ place, tied: !!tied, id: p.id ?? p.name, name: p.name, main, sub });
   const entryOf = p => (round.entries || []).find(e => p.id !== null ? e.id === p.id : String(e.name || "").trim() === p.name) || {};
-  const team = p => (entryOf(p).members || []).join(" · ");
-  if (format === "stableford" || format === "scramblepts") return { format, rows: M.stbl_board.map(p => row(p, p.splace, `${p.pts} pts`, format === "scramblepts" ? team(p) : null)) };
+  // two members of one name on the card (every erased one is "Removed player") are told apart, (1) and (2) in card order
+  const count = new Map(), seen = new Map();
+  for (const n of (round.entries || []).flatMap(e => e.members || [])) count.set(n, (count.get(n) || 0) + 1);
+  const said = new Map((round.entries || []).map(e => [e, (e.members || []).map(n => count.get(n) < 2 ? n : `${n} (${seen.set(n, (seen.get(n) || 0) + 1).get(n)})`)]));
+  const team = p => (said.get(entryOf(p)) || []).join(" · ");
+  if (format === "stableford" || format === "scramblepts") return { format, rows: M.stbl_board.map(p => row(p, p.splace, p.stied, `${p.pts} pts`, format === "scramblepts" ? team(p) : null)) };
   const n = M.n;
   const sub = p => format === "scramble" ? team(p) : p.nr ? `${p.holes_played} of ${n} holes` : `gross ${p.gross}`;
-  return { format, rows: netBoard(M).map(p => row(p, p.nplace, p.nr ? "NR" : `net ${p.net}`, sub(p))) };
+  return { format, rows: netBoard(M).map(p => row(p, p.nplace, p.ntied, p.nr ? "NR" : `net ${p.net}`, sub(p))) };
 }
 
 /** The players in net order, each with `nplace`: ties split by the gross board's countback on net strokes, no return last. */
@@ -719,7 +780,91 @@ export function netBoard(M) {
   const keyNet = p => [p.net, ...M.segments.map(k => sum(p.nets.slice(n - k))), ...back.map(h => p.nets[h])];
   const finished = M.players.filter(p => !p.nr).sort((a, b) => cmpTuple(keyNet(a), keyNet(b)));
   const noReturn = M.players.filter(p => p.nr).sort((a, b) => b.holes_played - a.holes_played);
-  return [...finished.map((p, i) => Object.assign(p, { nplace: i + 1 })), ...noReturn.map(p => Object.assign(p, { nplace: null }))];
+  placeDown(finished, keyNet, "nplace", "ntied");
+  return [...finished, ...noReturn.map(p => Object.assign(p, { nplace: null, ntied: false }))];
+}
+
+/** A finished card's players in board order, countback and all, read on points, net or gross (liveBoard's `by`). */
+export const countbackOrder = (M, by) => by === "pts" ? M.stbl_board : by === "net" ? netBoard(M) : M.gross_board;
+
+/** What the server renames a golfer to when their account is erased. */
+export const REMOVED = "Removed player";
+
+/**
+ * Golfers whose account was erased are all called "Removed player"; on one table they are told apart as
+ * "Removed player (1)", "(2)" in the order they first played in `Ms` (by date, then card), so the number is the
+ * same in every table of those rounds and on every phone. Returns new rows where it renames any; one such golfer
+ * alone keeps the plain name.
+ */
+export function apartRemoved(rows, Ms = []) {
+  if (!rows.some(r => r.name === REMOVED)) return rows;
+  const byDay = [...Ms].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.id).localeCompare(String(b.id)));
+  const ids = [...new Set([...byDay.flatMap(golfersOf), ...rows].filter(p => p.name === REMOVED).map(p => String(p.id)))];
+  if (ids.length < 2) return rows;
+  return rows.map(r => r.name === REMOVED ? { ...r, name: `${REMOVED} (${ids.indexOf(String(r.id)) + 1})` } : r);
+}
+
+/**
+ * Two golfers who share a name on one society's cards are told apart by a number, (1) and (2), in the order they
+ * first played in `Ms` as apartRemoved numbers erased golfers, so the same golfer has the same number in every
+ * table and on every phone. Returns the rows, a clashing one given `twin`; the name itself is left as it is.
+ */
+export function markTwins(rows, Ms = []) {
+  const key = n => String(n || "").trim().toLowerCase();
+  const byDay = [...Ms].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.id).localeCompare(String(b.id)));
+  const ids = new Map();
+  for (const p of [...byDay.flatMap(golfersOf), ...rows]) {
+    if (p.id === null || p.id === undefined || p.name === REMOVED) continue;
+    if (!ids.has(key(p.name))) ids.set(key(p.name), []);
+    if (!ids.get(key(p.name)).includes(String(p.id))) ids.get(key(p.name)).push(String(p.id));
+  }
+  return rows.map(r => {
+    const list = r.id === null || r.id === undefined ? null : ids.get(key(r.name));
+    return list && list.length > 1 ? { ...r, twin: list.indexOf(String(r.id)) + 1 } : r;
+  });
+}
+
+/**
+ * A phone's seats in the order the server keeps them (public.js sorts a card's seats by player_id), so a number given
+ * by card order is the same on every phone and on the public boards, whatever order the seats reached this phone in.
+ */
+export const inSeatOrder = (seats, key = s => s.playerId) => [...seats].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+
+/** Golfers on one card who share a name, erased ones ("Removed player") among them: id -> 1, 2 in the order `seats` ({ id, name }) come. */
+export function cardTwins(seats) {
+  const key = n => String(n || "").trim().toLowerCase(), out = new Map();
+  for (const s of seats) {
+    const same = seats.filter(x => key(x.name) === key(s.name));
+    if (same.length > 1) out.set(s.id, same.indexOf(s) + 1);
+  }
+  return out;
+}
+
+/** A computed card whose golfers sharing a name carry `twin` (cardTwins of `seats`), so its boards and images tell them apart. */
+export function twinsOnCard(M, seats) {
+  const t = cardTwins(seats);
+  for (const p of [...M.players, ...(M.gross ? M.gross.players : [])]) if (t.has(p.id)) p.twin = t.get(p.id);
+  return M;
+}
+
+/** sharedPlaces written onto the rows themselves: `place` and `tied` name the fields. */
+function placeDown(rows, key, place = "place", tied = "tied") {
+  sharedPlaces(rows, key).forEach((x, i) => { rows[i][place] = x.place; rows[i][tied] = x.tied; });
+  return rows;
+}
+
+/**
+ * Places down rows already in order: a row level with the one above on `key` (a number or a list of them) shares
+ * its place, 1, 2, 2, 4, and both are `tied`. Returns new rows with `place` and `tied`.
+ */
+export function sharedPlaces(rows, key) {
+  const keys = rows.map(x => [].concat(key(x)));
+  const level = i => i > 0 && i < rows.length && cmpTuple(keys[i], keys[i - 1]) === 0;
+  let place = 0;
+  return rows.map((x, i) => {
+    if (!level(i)) place = i + 1;
+    return { ...x, place, tied: level(i) || level(i + 1) };
+  });
 }
 
 // ---------------------------------------------------------------- formatting, as golf/theme.py
@@ -739,6 +884,9 @@ export function fmtToPar(v) {
 export function fmtSigned(v, d = 1) {
   return (v > 0 ? "+" : "") + fix(v, d);
 }
+
+/** An average against par to one decimal: "+7.5", "E", "-1.5". */
+export const fmtParAvg = v => Math.round(v * 10) === 0 ? "E" : fmtSigned(v);
 
 export function fmtHcp(v) {
   return v < 0 ? `+${-v}` : String(v);
@@ -1133,6 +1281,44 @@ export function halves(M, p) {
 }
 
 /**
+ * A round for a board: a golfer the card cannot score (no index, a tee with no rating, a typo) is left out and named in
+ * `left`, instead of the whole round going with them. An error that is the round's own still throws.
+ */
+export function computeLeaving(course, round) {
+  let entries = round.entries || [];
+  const left = [], gone = new Set(), noHandicap = new Set();
+  for (;;) {
+    try { return withGross(course, round, Object.assign(compute(course, { ...round, entries }), { left }), gone, noHandicap); } catch (e) {
+      // by the seat itself, never its name: two "Removed player" on one card are two golfers
+      const bad = e.entry && entries.includes(e.entry) ? e.entry : null;
+      if (!bad) throw e;
+      left.push({ id: bad.id ?? null, name: String(bad.name || "").trim(), why: e.message });
+      gone.add(bad);
+      if (e.noHandicap) noHandicap.add(bad);
+      entries = entries.filter(p => p !== bad);
+    }
+  }
+}
+
+/**
+ * A golfer left out only for want of a handicap (no index, a tee with no rating for them) still has a gross card:
+ * `M.gross` is the round again with those golfers in it off scratch, for the tables that count no handicap
+ * (strokes, the gross Grand Prix, match play on strokes taken). Their points and net there mean nothing, and
+ * nothing reads them. Only made when someone was left out that way; a card that still cannot be read gets none.
+ */
+function withGross(course, round, M, gone, noHandicap) {
+  if (!noHandicap.size) return M;
+  const seats = [...gone], left = M.left.filter((x, i) => !noHandicap.has(seats[i]));
+  const entries = (round.entries || []).filter(p => noHandicap.has(p) || !gone.has(p)).map(p => noHandicap.has(p) ? { ...p, courseHandicap: 0, grossOnly: true } : p);
+  try {
+    const G = Object.assign(compute(course, { ...round, entries }), { left });
+    const gross = new Set(entries.filter(x => x.grossOnly).map(x => x.id ?? String(x.name || "").trim()));
+    for (const p of G.players) if (gross.has(p.id ?? p.name)) p.grossOnly = true;
+    return Object.defineProperty(M, "gross", { value: G, enumerable: false, configurable: true, writable: true });
+  } catch (e) { return M; }
+}
+
+/**
  * Holes [from, from+9) lifted out and computed as a nine-hole round on `nineCourse`, which carries that
  * loop's own stroke index and its own course rating and slope. Strokes received are worked out again from
  * the nine's rating, so a loop walked inside an 18 is on the same footing as the same loop walked alone.
@@ -1172,9 +1358,10 @@ export function computeNine(nineCourse, round, from) {
  * eight and not two fields of four weighed against each other. Nothing caps how many players that comes
  * to. A round with no date stays on its own: an undated sheet says nothing about which day it belongs to.
  *
- * The same player twice on one card is two goes at it and counts twice -- unless the scores are identical
- * as well, which is one sheet handed in by both groups. Every league table below groups its rounds this
- * way before it counts anything, so callers pass the computed rounds; grouping again changes nothing.
+ * The same player on two of the day's sheets with other scores played twice: those sheets are days of their
+ * own (apartDays), so nobody is twice in one field. Identical scores are one sheet handed in by both groups.
+ * Every league table below groups its rounds this way before it counts anything, so callers pass the computed
+ * rounds; grouping again changes nothing.
  */
 export function leagueCards(results) {
   const by = new Map();
@@ -1183,7 +1370,38 @@ export function leagueCards(results) {
     if (!by.has(key)) by.set(key, []);
     by.get(key).push(M);
   }
-  return [...by.entries()].map(([key, Ms]) => oneCard(key, Ms));
+  // a day split over cards keys each by its first round's id, never its place, so a link keeps its card when another sheet comes in
+  const firstId = part => part.map(M => String(M.id)).sort((a, b) => a.localeCompare(b))[0];
+  return [...by.entries()].flatMap(([key, Ms]) => apartDays(Ms).map((part, i, parts) => oneCard(parts.length > 1 ? `${key}|${firstId(part)}` : key, part)));
+}
+
+/**
+ * The day a link names. A day split over cards (somebody went round twice) keys each card by its first round's id,
+ * so a link keeps its card when another sheet comes in; an older link (`date|course|2`, or the date alone) is
+ * read as best it can be: the card holding that round, else that card of the date, else the date's first.
+ */
+export function dayCard(cards, want) {
+  const exact = cards.find(x => String(x.key ?? x.id) === want);
+  if (exact) return exact;
+  const m = /^(\d{4}-\d{2}-\d{2}\|[^|]*)(?:\|(.+))?$/.exec(want);
+  if (!m) return null;
+  const same = cards.filter(x => String(x.key) === m[1] || String(x.key).startsWith(`${m[1]}|`));
+  const tail = m[2] || "";
+  return same.find(x => (x.rounds || []).some(M => String(M.id) === tail)) || (/^\d+$/.test(tail) && same[Number(tail) - 1]) || same[0] || null;
+}
+
+/** A day's sheets in as few fields as keep each golfer once; sheets placed in id order, so every phone and the public board agree. */
+function apartDays(Ms) {
+  const parts = [];
+  for (const M of [...Ms].sort((a, b) => String(a.id).localeCompare(String(b.id)))) {
+    const sheets = isMatchFormat(M.format) ? [] : M.players.filter(p => p.id !== null).map(p => [p.id, (p.raw_scores || []).join(",")]);
+    const fits = part => sheets.every(([id, sheet]) => !part.sheets.has(id) || part.sheets.get(id) === sheet);
+    let part = parts.find(fits);
+    if (!part) parts.push(part = { Ms: [], sheets: new Map() });
+    part.Ms.push(M);
+    for (const [id, sheet] of sheets) part.sheets.set(id, sheet);
+  }
+  return parts.map(x => Ms.filter(M => x.Ms.includes(M)));
 }
 
 /** One day's rounds as a single card, shaped like a computed round so every table reads it the same way. */
@@ -1254,13 +1472,14 @@ export function standings(results, memberIds, bestN = 0) {
     };
   });
   out.sort((a, b) => b.counted - a.counted || b.avg - a.avg || b.best - a.best || a.name.localeCompare(b.name));
-  out.forEach((r, i) => { r.place = i + 1; });
+  placeDown(out, r => [-r.counted, -r.avg, -r.best]);   // level on everything but the name: a shared place
   return { rows: out, rounds: roundsIn, bestN };
 }
 
 /**
- * Stroke play league: strokes taken against par per round, no handicap (so 9- and 18-hole rounds compare), lowest total wins.
- * A round without a return (pick-up or late start) does not count for that player.
+ * Stroke play league: strokes taken against par, no handicap, scaled to 18 holes (a nine counts double), and ranked
+ * on the average of the rounds counted (the best N, or all), lowest first; equal averages go to more rounds.
+ * A round without a return (a late start) counts as played with no score: it is in `nr`, never in the average.
  */
 export function strokeStandings(results, memberIds, bestN = 0) {
   const members = memberSet(memberIds);
@@ -1276,18 +1495,20 @@ export function strokeStandings(results, memberIds, bestN = 0) {
       const r = rows.get(p.id);
       r.name = p.name;
       if (p.topar === null) { r.nr += 1; continue; }
-      const topar = p.topar;
-      r.rounds.push({ round: p.roundId ?? M.id, name: M.name, date: M.date, gross: p.gross, topar });
-      if (topar === best) r.wins += 1;
+      const holes = p.scores.length;
+      r.rounds.push({ round: p.roundId ?? M.id, name: M.name, date: M.date, gross: p.gross, topar: p.topar, holes, per18: p.topar * 18 / holes });
+      if (p.topar === best) r.wins += 1;
     }
   }
+  const avg = xs => xs.length ? sum(xs) / xs.length : null;
   const out = [...rows.values()].map(r => {
-    const tp = r.rounds.map(x => x.topar).sort((a, b) => a - b);
+    const tp = r.rounds.map(x => x.per18).sort((a, b) => a - b);
     const counted = bestN > 0 ? tp.slice(0, bestN) : tp;
-    return { ...r, played: tp.length, counted: sum(counted), counted_n: counted.length, avg: tp.length ? sum(tp) / tp.length : 0, best: tp.length ? tp[0] : null };
+    return { ...r, played: tp.length, counted: avg(counted), counted_n: counted.length, avg: avg(tp), best: tp.length ? tp[0] : null };
   });
-  out.sort((a, b) => (b.played > 0) - (a.played > 0) || a.counted - b.counted || a.avg - b.avg || (a.best ?? 99) - (b.best ?? 99) || a.name.localeCompare(b.name));
-  out.forEach((r, i) => { r.place = i + 1; });
+  out.sort((a, b) => (b.played > 0) - (a.played > 0) || (a.counted ?? 0) - (b.counted ?? 0) || b.played - a.played ||
+    (a.best ?? 99) - (b.best ?? 99) || a.name.localeCompare(b.name));
+  placeDown(out, r => [r.played > 0 ? 0 : 1, r.counted ?? 0, -r.played, r.best ?? 99]);
   return { rows: out, rounds: cards, bestN };
 }
 
@@ -1386,7 +1607,7 @@ export function matchStandings(results, memberIds, win = 2, draw = 1, basis = "g
   }
   const out = [...rows.values()].map(r => ({ ...r, points: win * r.won + draw * r.drawn }));
   out.sort((a, b) => b.points - a.points || b.up - a.up || b.won - a.won || a.name.localeCompare(b.name));
-  out.forEach((r, i) => { r.place = i + 1; });
+  placeDown(out, r => [-r.points, -r.up, -r.won]);
   return { rows: out, rounds: cards, win, draw, basis };
 }
 
@@ -1400,14 +1621,26 @@ export const GP_POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
  */
 function gpBoard(M, members, basis) {
   const mine = M.stbl_board.filter(p => p.id !== null && members.has(p.id, M.date));
-  if (basis !== "net" && basis !== "gross") return { order: mine, nr: [] };
-  // to par, not gross, so a card off a tee with another par is not a stroke or two behind before it starts
-  const [total, holes] = basis === "net" ? ["net", "nets"] : ["topar", "scores"];
-  const n = M.n, segments = M.segments || [], back = [...Array(n).keys()].reverse();
-  const key = p => [p[total], ...segments.map(k => sum(p[holes].slice(n - k))), ...back.map(h => p[holes][h])];
-  const returned = mine.filter(p => p[total] !== null && !p.nr);
-  return { order: [...returned].sort((a, b) => cmpTuple(key(a), key(b))), nr: mine.filter(p => !returned.includes(p)) };
+  const key = dayKey(M, basis);
+  if (basis !== "net" && basis !== "gross") return { order: mine, nr: [], key };
+  const returned = mine.filter(p => p[basis === "net" ? "net" : "topar"] !== null && !p.nr);
+  return { order: [...returned].sort((a, b) => cmpTuple(key(a), key(b))), nr: mine.filter(p => !returned.includes(p)), key };
 }
+
+/**
+ * What ranks a day's golfers on `basis` ("points", "net" or "gross"), lowest first, countback and all: golfers
+ * level on all of it share a place. Gross is to par, so a card off a tee with another par is not behind before it starts.
+ */
+export function dayKey(M, basis) {
+  const [total, holes, sign] = basis === "net" ? ["net", "nets", 1] : basis === "gross" ? ["topar", "scores", 1] : ["pts", "hpts", -1];
+  const n = M.n, segments = M.segments || [], back = [...Array(n || 0).keys()].reverse();
+  return p => !p[holes] ? [sign * (p[total] ?? 0)]
+    : [sign * p[total], ...segments.map(k => sign * sum(p[holes].slice(n - k))), ...back.map(h => sign * p[holes][h])];
+}
+
+/** `level` golfers sharing `place` each take the average of the points for the places they cover, to a tenth: T1 of two is (25 + 18) / 2. */
+export const gpShare = (table, place, level = 1) =>
+  Math.round(sum([...Array(level).keys()].map(k => table[place - 1 + k] ?? 0)) / level * 10) / 10;
 
 /**
  * Grand Prix scoring: each round hands out points by finishing position, as Formula 1 does, so one
@@ -1425,24 +1658,26 @@ export function gpStandings(results, memberIds, bestN = 0, table = GP_POINTS, ba
     return r;
   };
   for (const M of cards) {
-    const { order, nr } = gpBoard(M, members, basis);
+    const { order, nr, key } = gpBoard(M, members, basis);
     for (const p of nr) row(p).nr += 1;   // no card, no position, no points
-    order.forEach((p, i) => {
-      const r = row(p);
-      const pts = table[i] ?? 0;
+    const placed = sharedPlaces(order, key);
+    placed.forEach((x, i) => {
+      const r = row(order[i]);
+      const pts = gpShare(table, x.place, placed.filter(y => y.place === x.place).length);
       r.scores.push(pts);
-      if (i === 0) r.wins += 1;
+      if (x.place === 1) r.wins += 1;
       r.best = Math.max(r.best, pts);
     });
   }
+  const tenths = v => Math.round(v * 10) / 10;
   const out = [...rows.values()].map(r => {
     const sorted = [...r.scores].sort((a, b) => b - a);
     const counted = bestN > 0 ? sorted.slice(0, bestN) : sorted;
-    return { ...r, played: r.scores.length, total: sum(r.scores), counted: sum(counted), counted_n: counted.length,
+    return { ...r, played: r.scores.length, total: tenths(sum(r.scores)), counted: tenths(sum(counted)), counted_n: counted.length,
       avg: r.scores.length ? sum(r.scores) / r.scores.length : 0 };
   });
   out.sort((a, b) => b.counted - a.counted || b.wins - a.wins || b.best - a.best || a.name.localeCompare(b.name));
-  out.forEach((r, i) => { r.place = i + 1; });
+  placeDown(out, r => [-r.counted, -r.wins, -r.best]);
   return { rows: out, rounds: cards, bestN, table, basis };
 }
 
@@ -1559,7 +1794,7 @@ export function eloStandings(results, memberIds, basis = "all") {
   const out = [...rows.values()].filter(r => r.played).map(r => ({ ...r, provisional: r.played < ELO.provisionalDays }));
   // equal whole points go to the unrounded rating, then to whoever has played more
   out.sort((a, b) => b.score - a.score || b.rating - a.rating || b.played - a.played || a.name.localeCompare(b.name));
-  out.forEach((r, i) => { r.place = i + 1; });
+  placeDown(out, r => [-r.score, -r.rating, -r.played]);
   return { rows: out, rounds: cards, basis };
 }
 

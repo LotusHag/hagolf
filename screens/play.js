@@ -45,12 +45,14 @@ export function askWhereIAm(then) {
 
 // ---------------------------------------------------------------- nines
 const ninesOf = club => S.courses().filter(c => c.name === club && (c.nines || []).length === 1);
+// a club's courses that are not its nines nor made of them: a par-3 course beside the loops
+const othersOf = club => S.courses().filter(c => c.name === club && !(c.nines || []).length);
 const comboOf = (club, a, b) => S.courses().find(c => c.name === club && (c.nines || []).length === 2 && c.nines[0] === a && c.nines[1] === b) || null;
 export const nineName = slug => { const c = courseBy(slug); return c ? (c.loop || c.name).replace(/, 9 holes$/, "") : slug; };
 
 /** A club of nines: 9 or 18, then the first nine, then the second, all in one sheet that resolves to a course. */
 async function ninesSheet(club) {
-  const nines = ninesOf(club);
+  const nines = ninesOf(club), others = othersOf(club);
   const st = { holes: 18, first: null };
   return sheet({
     title: club, lead: "Which way round did you walk it?", body: `<div id="nbody"></div>`,
@@ -65,6 +67,7 @@ async function ninesSheet(club) {
           inner += `<p class="pickline">First nine</p><div class="chips-wrap">${chip(courseBy(st.first), "clear", true)}</div>
             <p class="pickline">Then</p><div class="chips-wrap">${rest.map(c => { const x = comboOf(club, st.first, c.slug); return chip(c, "second", false, `par ${x.course_par}${(x.notes || []).length ? " · worked out" : ""}`); }).join("")}</div>`;
         }
+        if (others.length) inner += `<p class="pickline">Also here</p><div class="chips-wrap">${others.map(c => chip(c, "other", false, `${c.n} holes · par ${c.course_par}`)).join("")}</div>`;
         el.querySelector("#nbody").innerHTML = inner;
       };
       draw();
@@ -76,7 +79,7 @@ async function ninesSheet(club) {
         else if (n === "h18") st.holes = 18, st.first = null;
         else if (n === "first") st.first = b.dataset.slug;
         else if (n === "clear") st.first = null;
-        else if (n === "nine") return close(b.dataset.slug);
+        else if (n === "nine" || n === "other") return close(b.dataset.slug);
         else if (n === "second") { const c = comboOf(club, st.first, b.dataset.slug); return close(c ? c.slug : null); }
         draw();
       });
@@ -113,7 +116,8 @@ export function newRound(slug = null) {
   for (const c of S.courses()) if ((c.nines || []).length === 1) nines.set(c.name, (nines.get(c.name) || 0) + 1);
   const clubRow = club => {
     const k = nines.get(club.name) || 0;
-    const what = k >= 2 ? `${plural(k, "nine")} · 9 or 18 holes`
+    const also = k >= 2 ? othersOf(club.name).length : 0;
+    const what = k >= 2 ? `${plural(k, "nine")} · 9 or 18 holes${also ? ` · ${plural(also, "other course")}` : ""}`
       : club.courses.length === 1 ? `${club.courses[0].n} holes · par ${club.courses[0].course_par}` : plural(club.courses.length, "course");
     const w = club.where;
     const away = near && w && w.lat ? kmApart(here, w) : null;

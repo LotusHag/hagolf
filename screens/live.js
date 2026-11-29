@@ -8,6 +8,7 @@ import { page, bind, esc, go, ui, plural, fmtDate, courseTitle } from "../ui.js"
 import { courseOf } from "./public.js";
 import { liveBoard, formatLabel } from "./home.js";
 import { teeSheet, teamTable } from "./event.js";
+import { leftLine, nameHtml } from "./formats.js";
 
 let sock = null, sockFor = null;
 
@@ -27,12 +28,12 @@ function listen(token, redraw) {
 /** The day in the shape the app's own live board reads. */
 function asRound(P, course) {
   const n = course.n || course.par.length;
-  const r = { id: "live", format: P.round.format, course: P.round.course, date: P.round.date, defaultTee: P.round.defaultTee, allowance: P.round.allowance || 100, event: P.round.event || null, entries: [] };
+  const r = { id: "live", status: P.round.status || "scoring", format: P.round.format, course: P.round.course, date: P.round.date, defaultTee: P.round.defaultTee, allowance: P.round.allowance || 100, event: P.round.event || null, entries: [] };
   for (const e of P.entries) {
     const scores = new Array(n).fill(null);
     for (const s of P.scores) if (s.id === e.id && s.hole < n) scores[s.hole] = s.strokes;
     r.entries.push({ playerId: e.id, contactId: null, name: e.name, hi: e.hi, tee: e.tee, gender: e.gender || "m", courseHandicap: e.courseHandicap, group: e.group || 1,
-      fromHole: e.fromHole || 1, scores, penalties: e.penalties || [], role: e.role || "player", side: e.side || null, members: e.members || [], squad: e.squad || 0, signed: !!e.signed });
+      fromHole: e.fromHole || 1, scores, penalties: e.penalties || [], role: e.role || "player", side: e.side || null, members: e.memberIds || e.members || [], squad: e.squad || 0, signed: !!e.signed });
   }
   return r;
 }
@@ -72,15 +73,17 @@ export async function liveScreen(token, mode) {
     const gf = !tv && groups.includes(ui.liveGroup) ? ui.liveGroup : 0;
     const rows = (L ? L.rows : []).filter(x => !gf || x.group === gf);
     body = `${!tv && groups.length > 1 ? `<div class="filter">${[0, ...groups].map(g => `<button data-act="g" data-g="${g}" class="${gf === g ? "on" : ""}">${g ? `Group ${g}` : "Everyone"}</button>`).join("")}</div>` : ""}
-      <div class="ranking liverank">${rows.map(x => `<div class="rankrow ${x.place === 1 ? "p1" : ""}" data-flip="${esc(x.name)}"><span class="pos">${x.place ?? "–"}</span><span class="t"><b>${esc(tv ? x.name : x.name)}</b><small>${esc(x.sub)}${groups.length > 1 ? ` · group ${x.group}` : ""}</small></span><span class="v">${esc(x.main)}</span></div>`).join("")
-        || `<p class="muted center" style="padding:20px">No scores in yet.</p>`}</div>`;
+      <div class="ranking liverank">${rows.map(x => `<div class="rankrow ${x.place === 1 ? "p1" : ""}" data-flip="${esc(x.name)}${x.twin ? ` ${x.twin}` : ""}"><span class="pos">${x.place ? `${x.tied ? "T" : ""}${x.place}` : "–"}</span><span class="t"><b>${nameHtml(x)}</b><small>${esc(x.sub)}${groups.length > 1 ? ` · group ${x.group}` : ""}</small></span><span class="v">${esc(x.main)}</span></div>`).join("")
+        || `<p class="muted center" style="padding:20px">No scores in yet.</p>`}</div>${L ? leftLine(L.left) : ""}`;
   }
   const title = P.round.league || P.round.name;
+  // the dot means live right now: a finished day says so in words instead
+  const dot = r.status === "done" ? `<span class="muted">final</span>` : `<span class="livedot">live</span>`;
   const sub = `${formatLabel(r.format)} · ${courseTitle(course)} · ${fmtDate(P.round.date)}`;
   if (tv) {
-    page(title, `<div class="tvboard"><div class="tvhead"><h1>${esc(title)}</h1><p>${esc(sub)} · <span class="livedot">live</span></p></div>${body}</div>`, { bare: true });
+    page(title, `<div class="tvboard"><div class="tvhead"><h1>${esc(title)}</h1><p>${esc(sub)} · ${dot}</p></div>${body}</div>`, { bare: true });
   } else {
-    page(title, `<p class="center"><span class="livedot">live</span> ${esc(plural(r.entries.filter(e => e.role !== "member").length, Mo.isTeamFormat(r.format) ? "team" : "player"))}</p>${body}
+    page(title, `<p class="center">${dot} ${esc(plural(r.entries.filter(e => e.role !== "member").length, Mo.isTeamFormat(r.format) ? "team" : "player"))}</p>${body}
       <p class="muted small center" style="margin-top:18px">Shared from Hagolf. <a href="#live/${esc(token)}/tv">Show it on a big screen ›</a></p>`, { back: "#home", brand: false, bell: false, sub });
   }
   listen(token, () => liveScreen(token, mode));

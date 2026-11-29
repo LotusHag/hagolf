@@ -4,7 +4,7 @@
 //
 // Both screens draw it: the scoring screen once per player, and the check screen for the hole being corrected,
 // so a number goes into a card one way and is put right the same way.
-import { hasFairway, stableford, NO_SCORE, STAT_START } from "./model.js";
+import { hasFairway, soFar, NO_SCORE, STAT_START } from "./model.js";
 
 /** Nested rings for under par, nested squares for over, plain ink for par: `scoreGlyph` in draw.js, in CSS. */
 export const markCls = d => d <= -2 ? "c2" : d === -1 ? "c1" : d === 0 ? "" : d === 1 ? "s1" : "s2";
@@ -68,8 +68,5 @@ export function extrasRows(c, e, i, h, kinds) {
 
 /** The running Stableford for one player over the holes they have actually finished. */
 export function ptsSoFar(e, info) {
-  if (!info) return 0;
-  let t = 0;
-  e.scores.forEach((v, k) => { if (v) t += stableford(v, info.par[k], info.strokes[k]); });
-  return t;
+  return info ? soFar(e.scores, e.penalties, info.par, info.strokes).pts : 0;
 }

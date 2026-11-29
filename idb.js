@@ -9,7 +9,7 @@
 // ago with no signal, and for the phone that never signs in.
 
 const DB = "hagolf", STORE = "kv";
-const KEYS = ["hagolf-v2", "hagolf-dirty", "hagolf-sync-cursors", "hagolf-sync-config", "hagolf-auth"];
+const KEYS = ["hagolf-v2", "hagolf-dirty", "hagolf-dirty-by", "hagolf-sync-cursors", "hagolf-sync-config", "hagolf-auth"];
 
 function open() {
   return new Promise((res, rej) => {

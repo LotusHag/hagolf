@@ -26,10 +26,14 @@ const norm = h => (h && h !== "#" ? h : "#home");
 // Each entry carries the path down to itself in its own state, so the path can never drift from the real history:
 // not across a reload, nor when a link opens a fresh page in the same tab on top of an older one.
 let trail = [], at = 0, replacing = false, then = null;
+// a history.go in flight: where it lands, and when it left (a jump past the ends never lands, so it lapses)
+let heading = null, headingAt = 0;
+const inFlight = () => heading !== null && Date.now() - headingAt < 1500;
 const stamp = () => {
   trail[at] = norm(location.hash);
   trail.length = at + 1;
-  try { history.replaceState({ ...(history.state || {}), at, path: trail.slice() }, ""); } catch (e) {}
+  const { overlay, ...kept } = history.state || {};   // a screen's own entry is never an overlay's
+  try { history.replaceState({ ...kept, at, path: trail.slice() }, ""); } catch (e) {}
 };
 if (history.state && typeof history.state.at === "number") {
   at = history.state.at;
@@ -40,7 +44,15 @@ window.addEventListener("hashchange", ev => {
   const s = history.state, prevAt = at, wasReplacing = replacing, from = navFrom;
   navFrom = location.hash;
   if (s && typeof s.at === "number") { at = s.at; if (Array.isArray(s.path)) trail = s.path.slice(); }   // back or forward
-  else if (!replacing) at++;
+  else if (!replacing) {
+    // a link from outside (a deep link, the address bar) opened on top of a sheet: the sheet is left behind, and its
+    // entries stay in the history, so the path counts them or every rebase after this lands one short
+    const behind = Math.max(leftBehind, overlays.length);
+    for (let k = 0; k < behind; k++) trail[at + 1 + k] = trail[at];
+    at += behind + 1;
+    abandonOverlays();
+  }
+  leftBehind = 0;
   replacing = false;
   stamp();
   // a rebase lands in two steps; the way it went is decided on the first
@@ -177,14 +189,17 @@ function rebase(k, to) {
   const from = norm(location.hash);
   if (k > at) { location.hash = to; return; }
   if (k === at || norm(trail[k]) === from) { if (to !== location.hash) { replacing = true; location.replace(to); } return; }
-  then = norm(trail[k]) === to ? null : to;
+  heading = norm(trail[k]); headingAt = Date.now();
+  then = heading === to ? null : to;
   history.go(k - at);
 }
 export function go(hash) {
   const to = norm(hash), from = norm(location.hash);
   if (to === location.hash) return;
+  // a second go before the first has landed would count from where the first left: it only changes where that one ends
+  if (inFlight()) { then = heading === to ? null : to; return; }
   // a sheet still open holds an entry of its own: shut it first, or every count below is one off
-  if (overlays.length) { afterShut = hash; history.go(-overlays.length); return; }
+  if (overlays.length) { const shutting = afterShut !== null; afterShut = hash; if (!shutting) history.go(-overlays.length); return; }
   if (TABS.some(t => t[1] === to)) { tabJump = true; return rebase(to === "#home" || norm(trail[0]) !== "#home" ? 0 : 1, to); }
   for (let k = at - 1; k >= 0; k--) if (trail[k] && samePlace(to, norm(trail[k]))) return rebase(k, to);
   const players = from.match(/^#players\/([^/]+)/);
@@ -509,9 +524,14 @@ if (vv) { vv.addEventListener("resize", keyboardRoom); vv.addEventListener("scro
 // A sheet or the image viewer is a place of its own, so each takes a history entry while it is open: Android's
 // back gesture and the browser's back button shut it instead of leaving the screen.
 const overlays = [];
-let afterShut = null;
+// the overlay count already on the entry the first overlay opened from: an entry left behind with one keeps it
+let afterShut = null, overlayBase = 0, leftBehind = 0;
+function abandonOverlays() { afterShut = null; while (overlays.length) overlays.pop()(); }
 window.addEventListener("popstate", () => {
-  const depth = (history.state && history.state.overlay) || 0;
+  heading = null;
+  // a fresh entry (a link opened from outside) fires this before its hashchange, with the overlays still counted
+  if (!(history.state && typeof history.state.at === "number")) leftBehind = overlays.length;
+  const depth = ((history.state && history.state.overlay) || 0) - overlayBase;
   while (overlays.length > depth) overlays.pop()();
   // a rebase that landed on an entry with the same hash gets no hashchange to finish it on
   if (then !== null && location.hash === navFrom) {
@@ -528,22 +548,28 @@ window.addEventListener("popstate", () => {
  * browser to go back, and the overlay shuts when the entry does.
  */
 function backShuts(shut) {
-  try { history.pushState({ ...(history.state || {}), overlay: overlays.length + 1 }, ""); }
+  if (!overlays.length) overlayBase = (history.state && history.state.overlay) || 0;
+  try { history.pushState({ ...(history.state || {}), overlay: overlayBase + overlays.length + 1 }, ""); }
   catch (e) { return shut; }   // no history to lean on (file://): shut it outright
   overlays.push(shut);
   return () => { if (overlays.includes(shut)) history.back(); };
 }
 
 /**
- * A sheet goes the way it came. It is renamed and unlabelled at once, so nothing looking for the open sheet -- the
- * next one, a redraw, a test -- can find it while it fades, and it is gone a moment later.
+ * A sheet goes the way it came. An unlabelled copy takes its place and fades, so nothing looking for the open sheet
+ * -- the next one, a redraw, a test -- can find it, and it is gone a moment later. The sheet itself leaves whole, so
+ * whoever answers it can still read its form.
  */
 function leaveSoftly(el) {
   if (stillPlease()) return el.remove();
-  el.classList.replace("sheet-wrap", "sheet-gone");
-  el.querySelector(".sheet")?.classList.replace("sheet", "sheet-out");
-  unlabel(el);
-  setTimeout(() => el.remove(), 150);
+  const ghost = el.cloneNode(true), top = el.querySelector(".sheet")?.scrollTop || 0;
+  ghost.classList.replace("sheet-wrap", "sheet-gone");
+  ghost.querySelector(".sheet")?.classList.replace("sheet", "sheet-out");
+  unlabel(ghost);
+  el.replaceWith(ghost);
+  const out = ghost.querySelector(".sheet-out");
+  if (out) out.scrollTop = top;
+  setTimeout(() => ghost.remove(), 150);
 }
 /** Strips what code finds things by -- ids, names, data- attributes -- from a copy that is only there to be seen. */
 function unlabel(el) {
@@ -1050,4 +1076,5 @@ export function noCourse(r, back = "#play") {
 // ---------------------------------------------------------------- the intent a link carried through the gate
 const PENDING_KEY = "hagolf-pending";
 export function rememberIntent(hash) { try { localStorage.setItem(PENDING_KEY, hash); } catch (e) { /* fine */ } }
+export function peekIntent() { try { return localStorage.getItem(PENDING_KEY); } catch (e) { return null; } }
 export function takeIntent() { try { const v = localStorage.getItem(PENDING_KEY); localStorage.removeItem(PENDING_KEY); return v; } catch (e) { return null; } }

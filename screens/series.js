@@ -7,13 +7,14 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
 import * as Fl from "../flights.js";
-import { page, bind, esc, go, ui, toast, plural, firstName, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar } from "../ui.js";
+import { page, bind, esc, go, ui, toast, plural, firstName, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar, parseHI, hiOk } from "../ui.js";
 import { fmtIndex, snake } from "../model.js";
 import { runsIt } from "./league.js";
-import { seatMe } from "./together.js";
-import { seatOnEvent, askTeams, teamTable } from "./event.js";
+import { seatMe, askMyIndex, fillMySeat } from "./together.js";
+import { seatOnEvent, askTeams, teamTable, hasBye, fixtureEvent } from "./event.js";
 import { previewPage } from "./gate.js";
 import { sendEvent } from "../images.js";
+import { leftLine, nameHtml } from "./formats.js";
 
 const OPEN = { none: "Nobody: I fill every place", society: "Members of the society tap I'm in", link: "Anyone I send the link to" };
 const OPEN_SHORT = { none: "you fill every place", society: "members tap I'm in", link: "anyone with the link" };
@@ -32,6 +33,8 @@ const cardName = (e, P, f) => `${e.name}${P.rounds.length > 1 ? `, round ${Fl.ro
 
 /** The plan saved, and every flight's card made or brought into line with it: name, date, course, format, teams. */
 export function savePlan(e, P) {
+  // a society fixture's event has no plan: its card follows the fixture's flights, and a plan would make it an event of its own
+  if (fixtureEvent(e) && S.eventRounds(e.id).length) return;
   e.plan = P;
   S.saveEvent(e);
   for (const f of P.flights) {
@@ -77,7 +80,7 @@ export async function newSeries(leagueId = null) {
   if (!A.signedIn()) { toast("Sign in to run an event"); return go("#home"); }
   const g = leagueId && S.getLeague(leagueId);
   const [v, f] = await formSheet({ title: "New event", lead: "Then the course for the first round. Add rounds and flights on its page.", body: `
-    <label>Name<input name="name" value="${esc(g ? `${g.name} cup` : "")}" placeholder="e.g. Club weekend" required></label>
+    <label>Name<input name="name" maxlength="80" value="${esc(g ? `${g.name} cup` : "")}" placeholder="e.g. Club weekend" required></label>
     <label>First round<input name="date" type="date" value="${S.today()}"></label>`,
     actions: [{ label: "Pick the course", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] });
   // opened from a link to #newevent, the step is left the way it was come to
@@ -117,28 +120,61 @@ function addRound(P, course) {
   const rid = Fl.newId("r");
   P.rounds.push({ id: rid, date: addDays(prev.date, 1), course });
   const f = newFlight(rid, "Everyone");
-  // one board running on: the same players, their scores carried
-  if (pf.length === 1 && !Fl.isMatch(pf[0])) Object.assign(f, { name: pf[0].name, format: pf[0].format, carry: [pf[0].id],
+  // one board running on: the same players, their scores carried; a match or a scramble adds nothing up to carry
+  if (pf.length === 1 && Fl.basisOf(pf[0])) Object.assign(f, { name: pf[0].name, format: pf[0].format, carry: [pf[0].id],
     from: Fl.fromField(pf[0]) ? [{ field: true }] : [{ flight: pf[0].id, take: "places", a: 1, b: null }] });
   P.flights.push(f);
 }
 
 // ---------------------------------------------------------------- seating
+/** The places that play: an erased account's place stays in the list, but takes no place and no seat on rounds to come. */
+const playing = id => S.fieldOf(id).filter(s => !s.erased);
 const onCard = (r, s) => r.entries.some(x => (s.account && x.accountId === s.account) || (s.golfer && (x.contactId || x.playerId) === s.golfer));
 
-/** A place's handicap, for splitting a field: the golfer's index, a friend's, or the most there is. */
-function hiOf(s, friends = F.held().friends) {
-  const g = s.golfer && S.golfers().find(p => p.id === s.golfer), f = s.account && friends.find(x => x.id === s.account);
-  return (g ? S.currentIndex(g) : f ? f.hi : null) ?? s.hi ?? 54;
+/**
+ * What a place plays off: once an account holds it, the account's own index and gender (a friend's, or what the server
+ * says of the field) win over anything typed; else a seat moved on from an earlier round keeps its own, else the golfer's
+ * as I keep it. An index nobody knows stays null, shown as "no index", never a guess of 54. Offline, an account that is
+ * not a friend goes on as typed, and the server puts its own index on the seat when it lands.
+ */
+function playsOff(s, known = {}, friends = F.held().friends) {
+  const g = s.golfer && S.golfers().find(p => p.id === s.golfer);
+  const a = s.account && (known[s.account] || friends.find(x => x.id === s.account));
+  const hi = [a && a.hi, s.seat ? s.hi : null, g && S.currentIndex(g), s.hi].find(v => v !== null && v !== undefined && v !== "");
+  return { hi: hi === undefined ? null : Number(hi), gender: (a && a.gender) || (s.seat && s.gender) || (g && g.gender) || s.gender || "m" };
+}
+/** A place's handicap, for splitting a field: no index goes in with the highest. */
+const rankOf = (s, known, friends) => playsOff(s, known, friends).hi ?? 54;
+
+/** The index and gender of every account holding a place, as the server has them; nothing when offline. */
+export const fieldIndexes = async id => { try { return (await F.eventIndexes(id)).places || {}; } catch (err) { return {}; } };
+
+/**
+ * The golfer a place sits as: the one it names, else my contact for its account, linked when it is a friend's (as
+ * adding a friend to a card does). Null leaves the seat to be found by name.
+ */
+function golferOf(s) {
+  const g = s.golfer && S.golfers().find(p => p.id === s.golfer);
+  if (g || !s.account) return g || null;
+  const mine = S.players().find(p => p.linkedAccount === s.account);
+  if (mine || !F.friendById(s.account)) return mine || null;
+  const p = S.upsertPlayer(s.name, null, null);
+  if (p.linkedAccount && p.linkedAccount !== s.account) return null;
+  if (!p.linkedAccount) { p.linkedAccount = s.account; S.touch("players", p); S.save(); }
+  return p;
 }
 
-/** A seat on a card for a golfer: an account in its own seat, somebody else's golfer as it is. */
-export function placeOn(r, c, s) {
+/** A seat on a card for a golfer: an account in its own seat, a golfer as it is, under the name the place goes by. */
+export function placeOn(r, c, s, known = {}) {
   if (onCard(r, s)) return null;
   if (s.account && s.account === S.myAccount()) return seatMe(r);
-  const g = s.golfer && S.golfers().find(p => p.id === s.golfer);
-  return S.addEntry(r, c.n, { name: s.name, hi: hiOf(s), tee: r.defaultTee, gender: (g && g.gender) || s.gender || "m", courseHandicap: null,
-    accountId: s.account || (g && g.linkedAccount) || null, golfer: g && g.owner && g.owner !== S.myAccount() ? g : null });
+  const g = golferOf(s);
+  const o = playsOff(s, known);
+  const e = S.addEntry(r, c.n, { name: s.name, hi: o.hi, tee: Fl.teeFor(c, o.gender, s.seat && s.tee || r.defaultTee), gender: o.gender, courseHandicap: null,
+    accountId: s.account || (g && g.linkedAccount) || null, golfer: g });
+  // an account's place goes by the name they signed up with, not my contact's spelling
+  if (s.account && s.name && e.name !== s.name) { e.name = s.name; S.saveEntry(r, e); }
+  return e;
 }
 
 const piles = (xs, k) => Array.from({ length: k }, (_, i) => Math.floor(xs.length / k) + (i < xs.length % k ? 1 : 0))
@@ -148,41 +184,85 @@ const piles = (xs, k) => Array.from({ length: k }, (_, i) => Math.floor(xs.lengt
  * The field onto a round's flights from the field. One such flight takes everyone; several share the field out
  * the way the organiser picks, the first time; anybody new later goes to whichever has fewest.
  */
-function seatField(e, P, rid, split = "even") {
+function seatField(e, P, rid, split = "even", known = {}) {
   const fs = Fl.flightsIn(P, rid).filter(Fl.fromField), cards = fs.map(f => Fl.cardOf(e, f)).filter(Boolean);
-  if (!cards.length) return 0;
+  if (!cards.length) return { n: 0, alone: 0 };
   const friends = F.held().friends;
-  const field = S.fieldOf(e.id).map(s => ({ ...s, hi: hiOf(s, friends) })).filter(s => !cards.some(r => onCard(r, s)));
+  const field = playing(e.id).map(s => ({ ...s, rank: rankOf(s, known, friends) })).filter(s => !cards.some(r => onCard(r, s)));
   const k = cards.length, fresh = cards.every(r => !r.entries.length);
-  const order = split === "random" ? [...field].sort(() => Math.random() - 0.5) : [...field].sort((a, b) => a.hi - b.hi);
-  const dealt = k === 1 ? [field] : !fresh ? null : split === "even" ? snake(field, k, s => s.hi) : piles(order, k);
-  let n = 0;
+  const order = split === "random" ? [...field].sort(() => Math.random() - 0.5) : [...field].sort((a, b) => a.rank - b.rank);
+  const dealt = k === 1 ? [field] : !fresh ? null : split === "even" ? snake(field, k, s => s.rank) : piles(order, k);
+  let n = 0, alone = 0;
+  const teamed = new Map(cards.map(r => [r.id, r.entries.some(x => x.role === "team")]));
   field.forEach(s => {
     const r = dealt ? cards[dealt.findIndex(p => p.includes(s))] : [...cards].sort((a, b) => a.entries.length - b.entries.length)[0];
-    const seat = placeOn(r, courseBy(r.course), s);
+    const seat = placeOn(r, courseBy(r.course), s, known);
     if (!seat) return;
     seat.squad = P.squads[s.spot] || 0;
-    seatOnEvent(r, courseBy(r.course), seat);
+    if (seatOnEvent(r, courseBy(r.course), seat, teamed.get(r.id))) alone++;
     n++;
   });
-  return n;
+  return { n, alone };
+}
+
+/**
+ * Before the field goes on a round played on points or net strokes: golfers with no index are named, since its board
+ * cannot rank them until they have one. True to seat them anyway.
+ */
+async function noIndexOk(e, P, rid, known) {
+  if (!Fl.flightsIn(P, rid).some(f => Fl.fromField(f) && Fl.basisOf(f))) return true;
+  const none = playing(e.id).filter(s => playsOff(s, known).hi === null);
+  if (!none.length) return true;
+  const names = none.map(s => s.name).join(", ");
+  return confirmSheet(`${plural(none.length, "golfer has", "golfers have")} no index`, `${names}: the board leaves them out until they have one. Give an index by tapping the name on the tee sheet, or ask them to set it under Me.`, { label: "Put the field on anyway" });
 }
 
 /**
  * The players a flight gets from earlier flights, on its card in order: a match flight paired as the organiser chose,
  * anything else in fours with the leaders out last.
  */
-function seatThrough(e, P, f) {
+function seatThrough(e, P, f, known = {}) {
   const r = Fl.cardOf(e, f), c = r && courseBy(r.course), E = Fl.entrants(e, f, P);
   if (!c || !E.ready) return 0;
-  const seats = E.seeds.map(x => {
-    const s = placeOn(r, c, { name: x.name, account: x.seat.accountId, golfer: x.seat.contactId, hi: x.seat.hi, gender: x.seat.gender }) || r.entries.find(y => S.seatIdentity(y) === x.key);
-    if (s) s.squad = x.seat.squad || 0;
-    return s;
-  }).filter(Boolean);
+  const seats = E.seeds.map(x => seatSent(r, c, x, known)).filter(Boolean);
   const put = (s, group, side) => { s.group = group; s.side = side; S.saveEntry(r, s); };
-  if (Fl.isMatch(f)) Fl.pairUp(seats.length, f.pair || "seeded").forEach(([a, b], i) => { put(seats[a], i + 1, "A"); if (b !== undefined) put(seats[b], i + 1, "B"); });
+  // a bye has nobody to play: its card is in from the start, so the round does not wait on it
+  if (Fl.isMatch(f)) Fl.pairUp(seats.length, f.pair || "seeded").forEach(([a, b], i) => { if (b === undefined) seats[a].signed = true; put(seats[a], i + 1, "A"); if (b !== undefined) put(seats[b], i + 1, "B"); });
   else piles([...seats].reverse(), Math.ceil(seats.length / 4)).forEach((pile, i) => pile.forEach(s => put(s, i + 1, null)));
+  // what the boards said when it was seated: Run it tells only of what changes after this
+  Fl.noteSeen(e, P, f);
+  savePlan(e, P);
+  return seats.length;
+}
+
+/** A golfer sent on from an earlier flight, on a card as they were seated there. */
+function seatSent(r, c, x, known) {
+  const s = placeOn(r, c, { name: x.name, account: x.seat.accountId, golfer: x.seat.contactId, hi: x.seat.hi, gender: x.seat.gender, seat: true }, known) || r.entries.find(y => S.seatIdentity(y) === x.key);
+  if (s) s.squad = x.seat.squad || 0;
+  return s;
+}
+
+/**
+ * The places a seated flight has nobody for, filled from its boards in order before its card starts: in a match, a
+ * golfer left with nobody to play gets the newcomer (never a bye given at the draw); else the group with fewest, up to four.
+ */
+function seatRest(e, P, f, known = {}) {
+  const r = Fl.cardOf(e, f), c = r && courseBy(r.course);
+  if (!c) return 0;
+  const seats = Fl.restOf(e, f, P).map(x => seatSent(r, c, x, known)).filter(Boolean);
+  for (const s of seats) {
+    const others = r.entries.filter(y => y !== s && y.role !== "team"), groups = [...new Set(others.map(S.groupOf))], mates = g => others.filter(y => S.groupOf(y) === g);
+    const next = Math.max(0, ...groups) + 1;
+    if (Fl.isMatch(f)) {
+      const g = groups.find(k => mates(k).length === 1 && !mates(k)[0].signed);
+      s.group = g || next; s.side = g ? (mates(g)[0].side === "B" ? "A" : "B") : "A";
+    } else {
+      const g = groups.filter(k => mates(k).length < 4).sort((a, b) => mates(a).length - mates(b).length)[0];
+      s.group = g || next; s.side = null;
+    }
+    S.saveEntry(r, s);
+  }
+  if (!P.through[Fl.seenKey(f)]) { Fl.noteSeen(e, P, f); savePlan(e, P); }
   return seats.length;
 }
 
@@ -193,14 +273,22 @@ function toSeat(e, P) {
     const fs = Fl.flightsIn(P, rd.id), cards = fs.map(f => Fl.cardOf(e, f));
     if (cards.every(r => r && r.status === "done")) continue;
     const k = Fl.roundIndex(P, rd.id) + 1;
-    if (fs.some(Fl.fromField) && S.fieldOf(e.id).some(s => !cards.some(r => r && onCard(r, s))))
+    if (fs.some(Fl.fromField) && playing(e.id).some(s => !cards.some(r => r && onCard(r, s))))
       out.push({ act: "seatfield", id: rd.id, title: `Put the field on round ${k}`, sub: fs.filter(Fl.fromField).length > 1 ? "shared between its flights, ready to draw" : "everybody in the field, ready to draw" });
     for (const f of fs.filter(x => !Fl.fromField(x))) {
       const r = Fl.cardOf(e, f);
       if (!r || r.entries.length) continue;
       const E = Fl.entrants(e, f, P);
-      if (E.ready && E.seeds.length) out.push({ act: "seatflight", id: f.id, title: `Seat ${Fl.flightTitle(P, f)}`, sub: `${plural(E.seeds.length, "player")} through${Fl.isMatch(f) ? `, ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}` });
+      if (E.ready && E.seeds.length) out.push({ act: "seatflight", id: f.id, title: `Seat ${Fl.flightTitle(P, f)}`, sub: `${plural(E.seeds.length, "player")} through${Fl.isMatch(f) ? `, ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}${Fl.noIndex(E.left)}` });
     }
+  }
+  // a seated flight a golfer went from (taken out, moved by hand): the board's next one fills the place; a tie on who waits on the pick
+  const tied = new Set(Fl.cutTies(e, P).flatMap(t => t.players.map(x => x.key)));
+  for (const m of Fl.gapsOf(e, P).filter(g => !g.players.some(x => tied.has(x.key)))) {
+    const who = m.players.map(x => firstName(x.name)).join(", "), n = m.players.length;
+    out.push(m.started ? { act: "place", id: (Fl.cardOf(e, m.flight) || {}).id, title: `${Fl.flightTitle(P, m.flight)} has ${n === 1 ? "a place" : `${n} places`} nobody fills`,
+      sub: `${Fl.boardTitle(P, m.from)} gives ${n === 1 ? "it" : "them"} to ${who}: its card has started, so add ${n === 1 ? "them" : "whoever plays"} on its tee sheet` }
+      : { act: "seatrest", id: m.flight.id, title: `Seat the rest of ${Fl.flightTitle(P, m.flight)}`, sub: `${plural(n, "player")} through: ${who}` });
   }
   return out;
 }
@@ -213,24 +301,27 @@ function myNext(e, P) {
   const mine = left.find(r => S.mySeat(r));
   if (mine) return { r: mine, seated: true };
   const first = left[0], open = first ? P.flights.filter(f => Fl.fromField(f) && f.round === (flightOfCard(e, P, first) || {}).round) : [];
-  return open.length === 1 ? { r: Fl.cardOf(e, open[0]), seated: false } : { r: first || null, seated: false, wait: true };
+  return open.length === 1 ? { r: Fl.cardOf(e, open[0]), seated: false }
+    : { r: first || null, seated: false, wait: open.length > 1 ? "your flight is set when the field is shared out" : "your flight is drawn after the round before" };
 }
 
 // ---------------------------------------------------------------- the boards
 const toPar = v => v === 0 ? "E" : v > 0 ? `+${v}` : `${v}`;
 function ranking(rows, net, sub) {
   if (!rows.length) return `<p class="muted">Nobody has a score yet.</p>`;
-  return `<div class="ranking">${rows.map((x, i) => `<div class="rankrow"><span class="pos">${i + 1}</span>
-    <span class="t"><b>${esc(x.name)}</b><small>${esc(sub(x))}</small></span><span class="v num">${net ? toPar(x.net) : x.pts}</span></div>`).join("")}</div>`;
+  return `<div class="ranking">${rows.map(x => `<div class="rankrow"><span class="pos">${x.tied ? "T" : ""}${x.place}</span>
+    <span class="t"><b>${nameHtml(x)}</b><small>${esc(sub(x))}</small></span><span class="v num">${net ? toPar(x.net) : x.pts}</span></div>`).join("")}</div>`;
 }
 const matchRows = ms => ms.length ? `<div class="rows">${ms.map(m => `<div class="hrow"><span class="t"><b>${esc(m.sides.A.join(" & "))} <i class="vsmark">v</i> ${esc(m.sides.B.join(" & "))}</b>
   <span>${esc(m.result || m.status)}</span></span></div>`).join("")}</div>` : `<p class="muted">No matches drawn yet.</p>`;
 
-/** A flight's board: its matches, or everybody on it with what they carried in. */
-function board(e, P, f) {
+/** A flight's board: its matches, or everybody on it with what they carried in, and who it cannot rank yet. */
+function board(e, P, f, carry = true) {
   if (Fl.isMatch(f)) return matchRows(Fl.matchesOf(e, f));
-  const carries = Fl.carried(P, f).length > 0;
-  return ranking(Fl.standing(e, f, P).filter(x => x.holes), f.format === "stroke", x => carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `thru ${x.holes}`);
+  const carries = carry && Fl.carried(P, f).length > 0, left = Fl.leftOf(e, f, P, { carry });
+  // whoever runs it can give an index on the tee sheet of the card that left them out
+  const fix = left.length && runsSeries(e) ? ` <a class="linkish" href="#event/${esc(left[0].card)}">Set ${left.length === 1 ? "it" : "them"} on the tee sheet ›</a>` : "";
+  return ranking(Fl.standing(e, f, P, { carry }).filter(x => x.holes), Fl.onNet(f), x => carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `thru ${x.holes}`) + leftLine(left, fix);
 }
 
 // ---------------------------------------------------------------- the flow
@@ -239,7 +330,7 @@ function flightBox(e, P, f) {
   const st = Fl.flightState(e, f, P), pairs = Fl.isMatch(f) && !Fl.fromField(f);
   return `<button class="flight" data-act="flight" data-flight="${esc(f.id)}" data-from="${esc(from.join(" "))}" data-carry="${esc(carry.join(" "))}">
     <b>${esc(f.name)}</b><span>${esc(Fl.FLIGHT_FORMATS[f.format][0])}${pairs ? ` · ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}</span>
-    <small>${esc(cap(Fl.sourceText(P, f)))}${(f.carry || []).length ? ", scores carried" : ""}</small>${st ? `<small class="state">${esc(st)}</small>` : ""}</button>`;
+    <small>${esc(cap(Fl.sourceText(P, f)))}${Fl.carried(P, f).length ? ", scores carried" : ""}</small>${st ? `<small class="state">${esc(st)}</small>` : ""}</button>`;
 }
 
 /** The plan as it runs, round under round, a line from each flight to the ones it sends players on to. */
@@ -289,7 +380,7 @@ function drawFlow() {
 async function flightSheet(e, P, f, rid) {
   const fresh = !f;
   f = f ? { ...f } : { ...newFlight(rid, `Flight ${Fl.flightsIn(P, rid).length + 1}`) };
-  const k = Fl.roundIndex(P, f.round), earlier = P.flights.filter(x => Fl.roundIndex(P, x.round) < k);
+  const k = Fl.roundIndex(P, f.round), earlier = P.flights.filter(x => Fl.roundIndex(P, x.round) < k && Fl.sends(x));
   const src = id => f.from.find(s => s.flight === id) || {}, field = Fl.fromField(f);
   const opt = (val, label, on) => `<option value="${val}" ${on ? "selected" : ""}>${label}</option>`;
   const radio = (name, val, [b, sub], on) => `<label class="radiorow"><input type="radio" name="${name}" value="${val}" ${on ? "checked" : ""}><span><b>${esc(b)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></label>`;
@@ -299,9 +390,9 @@ async function flightSheet(e, P, f, rid) {
         <label>Sends on<select name="take_${x.id}">${opt("", "Nobody", !src(x.id).take)}${opt("places", "Places", src(x.id).take === "places")}</select></label>
         <label>From place<input name="a_${x.id}" inputmode="numeric" value="${src(x.id).a || 1}"></label>
         <label>To place<input name="b_${x.id}" inputmode="numeric" value="${src(x.id).b || ""}" placeholder="last"></label></div>`).join("");
-  const carriable = earlier.filter(x => !Fl.isMatch(x));
+  const carriable = earlier.filter(x => Fl.basisOf(x));
   const [v, fd] = await formSheet({ title: fresh ? "New flight" : f.name, body: `
-    <label>Name<input name="name" value="${esc(f.name)}"></label>
+    <label>Name<input name="name" maxlength="80" value="${esc(f.name)}"></label>
     <p class="pickline">How it is played</p><div class="card radios">${Object.entries(Fl.FLIGHT_FORMATS).map(([key, t]) => radio("fmt", key, t, f.format === key)).join("")}</div>
     ${earlier.length ? `<p class="pickline">Who plays</p><div class="card radios">${radio("who", "field", ["The field", "everyone in the event, or a share of it"], field)}${radio("who", "flights", ["From earlier flights", "what each sends on, below"], !field)}</div>
       ${sources}
@@ -321,7 +412,8 @@ async function flightSheet(e, P, f, rid) {
   f.name = String(fd.get("name") || "").trim() || f.name;
   f.format = Fl.FLIGHT_FORMATS[fd.get("fmt")] ? fd.get("fmt") : f.format;
   f.pair = Fl.PAIRINGS[fd.get("pair")] ? fd.get("pair") : f.pair || "seeded";
-  f.carry = fd.getAll("carry");
+  // only like adds on to like: a match or a scramble carries nothing
+  f.carry = Fl.basisOf(f) ? fd.getAll("carry").filter(id => { const x = Fl.flightById(P, id); return x && Fl.basisOf(x) === Fl.basisOf(f); }) : [];
   if (fd.get("who") === "flights") {
     const from = earlier.map(x => { const t = fd.get(`take_${x.id}`); return !t ? null : t === "places" ? { flight: x.id, take: t, a: num(fd.get(`a_${x.id}`)) || 1, b: num(fd.get(`b_${x.id}`)) || null } : { flight: x.id, take: t }; }).filter(Boolean);
     if (from.length) f.from = from; else { f.from = [{ field: true }]; toast("No earlier flight sends anybody on: it takes the field", 4000); }
@@ -349,15 +441,37 @@ async function roundSheet(e, P, rd) {
   savePlan(e, P);
 }
 
+// a place in the field goes by its spot, anybody else by who they are
+const squadKey = (spots, x) => { const s = spots.find(y => onCard({ entries: [x] }, y)); return s ? s.spot : S.seatIdentity(x); };
+
+/** One golfer to another team, by hand on a tee sheet: for the whole event, on every card still to finish. */
+export function moveTeam(e, x, sq) {
+  const P = Fl.planOf(e), spots = S.fieldOf(e.id), key = squadKey(spots, x);
+  P.squads = { ...P.squads, [key]: sq };
+  savePlan(e, P);
+  for (const r of S.eventRounds(e.id).filter(c => c.status !== "done")) {
+    for (const y of r.entries.filter(z => z.role !== "team" && squadKey(spots, z) === key && z.squad !== sq)) { y.squad = sq; S.saveEntry(r, y); }
+    teamsFollow(r);
+  }
+}
+
+/** A scramble team's seat plays for the team its members are on, once they all are on one. */
+function teamsFollow(r) {
+  for (const t of r.entries.filter(x => x.role === "team")) {
+    const sqs = new Set(r.entries.filter(m => (t.members || []).includes(m.playerId)).map(m => m.squad || 0));
+    const [sq] = sqs;
+    if (sqs.size === 1 && (t.squad || 0) !== sq) { t.squad = sq; S.saveEntry(r, t); }
+  }
+}
+
 /** Teams across the event: every match in every flight scores for them. The field and anybody seated outside it are dealt together. */
 export async function eventTeamsSheet(e) {
   const P = Fl.planOf(e), [v, teams] = await askTeams(P.teams);
   if (!v) return;
   const spots = S.fieldOf(e.id), friends = F.held().friends, old = P.squads || {};
   const cards = S.eventRounds(e.id).filter(x => x.status !== "done");
-  // a place in the field goes by its spot, anybody else by who they are
-  const keyOf = x => { const s = spots.find(y => onCard({ entries: [x] }, y)); return s ? s.spot : S.seatIdentity(x); };
-  const people = new Map(spots.map(s => [s.spot, hiOf(s, friends)]));
+  const keyOf = x => squadKey(spots, x);
+  const people = new Map(spots.map(s => [s.spot, rankOf(s, {}, friends)]));
   for (const r of cards) for (const x of r.entries.filter(y => y.role !== "team")) if (!people.has(keyOf(x))) people.set(keyOf(x), Number(x.hi) || 0);
   // dealt down the handicaps, so no team is stacked
   const dealt = teams.length ? snake([...people.keys()], teams.length, k => people.get(k)) : [];
@@ -369,6 +483,7 @@ export async function eventTeamsSheet(e) {
     const sq = P.squads[keyOf(x)] || 0;
     if (x.squad !== sq) { x.squad = sq; S.saveEntry(r, x); }
   }
+  cards.forEach(teamsFollow);
 }
 
 /** A match that was halved: whoever won the play-off goes on. */
@@ -377,15 +492,81 @@ async function throughSheet(e, P, f, h) {
   const v = await sheet({ title: "Who went through?", lead: `${names("A")} and ${names("B")} halved in ${Fl.flightTitle(P, f)}.`,
     actions: [{ label: names("A"), value: "A", kind: "primary" }, { label: names("B"), value: "B", kind: "primary" }, { label: "Cancel", value: "no" }] });
   if (v !== "A" && v !== "B") return;
-  P.through = { ...P.through, [`${f.id}:${h.group}`]: v };
+  Fl.setThrough(P, `${f.id}:${h.group}`, v);
   savePlan(e, P);
+}
+
+/**
+ * Golfers level where a cut falls: the organiser ticks who went through, the last round's countback ticked to start
+ * with, and said to be that; when that card cannot part them either, nobody is ticked until somebody says. A run that
+ * two cuts fall inside asks where each of them goes, so the whole run is put in order.
+ */
+async function cutSheet(e, P, t, err = "", kept = null) {
+  if (t.parts.length > 2) return partsSheet(e, P, t);
+  const many = t.into === "above" ? t.above : t.players.length - t.above, order = t.picked ? t.players : t.byCard;
+  const on = new Set(kept || (!t.picked && !t.split ? [] : (t.into === "above" ? order.slice(0, t.above) : order.slice(t.above)).map(x => x.key)));
+  const why = t.picked ? "Ticked: as you said before." : t.split ? "Ticked: who goes through on countback over the last round's card."
+    : "The last round's card is level too, so countback cannot part them: tick who went through.";
+  const [v, fd] = await formSheet({ title: "Who went through?",
+    lead: `${t.players.map(x => x.name).join(", ")} are level in ${Fl.boardTitle(P, t.from)}, and ${many === 1 ? "one goes" : `${many} go`} on to ${Fl.flightTitle(P, t.to)}. ${why}`,
+    body: `${err ? `<div class="banner warn">${esc(err)}</div>` : ""}<div class="fmtlist">${t.byCard.map(x => `<label><input type="checkbox" name="pick" value="${esc(x.key)}" ${on.has(x.key) ? "checked" : ""}> <span><b>${esc(x.name)}</b><small>${esc(cutScore(t, x))}</small></span></label>`).join("")}</div>`,
+    actions: [{ label: "Done", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] });
+  if (v !== "ok" || !fd) return;
+  const ticked = fd.getAll("pick");
+  if (ticked.length !== many) return cutSheet(e, P, t, `Tick ${many === 1 ? "one" : many}: ${many === 1 ? "that is who goes" : "that is how many go"} on to ${Fl.flightTitle(P, t.to)}. Nothing is saved until you do.`, ticked);
+  if (t.picked && settled(e, t)) return toast("A flight they go on to has been seated since: the pick stands", 4500);
+  const yes = t.byCard.filter(x => ticked.includes(x.key)), no = t.byCard.filter(x => !ticked.includes(x.key));
+  Fl.setThrough(P, t.key, (t.into === "above" ? [...yes, ...no] : [...no, ...yes]).map(x => x.key));
+  savePlan(e, P);
+}
+/** A flight a place of the run goes to has been seated, from a pick made before: what it took stays as it was. */
+const settled = (e, t) => t.across.some(f => Fl.isSeated(e, f));
+const cutScore = (t, x) => Fl.onNet(t.from) ? `${toPar(x.net)} net` : `${x.pts} pts`;
+const partName = (P, p) => p.to.length ? `on to ${p.to.map(f => Fl.flightTitle(P, f)).join(" and ")}` : "out";
+
+/** A level run two cuts or more fall inside: where each golfer goes, as many to each as it has places; the run's order follows. */
+async function partsSheet(e, P, t, err = "", kept = null) {
+  // where each was put before, or by the countback; a card that cannot part them puts nobody anywhere
+  const order = t.picked ? t.players : t.split ? t.byCard : null, at = {};
+  if (kept) for (const [k, v] of kept) { if (v !== "" && v !== null) at[k] = Number(v); }
+  else if (order) { let i = 0; t.parts.forEach((p, k) => { for (let j = 0; j < p.n; j++) at[order[i++].key] = k; }); }
+  const why = t.picked ? "As you said before." : t.split ? "Set by countback over the last round's card." : "The last round's card is level too, so countback cannot part them: say where each goes.";
+  const [v, fd] = await formSheet({ title: "Who went through?",
+    lead: `${t.players.map(x => x.name).join(", ")} are level in ${Fl.boardTitle(P, t.from)}: ${t.parts.map(p => `${p.n} ${partName(P, p)}`).join(", ")}. ${why}`,
+    body: (err ? `<div class="banner warn">${esc(err)}</div>` : "") + t.byCard.map(x => `<label>${esc(x.name)} <span class="muted">${esc(cutScore(t, x))}</span><select name="to:${esc(x.key)}">
+      <option value="" ${at[x.key] === undefined ? "selected" : ""}>–</option>${t.parts.map((p, k) => `<option value="${k}" ${at[x.key] === k ? "selected" : ""}>${esc(cap(partName(P, p)))}</option>`).join("")}</select></label>`).join(""),
+    actions: [{ label: "Done", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] });
+  if (v !== "ok" || !fd) return;
+  const to = new Map(t.byCard.map(x => [x.key, fd.get(`to:${x.key}`)]));
+  const into = t.parts.map((p, k) => t.byCard.filter(x => to.get(x.key) === String(k)));
+  // every part with a wrong count is named, so one Done is enough once they are put right
+  const off = t.parts.filter((p, k) => into[k].length !== p.n);
+  if (off.length) return partsSheet(e, P, t, `${cap(off.map(p => `${p.n === 1 ? "one goes" : `${p.n} go`} ${partName(P, p)}`).join(", "))}: say where each of them goes. Nothing is saved until you do.`, to);
+  if (t.picked && settled(e, t)) return toast("A flight they go on to has been seated since: the pick stands", 4500);
+  Fl.setThrough(P, t.key, into.flat().map(x => x.key));
+  savePlan(e, P);
+}
+
+/** What moved since a flight was seated, in a line: who it holds that the board, or their match, no longer sends there. */
+function movedWhy(m, on = "it", then = ": move anybody by hand on its tee sheet, or keep it as it is") {
+  const who = m.players.map(x => firstName(x.name)).join(", "), one = m.players.length === 1;
+  return m.turned ? `${who} ${m.turned} the match that put ${one ? "them" : "them all"} on ${on}${then}` : `${who} kept ${one ? "a place" : "places"} on ${on} the board no longer gives${then}`;
+}
+
+/** A flight that kept who it took after its boards changed: to its tee sheet to move somebody, or kept as it is. True when it went to the tee sheet. */
+async function movedSheet(e, P, m) {
+  const v = await sheet({ title: `${Fl.boardTitle(P, m.from)} has changed`, lead: `${movedWhy(m, Fl.flightTitle(P, m.to), ".")} Keeping it as it is takes this off Run it until the board changes again.`,
+    actions: [{ label: "Open its tee sheet", value: "sheet", kind: "primary" }, { label: "Keep it as it is", value: "keep" }, { label: "Cancel", value: "no" }] });
+  if (v === "sheet") { const r = Fl.cardOf(e, m.to); if (r) go(`#event/${r.id}`); return !!r; }
+  if (v === "keep") { Fl.noteSeen(e, P, m.to); savePlan(e, P); }
+  return false;
 }
 
 /** Several flights from the field in one round: how the field is shared between them, the first time. */
 async function splitSheet(e, P, rid) {
   const fs = Fl.flightsIn(P, rid).filter(Fl.fromField);
   if (fs.length < 2 || fs.some(f => (Fl.cardOf(e, f) || { entries: [] }).entries.length)) return "even";
-  const [v, fd] = await formSheet({ title: "Share the field", lead: `${plural(S.fieldOf(e.id).length, "player")} between ${fs.map(f => f.name).join(", ")}. Move anybody afterwards from a name on the tee sheet.`,
+  const [v, fd] = await formSheet({ title: "Share the field", lead: `${plural(playing(e.id).length, "player")} between ${fs.map(f => f.name).join(", ")}. Move anybody afterwards from a name on the tee sheet.`,
     body: `<div class="card radios">${Object.entries(SPLITS).map(([k, [b, sub]], i) => `<label class="radiorow"><input type="radio" name="split" value="${k}" ${i ? "" : "checked"}><span><b>${b}</b>${sub ? `<small>${sub}</small>` : ""}</span></label>`).join("")}</div>`,
     actions: [{ label: "Share it out", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] });
   return v === "ok" && fd ? fd.get("split") || "even" : null;
@@ -395,16 +576,22 @@ async function splitSheet(e, P, rid) {
 async function fieldSheet(e) {
   const inField = new Set(S.fieldOf(e.id).flatMap(s => [s.account, s.golfer]).filter(Boolean));
   const friends = F.held().friends.filter(f => !inField.has(f.id));
-  const known = S.golfers().filter(p => !inField.has(p.id) && !(p.linkedAccount && (inField.has(p.linkedAccount) || friends.some(f => f.id === p.linkedAccount))) && p.linkedAccount !== S.myAccount())
-    .filter((p, i, all) => !p.linkedAccount || all.findIndex(x => x.linkedAccount === p.linkedAccount) === i).sort((a, b) => a.name.localeCompare(b.name));
+  // a name I keep whose place in an earlier event an account took is that account, not a name to send nowhere
+  const held = p => p.linkedAccount || (S.state.eventSpots.find(s => s.golfer === p.id && s.account) || {}).account || null;
+  const all = S.golfers().map(p => ({ p, acct: held(p) }));
+  const known = all.filter(({ p, acct }) => !inField.has(p.id) && !(acct && (inField.has(acct) || friends.some(f => f.id === acct) || acct === S.myAccount() || F.friendById(acct))))
+    .filter((x, i, xs) => !x.acct || xs.findIndex(y => y.acct === x.acct) === i).sort((a, b) => a.p.name.localeCompare(b.p.name));
   const me = S.myAccount() && !inField.has(S.myAccount());
   const tick = (val, name, sub) => `<label><input type="checkbox" name="pick" value="${esc(val)}"> <span><b>${esc(name)}</b><small>${esc(sub)}</small></span></label>`;
+  // on Hagolf but not a friend: their own yes is needed, so they wait in grey with what it takes
+  const grey = (name, sub) => `<label class="muted"><input type="checkbox" disabled> <span><b>${esc(name)}</b><small>${esc(sub)}</small></span></label>`;
   const hiSub = hi => hi !== null && hi !== undefined ? `index ${fmtIndex(Number(hi))}` : "";
   const [v, f] = await formSheet({ title: "Who's playing?", lead: "Tick who is in. A new name can take an address: the invite goes there, and their place waits for them when they sign in with it.", body: `
     <div class="fmtlist">${me ? tick("me:", "Me", "I'm playing too") : ""}${friends.map(x => tick(`friend:${x.id}`, x.name, ["friend", hiSub(x.hi)].filter(Boolean).join(" · "))).join("")}
-      ${known.map(p => tick(`golfer:${p.id}`, p.name, hiSub(S.currentIndex(p)) || "played with you")).join("")}</div>
+      ${known.map(({ p, acct }) => acct ? grey(p.name, "on Hagolf: add them as a friend to put them in") : tick(`golfer:${p.id}`, p.name, hiSub(S.currentIndex(p)) || "played with you")).join("")}</div>
     <p class="pickline">Somebody new</p>
-    <div class="two"><label>Name<input name="name" autocomplete="off" placeholder="Name"></label><label>Email <span class="muted">(optional)</span><input name="email" type="email" inputmode="email" autocomplete="off" placeholder="their address"></label></div>`,
+    <div class="two"><label>Name<input name="name" autocomplete="off" placeholder="Name" maxlength="80"></label><label>Email <span class="muted">(optional)</span><input name="email" type="email" inputmode="email" autocomplete="off" placeholder="their address"></label></div>
+    <div class="two"><label>Index <span class="muted">(optional)</span><input name="hi" inputmode="decimal" autocomplete="off" placeholder="e.g. 18,4"></label><label>Plays off<select name="gender"><option value="m">Men's ratings</option><option value="f">Women's ratings</option></select></label></div>`,
     actions: [{ label: "Add to the field", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] });
   if (v !== "ok" || !f) return;
   const add = [];
@@ -412,10 +599,11 @@ async function fieldSheet(e) {
     const [kind, id] = val.split(":");
     if (kind === "me") add.push({ name: (A.account() || {}).name || "Me", account: S.myAccount(), golfer: S.me() ? S.me().id : null });
     if (kind === "friend") { const x = friends.find(y => y.id === id); add.push({ name: x.name, account: x.id }); }
-    if (kind === "golfer") { const p = known.find(y => y.id === id); add.push({ name: p.name, golfer: p.id, account: p.linkedAccount || null }); }
+    if (kind === "golfer") { const x = known.find(y => y.p.id === id); if (x && !x.acct) add.push({ name: x.p.name, golfer: x.p.id, account: null }); }
   }
-  const name = String(f.get("name") || "").trim();
-  if (name) add.push({ name, golfer: S.upsertPlayer(name, null, "m").id, email: String(f.get("email") || "").trim() || null });
+  const name = String(f.get("name") || "").trim(), typed = String(f.get("hi") || "").trim(), hi = typed ? parseHI(typed) : null;
+  if (typed && !hiOk(hi)) return toast("Handicap index between +10 and 54, e.g. 18,4, or left empty", 4000);
+  if (name) add.push({ name, golfer: S.upsertPlayer(name, hi, f.get("gender") === "f" ? "f" : "m").id, email: String(f.get("email") || "").trim() || null });
   if (!add.length) return;
   try {
     await Y.push();
@@ -424,7 +612,11 @@ async function fieldSheet(e) {
     await Y.pull();
     toast(`${plural(res.added.length, "player")} in the field${sent.length ? `; ${sent.filter(x => x.mailed).length ? "invites sent" : "share their links"}` : ""}`, 4000);
     for (const x of sent.filter(y => !y.mailed)) await shareLink(x.link, `Your place in ${e.name}`, `${x.name}, your place in ${e.name}`);
-  } catch (err) { toast(err.message, 5000); }
+  } catch (err) {
+    toast(notUp(err), 6000);
+    // a full field still keeps whoever went in before it filled
+    try { await Y.pull(); } catch (e2) { /* offline: the next sync shows them */ }
+  }
 }
 
 /** How big the field is, and who may take a place nobody was put in. */
@@ -441,21 +633,38 @@ async function placesSheet(e) {
   if (e.openTo === "link") await linkOut(e);
 }
 
-async function linkOut(e) {
+/** The link's own sheet: send it, or make a new one when it went somewhere it should not have. */
+async function linkSheet(e) {
+  const v = await sheet({ title: "The link", lead: "Whoever opens it takes an open place. A new link stops the old one working; places already taken stay.",
+    actions: [{ label: "Send the link", value: "send", kind: "primary" }, { label: "Make a new link", value: "reset" }, { label: "Cancel", value: "no" }] });
+  if (v === "send" || v === "reset") await linkOut(e, v === "reset");
+}
+
+/** An error said plainly: an event the server has not had yet, because this phone is offline or made a lot today. */
+function notUp(err) {
+  if (err.status !== 404 || !/no such event/.test(err.message)) return err.message;
+  return /a lot today/.test(Y.sync.error || "") ? "This event has not reached the server: you have made a lot of events today, so it goes up tomorrow. Its field and link wait until then."
+    : "This event has not reached the server yet: it goes up when this phone syncs, and its field and link with it.";
+}
+
+async function linkOut(e, reset = false) {
   try {
     await Y.push();
-    const r = await F.eventLink(e.id);
+    const r = await F.eventLink(e.id, reset);
     await shareLink(r.url, `Play in ${e.name}`, `${e.name}: take a place`);
-  } catch (err) { toast(err.message, 5000); }
+  } catch (err) { toast(notUp(err), 6000); }
 }
 
 // ---------------------------------------------------------------- the page
 export function series(id, tab = null) {
   const e = S.getEvent(id);
-  if (!e) return go("#home");
-  const P = Fl.planOf(e), field = S.fieldOf(id), runs = runsSeries(e), place = S.myPlace(id);
+  // drawn again after a sync took it away: say so where the page was, rather than send the phone elsewhere
+  if (!e) return page("An event", `<p class="muted">This event is not here any more: whoever ran it may have cancelled it.</p><a class="btn" href="#home">Back to Play</a>`, { back: "#home", bell: false });
+  // a society fixture's field, rounds and format are its flights on the society's site: nothing here changes them
+  const P = Fl.planOf(e), field = S.fieldOf(id), taking = playing(id).length, fixture = fixtureEvent(e), runs = runsSeries(e) && !fixture, place = S.myPlace(id);
   const g = e.leagueId ? S.getLeague(e.leagueId) : null;
   const cards = S.eventRounds(id), left = cards.filter(r => r.status !== "done");
+  left.forEach(fillMySeat);
   const live = cards.filter(played), anyLive = live.length > 0;
   const now = cards.find(r => r.status === "scoring") || live[live.length - 1] || left[0] || cards[0];
   const nowRound = now && flightOfCard(e, P, now);
@@ -465,35 +674,66 @@ export function series(id, tab = null) {
   const me = !cards.length ? `<p class="muted">This event has no rounds left.</p>`
     : !left.length ? `<a class="btn primary wide" href="#review/${esc(cards[cards.length - 1].id)}">The last round's results</a>`
     : (place || N.seated) && nr ? `<div class="card todaycard"><div><div class="k caps">${nr.date === S.today() ? "Today" : esc(fmtDate(nr.date))}</div>
-        <div class="name">You're in</div><div class="muted small">${esc(N.wait ? "your flight is drawn after the round before" : [flightOfCard(e, P, nr) ? Fl.flightTitle(P, flightOfCard(e, P, nr)) : "", courseName(nr.course)].filter(Boolean).join(" · "))}</div></div>
-        ${N.wait ? "" : `<button class="btn primary" data-act="teeoff" data-rid="${esc(nr.id)}">${played({ entries: [S.mySeat(nr)].filter(Boolean) }) ? "Open my card" : "Tee off"}</button>`}</div>`
-    : (e.openTo === "society" && g) || runs ? `<button class="btn primary wide" data-act="join">I'm in</button>` : "";
+        <div class="name">${hasBye(nr, S.mySeat(nr)) ? "You have a bye: you go through" : "You're in"}</div><div class="muted small">${esc(N.wait ? N.wait : [flightOfCard(e, P, nr) ? Fl.flightTitle(P, flightOfCard(e, P, nr)) : "", courseName(nr.course)].filter(Boolean).join(" · "))}</div></div>
+        ${N.wait || hasBye(nr, S.mySeat(nr)) ? "" : `<button class="btn primary" data-act="teeoff" data-rid="${esc(nr.id)}">${played({ entries: [S.mySeat(nr)].filter(Boolean) }) ? "Open my card" : "Tee off"}</button>`}</div>`
+    : fixture || !((e.openTo === "society" && g) || runs) ? ""
+    : e.spots && taking >= e.spots ? `<p class="muted">The field is full.</p>` : `<button class="btn primary wide" data-act="join">I'm in</button>`;
 
   const fins = Fl.finals(P), teams = Fl.eventTeams(e, P);
-  const overall = `${teams ? `<h2>Teams</h2>${teamTable(teams)}` : ""}${fins.map(f => `${fins.length > 1 || teams ? `<h2>${esc(Fl.flightTitle(P, f))}</h2>` : ""}${board(e, P, f)}`).join("")}`;
+  // a final whose players are not known yet (a knockout not drawn, a flight still to be seated from a cut not made):
+  // Overall is the boards that decide who is in it, each once when two finals are fed by the same one
+  // a flight not seated waits, unless it adds on earlier scores and knows who it gets: then its board is those totals
+  const waits = f => !Fl.fromField(f) && (Fl.isMatch(f) ? !Fl.matchesOf(e, f).length : !Fl.isSeated(e, f) && (!Fl.carried(P, f).length || !Fl.entrants(e, f, P).ready));
+  const feeders = f => f.from.map(s => Fl.flightById(P, s.flight)).filter(x => x && Fl.sends(x));
+  const shown = new Set();
+  // down every level still waiting to the boards that decide it (a qualifier before its knockout is drawn), each once
+  const finalBoard = f => {
+    if (!waits(f)) return `${fins.length > 1 || teams ? `<h2>${esc(Fl.boardTitle(P, f))}</h2>` : ""}${board(e, P, f)}`;
+    const deciding = [], waiting = [];
+    const walk = x => { if (shown.has(x.id)) return; shown.add(x.id); if (!waits(x)) return deciding.push(x); feeders(x).forEach(walk); waiting.push(x); };
+    walk(f);
+    return `${deciding.map(x => `<h2>${esc(Fl.boardTitle(P, x))}</h2>${board(e, P, x)}`).join("")}
+      ${waiting.map(x => `<p class="muted">${esc(`${Fl.flightTitle(P, x)}: ${Fl.flightState(e, x, P) || "no matches drawn yet"}`)}</p>`).join("")}`;
+  };
+  const overall = `${teams ? `<h2>Teams</h2>${teamTable(teams)}` : ""}${fins.map(finalBoard).join("")}`;
   const roundFlights = nowRound ? Fl.flightsIn(P, nowRound.round) : [];
-  const roundBody = roundFlights.map(f => { const r = Fl.cardOf(e, f); return `${roundFlights.length > 1 ? `<h2>${esc(f.name)}</h2>` : ""}${board(e, P, f)}
+  const roundBody = roundFlights.map(f => { const r = Fl.cardOf(e, f); return `${roundFlights.length > 1 ? `<h2>${esc(f.name)}</h2>` : ""}${board(e, P, f, false)}
     ${r ? `<div class="btnrow"><a class="btn" href="#review/${esc(r.id)}">Everybody's cards</a><a class="btn" href="#event/${esc(r.id)}">Tee sheet</a></div>` : ""}`; }).join("");
-  const tabs = subtabs([["overall", "Overall"], ["round", nowRound ? `Round ${Fl.roundIndex(P, nowRound.round) + 1}` : "Round"], ["format", "Format"], ["field", `Field ${field.length}${e.spots ? `/${e.spots}` : ""}`]]
+  const tabs = subtabs([["overall", "Overall"], ["round", nowRound ? `Round ${Fl.roundIndex(P, nowRound.round) + 1}` : "Round"], ["format", "Format"], ["field", `Field ${taking}${e.spots ? `/${e.spots}` : ""}`]]
     .map(([k, t]) => `<button class="${show === k ? "on" : ""}" data-act="tab" data-tab="${k}">${esc(t)}</button>`).join(""), true);
-  const open = e.spots ? Math.max(0, e.spots - field.length) : 0;
+  const open = e.spots ? Math.max(0, e.spots - taking) : 0;
   const teamOf = s => P.teams[(P.squads[s.spot] || 0) - 1];
-  const body = show === "overall" ? overall
+  // taken out: the rounds after are not on this phone any more, so its boards would stand still with me on them
+  const gone = !runs && !place && P.flights.some(f => !Fl.cardOf(e, f));
+  const mineDone = cards.filter(r => S.mySeat(r));
+  const goneNote = `<p class="muted">You are not in this event's field any more, so its boards are not on your phone.${mineDone.length ? " The cards you played stay yours:" : ""}</p>
+    ${mineDone.length ? `<div class="btnrow">${mineDone.map(r => { const f = flightOfCard(e, P, r); return `<a class="btn" href="#review/${esc(r.id)}">${esc(f ? Fl.flightTitle(P, f) : r.name)}</a>`; }).join("")}</div>` : ""}`;
+  const body = gone && (show === "overall" || show === "round") ? goneNote
+    : show === "overall" ? overall
     : show === "round" ? roundBody || `<p class="muted">Nobody has a score yet.</p>`
     : show === "format" ? flow(e, P, runs && left.length > 0)
-    : `<div class="list">${field.map(s => `<div><span class="lead">${avatar(s.name, "", s.account && F.lookOf(s.account))}<div><div class="name">${esc(s.name)}</div><div class="muted small">${esc([s.account ? (s.account === S.myAccount() ? "you" : "on Hagolf") : s.invited ? "invited" : "a name, not on Hagolf yet", teamOf(s)].filter(Boolean).join(" · "))}</div></div></span>${runs ? `<button class="btn small" data-act="out" data-spot="${esc(s.spot)}" data-name="${esc(s.name)}">Out</button>` : ""}</div>`).join("")}
+    : `<div class="list">${field.map(s => `<div><span class="lead">${avatar(s.name, "", s.account && F.lookOf(s.account))}<div><div class="name">${esc(s.name)}</div><div class="muted small">${esc([s.erased ? "account removed; their place is free again" : s.account ? (s.account === S.myAccount() ? "you" : "on Hagolf") : s.invited ? "invited" : "a name, not on Hagolf yet", runs && !s.account && !s.erased && playsOff(s).hi === null ? "no index" : "", teamOf(s)].filter(Boolean).join(" · "))}</div></div></span>${runs ? `<button class="btn small" data-act="out" data-spot="${esc(s.spot)}" data-name="${esc(s.name)}">Out</button>` : ""}</div>`).join("")}
         ${open ? `<div><div><div class="name muted">${plural(open, "open place")}</div><div class="muted small">${esc(e.openTo === "none" ? "for you to fill" : OPEN[e.openTo])}</div></div></div>` : ""}</div>
         ${!field.length && !open ? `<p class="muted">Nobody yet.</p>` : ""}`;
 
   const row = (act, title, sub, idv = "") => `<button class="hrow" data-act="${act}"${idv ? ` data-id="${esc(idv)}"` : ""}><span class="t"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="chev">›</span></button>`;
-  const halves = P.flights.filter(Fl.isMatch).flatMap(f => Fl.outcomes(e, f, P).halved.filter(h => !h.picked).map(h => ({ f, h })));
+  // a pick can be changed until the flight it sends players on to is seated
+  const fedOn = f => P.flights.some(x => x.from.some(s => s.flight === f.id) && (Fl.cardOf(e, x) || { entries: [] }).entries.length);
+  const halves = P.flights.filter(Fl.isMatch).flatMap(f => Fl.outcomes(e, f, P).halved.filter(h => !h.picked || !fedOn(f)).map(h => ({ f, h })));
+  // a late golfer with no match holds the next round up until they are placed or taken out
+  const loose = P.flights.filter(Fl.isMatch).flatMap(f => Fl.outcomes(e, f, P).unplaced.map(x => ({ f, x })));
+  const alone = P.flights.filter(Fl.isTeam).flatMap(f => Fl.loneTeams(e, f).map(t => ({ f, t })));
   const run = runs && left.length ? `<h2>Run it</h2><div class="rows">
-      ${halves.map(({ f, h }) => row("through", "Who went through?", `${h.match.sides.A.join(" & ")} v ${h.match.sides.B.join(" & ")}, halved`, `${f.id}:${h.group}`)).join("")}
+      ${loose.map(({ f, x }) => row("place", `${x.name} has no match`, `${Fl.flightTitle(P, f)}: place ${x.gender === "f" ? "her" : "him"} or take ${x.gender === "f" ? "her" : "him"} out`, (Fl.cardOf(e, f) || {}).id)).join("")}
+      ${alone.map(({ f, t }) => row("place", `${t.name} is a team on their own`, `${Fl.flightTitle(P, f)}: move them into a team on the tee sheet, or take them out`, (Fl.cardOf(e, f) || {}).id)).join("")}
+      ${halves.map(({ f, h }) => row("through", "Who went through?", h.picked ? `${h.match.sides[h.picked].join(" & ")} went through the halved match: change it` : `${h.match.sides.A.join(" & ")} v ${h.match.sides.B.join(" & ")}, halved`, `${f.id}:${h.group}`)).join("")}
+      ${Fl.movedSince(e, P).map(m => row("moved", `${Fl.boardTitle(P, m.from)} has changed since ${Fl.flightTitle(P, m.to)} was seated`, movedWhy(m), m.to.id)).join("")}
+      ${Fl.cutTies(e, P).map(t => row("cut", "Who went through?", `${t.players.map(x => firstName(x.name)).join(", ")} level at the cut in ${Fl.boardTitle(P, t.from)}${t.picked ? ": your pick stands, change it" : ""}`, t.key)).join("")}
       ${toSeat(e, P).map(x => row(x.act, x.title, x.sub, x.id)).join("")}
       ${row("field", "Who's playing?", "friends, people you played with, new names and their addresses")}
       ${row("places", "Open places", `${e.spots ? plural(e.spots, "place") : "no limit"} · ${OPEN_SHORT[e.openTo || "none"]}`)}
       ${e.openTo === "link" ? row("link", "Send the link", "whoever opens it takes an open place") : ""}
-      ${row("teams", "Teams", P.teams.length ? `${P.teams.join(" v ")}: every match scores for them` : "none: every match stands alone")}
+      ${P.teams.length || P.flights.some(Fl.isMatch) ? row("teams", "Teams", P.teams.length ? `${P.teams.join(" v ")}: every match scores for them` : "none: every match stands alone") : ""}
     </div><p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : "";
   const images = anyLive || P.flights.length > 1 ? `<div class="btnrow"><button class="btn" data-act="images">Send the format${anyLive ? " and the boards" : ""}</button></div>` : "";
 
@@ -519,36 +759,60 @@ export function series(id, tab = null) {
     if (act === "seatfield") {
       const split = await splitSheet(e, Pn, b.dataset.id);
       if (!split) return;
-      const n = seatField(e, Pn, b.dataset.id, split);
-      toast(n ? `${plural(n, "player")} put on round ${Fl.roundIndex(Pn, b.dataset.id) + 1}` : "Everybody in the field is on it already");
+      const known = await fieldIndexes(id);
+      if (!await noIndexOk(e, Pn, b.dataset.id, known)) return;
+      const { n, alone } = seatField(e, Pn, b.dataset.id, split, known);
+      toast(!n ? "Everybody in the field is on it already" : `${plural(n, "player")} put on round ${Fl.roundIndex(Pn, b.dataset.id) + 1}${alone ? `; ${alone} with no match yet, each in a group of their own to place by hand` : ""}`, alone ? 6000 : 2600);
     }
-    if (act === "seatflight") { const f = Fl.flightById(Pn, b.dataset.id), n = f ? seatThrough(e, Pn, f) : 0; toast(`${plural(n, "player")} on ${f ? f.name : "the flight"}`); }
+    if (act === "seatrest") { const f = Fl.flightById(Pn, b.dataset.id), n = f ? seatRest(e, Pn, f, await fieldIndexes(id)) : 0; toast(`${plural(n, "player")} on ${f ? f.name : "the flight"}`); }
+    if (act === "moved") { const m = Fl.movedSince(e, Pn).find(x => x.to.id === b.dataset.id); if (m && await movedSheet(e, Pn, m)) return; }
+    if (act === "seatflight") { const f = Fl.flightById(Pn, b.dataset.id), n = f ? seatThrough(e, Pn, f, await fieldIndexes(id)) : 0; toast(`${plural(n, "player")} on ${f ? f.name : "the flight"}`); }
     if (act === "through") {
       const [fid, grp] = b.dataset.id.split(":"), f = Fl.flightById(Pn, fid);
       const h = f && Fl.outcomes(e, f, Pn).halved.find(x => String(x.group) === grp);
       if (h) await throughSheet(e, Pn, f, h);
     }
+    if (act === "cut") { const t = Fl.cutTies(e, Pn).find(x => x.key === b.dataset.id); if (t) await cutSheet(e, Pn, t); }
+    if (act === "place") return go(`#event/${b.dataset.id}`);
     if (act === "images") return sendEvent(id);
-    if (["join", "link"].includes(act)) b.disabled = true;
+    if (act === "join") b.disabled = true;
     if (act === "join") {
-      try { await Y.push(); await F.joinEvent(id); await Y.resync(); toast("You're in"); } catch (err) { toast(err.message, 5000); }
+      // the event's cards are readable now, so Home asks again who I may be on them
+      try { await Y.push(); await F.joinEvent(id); ui.maybeMe = undefined; await Y.resync(); toast("You're in"); } catch (err) { toast(err.message, 5000); }
     }
     if (act === "field") await fieldSheet(e);
     if (act === "places") await placesSheet(e);
-    if (act === "link") await linkOut(e);
+    if (act === "link") await linkSheet(e);
     if (act === "teams") await eventTeamsSheet(e);
     if (act === "out") {
-      if (!await confirmSheet(`Take ${b.dataset.name} out?`, "Their place goes; a seat they already have on a round stays until you take it off the tee sheet.", { label: "Take out", danger: true })) return;
-      try { await F.eventOut(id, b.dataset.spot); await Y.pull(); } catch (err) { toast(err.message, 5000); }
+      const relink = e.openTo === "link" ? " The open link still works for them: make a new link under Send the link to stop it." : "";
+      if (!await confirmSheet(`Take ${b.dataset.name} out?`, `Their place goes, and their seat on every round they have not started. A card they have scores on keeps them until you take them off its tee sheet.${relink}`, { label: "Take out", danger: true })) return;
+      const s = field.find(x => x.spot === b.dataset.spot);
+      try { await F.eventOut(id, b.dataset.spot); if (s) unseat(left, s); await Y.pull(); } catch (err) { toast(err.message, 5000); }
     }
     if (act === "drop") {
-      if (!await confirmSheet(`Cancel ${e.name}?`, "Its rounds go with it, and the field.", { label: "Cancel the event", danger: true })) return;
-      for (const r of cards) S.deleteRound(r.id);
-      e.deleted = true; S.saveEvent(e);
+      const kept = cards.filter(played).length;
+      if (!await confirmSheet(`Cancel ${e.name}?`, `The field goes, and every round nobody has scored on. ${kept > 1 ? `The ${kept} rounds with scores stay` : "A round somebody has scored on stays"} in everyone's history as a finished round.`, { label: "Cancel the event", danger: true })) return;
+      // only the event goes up as called off: the server keeps every card somebody scored, on this phone or another,
+      // and the next pull takes the rest away; this phone never deletes a card it may not have seen every score of
+      let sent = false;
+      try { await Y.push(); await F.cancelEvent(id); sent = true; } catch (err) { if (err.status && err.status !== 404) return toast(err.message, 5000); }
+      // called off on the server already: the row is not pushed again, as a later write to it would only muddle when it went
+      e.deleted = true;
+      if (sent) S.save(); else S.saveEvent(e);
+      try { await Y.push(); await Y.pull(); } catch (err) { /* offline: the event goes up as called off with the next sync */ }
       return go(g ? `#league/${g.id}/days` : "#home");
     }
     series(id);
   });
+}
+
+/** Somebody taken out of the field: off every card still to finish that they have no score on. */
+function unseat(cards, s) {
+  for (const r of cards) for (const x of r.entries.filter(y => y.role !== "team" && onCard({ entries: [y] }, s) && !y.scores.some(v => v !== null))) {
+    for (const t of r.entries.filter(y => y.role === "team" && (y.members || []).includes(x.playerId))) S.setTeamMembers(r, t, t.members.filter(m => m !== x.playerId));
+    S.removeEntry(r, r.entries.indexOf(x));
+  }
 }
 
 /** Onto my card in the event, taking a seat on a flight from the field if I have none yet, and to its page. */
@@ -556,6 +820,7 @@ async function teeOff(r) {
   if (!r) return;
   const c = courseBy(r.course);
   if (!S.mySeat(r)) {
+    await askMyIndex(r);
     const e = seatMe(r);
     if (!e) return toast("Set your name and handicap under Me first");
     seatOnEvent(r, c, e);
@@ -565,24 +830,31 @@ async function teeOff(r) {
 
 // ---------------------------------------------------------------- #ev/<token>: a place in an event, from a link
 /** The event a link opens: before signing in, what it is and who is in it; signed in, one tap takes the place. */
+// a link is spent once its place is taken: a redraw of #ev/<token> after that goes to the event, not to "used"
+const taken = new Map();
 export async function eventLink(token) {
   if (!token) return go("#home");
+  if (taken.has(token)) return taken.get(token) && go(`#series/${taken.get(token)}`);
   page("An event", `<p class="muted center">Opening the event…</p>`, { bare: !A.signedIn() });
   let P;
   try { P = await F.previewEvent(token); } catch (err) {
-    const gone = `<h3>This link has been used</h3><p class="muted">If the place was yours, it is under the event on Play.</p>`;
-    return A.signedIn() ? (toast("This link has been used", 5000), go("#home")) : previewPage("An event", gone, "#home");
+    const off = err.status === 410, said = off ? "This event was called off" : "This link has been used";
+    const gone = `<h3>${said}</h3><p class="muted">${off ? "Whoever ran it called it off, so there is no place to take. A round somebody played in it stays in their history." : "If the place was yours, it is under the event on Play."}</p>`;
+    return A.signedIn() ? (toast(said, 5000), go("#home")) : previewPage("An event", gone, "#home");
   }
   const head = `<h3>${esc(P.event.name)}</h3><p class="muted">${esc(P.rounds.map(r => `${shortDate(r.date)} ${courseTitle(courseBy(r.course) || { name: r.course })}`).join(" · "))}</p>
     ${P.spot ? `<p>Your place: <b>${esc(P.spot.name)}</b></p>` : P.open !== null ? `<p>${plural(P.open, "open place")} left</p>` : ""}
     <p class="muted small">${esc(P.field.map(x => firstName(x.name)).join(", ") || "Nobody in it yet")}</p>`;
   if (!A.signedIn()) return previewPage("An event", head, `#ev/${token}`);
-  page("An event", `<div class="card">${head}</div><button class="btn primary wide" data-act="take">${P.spot ? "That's me: take my place" : "I'm in"}</button>`, { back: "#home" });
+  const full = !P.spot && P.open === 0;
+  page("An event", `<div class="card">${head}</div>${full ? `<p class="muted">Every place is taken. Ask whoever runs it to make room.</p>`
+    : `<button class="btn primary wide" data-act="take">${P.spot ? "That's me: take my place" : "I'm in"}</button>`}`, { back: "#home" });
   bind(async ev => {
     const b = ev.target.closest("[data-act=take]");
     if (!b) return;
     b.disabled = true;
-    try { const r = await F.takeEventPlace(token); await Y.resync(); toast("You're in"); go(`#series/${r.event}`); }
-    catch (err) { b.disabled = false; toast(err.message, 5000); }
+    taken.set(token, null);
+    try { const r = await F.takeEventPlace(token); taken.set(token, r.event); ui.maybeMe = undefined; await Y.resync(); toast("You're in"); go(`#series/${r.event}`); }
+    catch (err) { taken.delete(token); b.disabled = false; toast(err.status === 410 ? "This event was called off" : err.message, 5000); }
   });
 }

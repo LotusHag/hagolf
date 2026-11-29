@@ -5,7 +5,7 @@ import * as S from "./store.js";
 import * as B from "./brand.js";
 import * as A from "./auth.js";
 import { ui, go, previewSheet, courseBy, courseTitle, toast, plural, firstName, themeForRound, themeFor, appTheme, makeTheme, sizedLooks, fmtDate } from "./ui.js";
-import { compute, leagueStats, isMatchFormat, onPoints, fix, fmtToPar } from "./model.js";
+import { computeLeaving, leagueStats, isMatchFormat, onPoints, fix, fmtToPar, twinsOnCard, inSeatOrder } from "./model.js";
 import { grossLeaderboard, stablefordLeaderboard, netLeaderboard, matchPoster, bothBoards, holesPoster, standingsPoster, dayPoster, eventPoster, STANDINGS_TITLES } from "./posters.js";
 import * as Fl from "./flights.js";
 import { statsFieldPoster, statsPlayerPoster, statsMinePoster } from "./statsposters.js";
@@ -50,10 +50,13 @@ const fileName = (title, name, tag) => `${title} - ${name}${tag ? " (phone)" : "
 /** One image in the sizes this phone last chose, each named the way a person would name it. */
 const sized = (T, title, name, make) => sizedLooks(T).map(([Tz, tag]) => ({ fig: make(Tz), file: fileName(title, name, tag) }));
 
+/** A card computed for its images, two golfers of one name on it numbered as its review numbers them. */
+export const cardBoards = (r, c) => twinsOnCard(computeLeaving(c, S.toModelRound(r)), inSeatOrder(S.scoringSeats(r)).map(e => ({ id: e.playerId, name: e.name })));
+
 function roundModel(rid) {
   const r = S.getRound(rid), c = r && courseBy(r.course);
   if (!c) return null;
-  try { return { r, M: compute(c, S.toModelRound(r)) }; } catch (e) { return null; }
+  try { return { r, M: cardBoards(r, c) }; } catch (e) { return null; }
 }
 
 /** The words on a round's door: what the image it opens on is. */
@@ -73,7 +76,7 @@ export function roundDefault(M, r) {
 function roundSays(M, key) {
   if (key === "match") return M.matches.length === 1 ? (M.matches[0].result || M.matches[0].status) : plural(M.matches.length, "match", "matches");
   const top = key === "net" ? [...M.players].filter(p => p.net !== null).sort((a, b) => a.net - b.net)[0]
-    : key === "gross" ? M.gross_board[0] : M.stbl_board[0];
+    : key === "gross" ? (M.gross || M).gross_board[0] : M.stbl_board[0];
   const v = !top ? "" : key === "net" ? `net ${top.net}` : key === "gross" ? `${top.gross}` : `${top.pts} pts`;
   return [plural(M.field, "player"), top && v ? `${firstName(top.name)} first on ${v}` : ""].filter(Boolean).join(" · ");
 }
@@ -119,7 +122,7 @@ function eventFormat(e, P) {
   const finals = new Set(Fl.finals(P).map(f => f.id));
   const lines = f => Fl.isMatch(f)
     ? Fl.matchesOf(e, f).slice(0, 4).map(m => [`${m.sides.A.map(firstName).join(" & ")} v ${m.sides.B.map(firstName).join(" & ")}`, m.result ? m.margin : m.thru ? m.status.replace(/ thru \d+$/, "") : ""])
-    : Fl.standing(e, f, P).filter(x => x.holes).slice(0, 3).map((x, i) => [`${i + 1}  ${x.name}`, f.format === "stroke" ? fmtToPar(x.net) : `${x.pts}`]);
+    : Fl.standing(e, f, P).filter(x => x.holes).slice(0, 3).map((x, i) => [`${i + 1}  ${x.name}${x.twin ? ` (${x.twin})` : ""}`, f.format === "stroke" ? fmtToPar(x.net) : `${x.pts}`]);
   return {
     title: e.name, kicker: "The format",
     sub: P.rounds.length ? `${fmtDate(P.rounds[0].date)}${P.rounds.length > 1 ? ` – ${fmtDate(P.rounds[P.rounds.length - 1].date)}` : ""}` : "",
@@ -134,10 +137,12 @@ function eventFormat(e, P) {
 
 /** A flight's board as a sheet: its places with what they carried in, or its matches. */
 function flightBoard(e, P, f) {
-  const rd = P.rounds.find(x => x.id === f.round), match = Fl.isMatch(f), net = f.format === "stroke", carries = Fl.carried(P, f).length > 0;
-  return { title: Fl.flightTitle(P, f), kicker: e.name, sub: `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
+  const rd = P.rounds.find(x => x.id === f.round), match = Fl.isMatch(f), net = Fl.onNet(f), carried = Fl.carried(P, f), carries = carried.length > 0;
+  // a board that adds on earlier rounds is the event's overall one, not the last round's
+  const first = carries ? P.rounds.find(x => carried.some(c => c.round === x.id)) : null;
+  return { title: Fl.boardTitle(P, f), kicker: e.name, sub: first && first.date !== rd.date ? `${fmtDate(first.date)} to ${fmtDate(rd.date)}` : `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
     right: Fl.FLIGHT_FORMATS[f.format][0], unit: net ? "Net" : "Points",
-    rows: match ? [] : Fl.standing(e, f, P).filter(x => x.holes).map((x, i) => ({ place: i + 1, name: x.name, value: net ? fmtToPar(x.net) : String(x.pts),
+    rows: match ? [] : Fl.standing(e, f, P).filter(x => x.holes).map(x => ({ place: x.place, tied: x.tied, name: x.name, twin: x.twin, value: net ? fmtToPar(x.net) : String(x.pts),
       sub: carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `${x.holes} holes` })),
     matches: match ? Fl.matchesOf(e, f).map(m => `${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}: ${m.result || m.status}`) : [] };
 }

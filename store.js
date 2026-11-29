@@ -9,16 +9,23 @@ import { crestOf, crestKey } from "./avatar.js";
 const KEY = "hagolf-v2";
 const OLD_KEYS = ["hagolf-v1", "apeliotes-golf-v1"];
 const DIRTY_KEY = "hagolf-dirty";
+const QUEUE_ACCOUNT_KEY = "hagolf-dirty-account";   // the whole queue's account, before each key kept its own
+const QUEUE_BY_KEY = "hagolf-dirty-by";
 
 export const state = load();
 let onSave = null;
 // newest-wins only works if every phone tells the same time, so a phone whose clock is off writes the server's
 let clockSkew = 0;
 export const setServerTime = ms => { const off = ms - Date.now(); clockSkew = Math.abs(off) > 60000 ? off : 0; };
-const now = () => new Date(Date.now() + clockSkew).toISOString();
+/** The time this phone stamps its changes with: the server's, when the phone's own clock is off. */
+export const clockNow = () => Date.now() + clockSkew;
+const now = () => new Date(clockNow()).toISOString();
 
 /** The sync module registers here so every save schedules a push. */
 export function setOnSave(fn) { onSave = fn; }
+let onTouch = null;
+/** And here, to note which columns a save moved; it answers false for a save that moved none. */
+export function setOnTouch(fn) { onTouch = fn; }
 
 function load() {
   let s = null;
@@ -31,8 +38,8 @@ function load() {
   s = s || {};
   const st = { players: s.players || [], rounds: s.rounds || [], leagues: s.leagues || [], leagueRounds: s.leagueRounds || [],
     leagueMembers: s.leagueMembers || [], leagueTable: s.leagueTable || [], events: s.events || [], eventSpots: s.eventSpots || [], roundShares: s.roundShares || [], roundMembers: s.roundMembers || [], bag: s.bag || [],
-    courses: s.courses || [], pch: s.pch || [], orphanScores: s.orphanScores || [], orphanStats: s.orphanStats || [], held: s.held || [], quarantine: s.quarantine || [],
-    settings: s.settings || {} };
+    courses: s.courses || [], pch: s.pch || [], orphanScores: s.orphanScores || [], orphanStats: s.orphanStats || [], held: s.held || [], aside: s.aside || [], quarantine: s.quarantine || [],
+    base: s.base || null, settings: s.settings || {} };
   st.settings.holes = st.settings.holes || {};  // the hole each round is open at, on this phone only
   if (!st.settings.deviceId) st.settings.deviceId = uid();
   // `themes` was the last set ticked on a graphics screen. The setting that replaced it dresses the whole app,
@@ -105,33 +112,134 @@ export function hasDirty() {
   return Object.values(dirty()).some(m => Object.keys(m).length);
 }
 
+// Each queued key keeps the account it was made under ("" signed out): {"table	key": account}.
+function queueBy() { try { return JSON.parse(localStorage.getItem(QUEUE_BY_KEY)) || {}; } catch (e) { return {}; } }
+const byKey = (table, key) => `${table}	${key}`;
+function keepQueue(d, by) {
+  localStorage.setItem(DIRTY_KEY, JSON.stringify(d));
+  localStorage.setItem(QUEUE_BY_KEY, JSON.stringify(by));
+}
+
+const CARD_TABLES = ["rounds", "round_entries", "scores", "hole_stats"];
+/** The account a card on this phone is held for: the one it is hidden for, or whose changes to it are queued here. */
+function cardHolder(table, key, d, by) {
+  if (!CARD_TABLES.includes(table)) return "";
+  const id = key.split("|")[0], r = state.rounds.find(x => x.id === id);
+  if (r && r.heldFor) return r.heldFor;
+  for (const t of CARD_TABLES) for (const k of Object.keys(d[t] || {})) if (k.split("|")[0] === id && by[byKey(t, k)]) return by[byKey(t, k)];
+  return "";
+}
+
 function mark(table, key, ts) {
-  const d = dirty();
+  const d = dirty(), by = queueBy(), k = byKey(table, key), me = myAccount() || "";
+  // a change made signed in is that account's, the key's earlier change with it (what the phone shows is theirs now); one
+  // made signed out joins the queue of the account whose card it is, or goes with whoever signs in next
+  if (me) by[k] = me;
+  else if (!(d[table] || {})[key] || !by[k]) by[k] = cardHolder(table, key, d, by);
   d[table] = d[table] || {};
   d[table][key] = ts;
-  localStorage.setItem(DIRTY_KEY, JSON.stringify(d));
+  keepQueue(d, by);
 }
 
 /** Drops queue entries whose stamp is still the one that was sent; a change made during the push stays queued. */
 export function clearDirty(table, sent) {
-  const d = dirty();
+  const d = dirty(), by = queueBy();
   const m = d[table] || {};
-  for (const [k, ts] of Object.entries(sent)) if (m[k] === ts) delete m[k];
+  for (const [k, ts] of Object.entries(sent)) if (m[k] === ts) { delete m[k]; delete by[byKey(table, k)]; }
   d[table] = m;
-  localStorage.setItem(DIRTY_KEY, JSON.stringify(d));
+  keepQueue(d, by);
+}
+
+/**
+ * The queued changes `me` sends, by table as dirty() has them: their own, and what was changed signed out, which becomes
+ * theirs. Another account's stay queued and unsent, held until that account signs in on this phone again. A queue from
+ * before each key kept its account goes by the whole queue's. Signed out (`me` empty) nothing goes.
+ */
+export function queueFor(me) {
+  const d = dirty(), by = queueBy(), whole = localStorage.getItem(QUEUE_ACCOUNT_KEY) || "", out = {};
+  if (!me) return out;
+  for (const [table, m] of Object.entries(d)) for (const [key, ts] of Object.entries(m)) {
+    const k = byKey(table, key), made = by[k] ?? whole;
+    if (made && made !== me) { by[k] = made; continue; }
+    by[k] = me;
+    (out[table] = out[table] || {})[key] = ts;
+  }
+  keepQueue(d, by);
+  localStorage.removeItem(QUEUE_ACCOUNT_KEY);
+  return out;
+}
+
+/** How many queued changes `me` would send: their own and those made signed out, never another account's held ones. */
+export function queuedFor(me) {
+  const d = dirty(), by = queueBy(), whole = localStorage.getItem(QUEUE_ACCOUNT_KEY) || "";
+  let n = 0;
+  for (const [table, m] of Object.entries(d)) for (const key of Object.keys(m || {})) { const made = by[byKey(table, key)] ?? whole; if (!made || made === me) n++; }
+  return n;
+}
+
+/** The queued keys made under another account than `me` (signed out changes are nobody's yet), by table. */
+export function queuedByOthers(me) {
+  const d = dirty(), by = queueBy(), whole = localStorage.getItem(QUEUE_ACCOUNT_KEY) || "", out = {};
+  for (const [table, m] of Object.entries(d)) for (const key of Object.keys(m || {})) {
+    const made = by[byKey(table, key)] ?? whole;
+    if (made && made !== me) (out[table] = out[table] || {})[key] = made;
+  }
+  return out;
+}
+
+// a change held for another account goes after this long: one that never signs in here again (erased, say) leaves nothing for good
+const HELD_DAYS = 30;
+/** Drops the changes held for accounts other than `me` made more than HELD_DAYS ago; the keys dropped, by table. */
+export function dropStaleHeld(me) {
+  const d = dirty(), by = queueBy(), whole = localStorage.getItem(QUEUE_ACCOUNT_KEY) || "", cut = clockNow() - HELD_DAYS * 86400000, out = {};
+  if (!me) return out;
+  for (const [table, m] of Object.entries(d)) for (const [key, ts] of Object.entries(m || {})) {
+    const made = by[byKey(table, key)] ?? whole;
+    if (!made || made === me || !(Date.parse(ts) < cut)) continue;
+    delete m[key];
+    delete by[byKey(table, key)];
+    (out[table] = out[table] || {})[key] = true;
+  }
+  if (Object.keys(out).length) keepQueue(d, by);
+  return out;
+}
+
+/** The accounts with changes queued on each card, by card id ("" for changes made signed out). */
+export function cardQueues() {
+  const d = dirty(), by = queueBy(), whole = localStorage.getItem(QUEUE_ACCOUNT_KEY) || "", out = new Map();
+  for (const table of ["rounds", "round_entries", "scores", "hole_stats"]) for (const key of Object.keys(d[table] || {})) {
+    const id = key.split("|")[0];
+    if (!out.has(id)) out.set(id, new Set());
+    out.get(id).add(by[byKey(table, key)] ?? whole);
+  }
+  return out;
+}
+
+/** Signed in as `me`: the refusals another account's pushes got are not `me`'s to be told about. */
+export function keepRefusalsOf(me) {
+  const theirs = q => q.by !== undefined && q.by !== me;
+  if (state.quarantine.some(theirs)) { state.quarantine = state.quarantine.filter(q => !theirs(q)); afterPull(); }
 }
 
 /** Rows the server refused for good (a 4xx): taken out of the queue so the rest keeps syncing, kept for the user to see. */
 export function quarantine(table, sent, reason) {
-  for (const k of Object.keys(sent)) state.quarantine.push({ table, key: k, reason: String(reason).slice(0, 200), at: now() });
+  for (const k of Object.keys(sent)) state.quarantine.push({ table, key: k, reason: String(reason).slice(0, 200), at: now(), by: myAccount() || "" });
   state.quarantine = state.quarantine.slice(-50);
   clearDirty(table, sent);
   afterPull();
 }
+/** Refusals this phone's user has not been shown yet (settings.refusedSeen, as the screens keep it); seeRefusals() clears them. */
+export const unseenRefusals = () => state.quarantine.filter(q => q.at > (state.settings.refusedSeen || ""));
+export function seeRefusals() {
+  const last = state.quarantine.map(q => q.at).sort().pop();
+  if (last) { state.settings.refusedSeen = last; afterPull(); }
+}
 
-/** Stamps a record as changed now and queues it. */
+/** Stamps a record as changed now and queues it; a save that moved nothing keeps its stamp and queues nothing. */
 export function touch(table, rec, key = null) {
-  rec.updated_at = now();
+  const at = now();
+  if (onTouch && onTouch(table, key ?? rec.id, rec, at) === false) return rec;
+  rec.updated_at = at;
   rec.dev = state.settings.deviceId;  // tie-breaker when two phones change a record in the same millisecond
   mark(table, key ?? rec.id, rec.updated_at);
   return rec;
@@ -214,9 +322,9 @@ export function playerId(name, owner = null) {
 export function myAccount() { return state.settings.accountId || null; }
 
 /** My own address book: the golfers I keep. Never somebody else's, which this phone may read but not change. */
-export function players() { const me = myAccount(); return live(state.players).filter(p => !me || !p.owner || p.owner === me); }
-/** Every golfer this phone can see: mine, and the ones other people keep who are on cards I share with them. */
-export function golfers() { return live(state.players); }
+export function players() { const me = myAccount(); return live(state.players).filter(p => shown(p) && (!me || !p.owner || p.owner === me)); }
+/** Every golfer this phone can see: mine, and the ones other people keep who are on cards I share with them; never one only another account's unsent change keeps here. */
+export function golfers() { return live(state.players).filter(shown); }
 
 /**
  * By current name or any earlier spelling (aliases), within my own address book only. Searching every contact
@@ -253,11 +361,14 @@ export function upsertPlayer(name, hi, gender) {
   return p;
 }
 
-/** Renames keep the id and remember the old spelling, so another phone typing either name finds this player. */
+// earlier spellings as the server keeps them (index.js SHAPES): the newest 50, none over 100 characters
+const ALIASES_MOST = 50, ALIAS_LONGEST = 100;
+export const keptAliases = list => [...new Set(list || [])].filter(k => typeof k === "string" && k && k.length <= ALIAS_LONGEST).slice(0, ALIASES_MOST);
+
+/** Renames keep the id and remember the old spelling, newest first, so another phone typing either name finds this player. */
 export function renamePlayer(p, newName) {
   const old = nameKey(p.name), fresh = nameKey(newName);
-  p.aliases = [...new Set([...(p.aliases || []), old, fresh])].filter(k => k !== fresh || k === old);
-  if (!p.aliases.includes(old)) p.aliases.push(old);
+  p.aliases = keptAliases([old, ...(p.aliases || []).filter(k => k !== fresh)]);
   p.name = newName.trim();
   touch("players", p);
   reconcileNames();  // rounds, cards, boards and league credits keep their own copy of the name
@@ -270,11 +381,16 @@ export function renamePlayer(p, newName) {
  */
 export function reconcileNames() {
   const by = new Map(players().map(p => [p.id, p]));   // my golfers only: somebody else's names their own seats
+  const me = myAccount();
   let fixed = 0;
   for (const r of state.rounds) {
     for (const e of [...r.entries, ...r.removed]) {
-      const p = by.get(e.playerId);
+      const p = by.get(e.contactId || e.playerId);   // a seat split off a golfer keeps its id, not its golfer
       if (!p || p.deleted || !p.name || e.name === p.name) continue;
+      if (e.accountId && e.accountId !== me) continue;   // a seat somebody holds carries their own name
+      // only a spelling this golfer once had: a name the server put there (an erased golfer's) is not mine to undo
+      const k = nameKey(e.name);
+      if (k !== nameKey(p.name) && !(p.aliases || []).includes(k)) continue;
       e.name = p.name;
       touch("round_entries", e, `${r.id}|${e.playerId}`);
       fixed++;
@@ -295,19 +411,24 @@ export function reconcileNames() {
 /**
  * Two roster records that are one person (a spelling that slipped through): every round entry, score and course
  * handicap of `dropId` moves to `keepId`, the dropped name becomes an alias, and the dropped record is tombstoned.
+ * A card this account may not reseat (a finished one, an event's it does not run) keeps the old name, and so does a
+ * golfer it does not own: the server would refuse them. Says how many cards were left as they were.
  */
 export function mergePlayers(keepId, dropId) {
-  const keep = state.players.find(p => p.id === keepId), drop = state.players.find(p => p.id === dropId);
+  const keep = state.players.find(p => p.id === keepId), drop = state.players.find(p => p.id === dropId), me = myAccount();
   if (!keep || !drop || keepId === dropId) return false;
+  const mine = p => !me || !p.owner || p.owner === me;
+  let skipped = 0;
   for (const r of state.rounds) {
     const i = r.entries.findIndex(e => e.playerId === dropId);
     if (i < 0) continue;
     const old = r.entries[i];
+    if (!mayReseat(r, old)) { skipped++; continue; }
     const j = r.entries.findIndex(e => e.playerId === keepId);
     removeEntry(r, i);
     if (j >= 0) continue;  // both in the round: keep the record already under the kept name
-    const e = { ...old, playerId: keepId, name: keep.name, deleted: false, updated_at: now(), scores: [...old.scores], scoreTs: old.scores.map(v => v === null ? null : now()),
-      stats: [...(old.stats || old.scores.map(() => null))], statsTs: old.scores.map((_, h) => (old.stats || [])[h] ? now() : null) };
+    const e = { ...old, playerId: keepId, name: keep.name, deleted: false, updated_at: now(), scores: [...old.scores], scoreTs: old.scores.map((v, h) => v === null ? null : (old.scoreTs || [])[h] || now()),
+      stats: [...(old.stats || old.scores.map(() => null))], statsTs: old.scores.map((_, h) => (old.stats || [])[h] ? (old.statsTs || [])[h] || now() : null) };
     r.removed = r.removed.filter(x => x.playerId !== keepId);
     r.entries.push(e);
     mark("round_entries", `${r.id}|${keepId}`, e.updated_at);
@@ -318,17 +439,17 @@ export function mergePlayers(keepId, dropId) {
     if (getPch(keepId, x.course, x.tee) === null) setPch(keepId, x.course, x.tee, x.ch);
     setPch(dropId, x.course, x.tee, null);
   }
-  keep.aliases = [...new Set([...(keep.aliases || []), nameKey(drop.name), ...(drop.aliases || [])])];
+  if (mine(keep)) keep.aliases = keptAliases([nameKey(drop.name), ...(drop.aliases || []), ...(keep.aliases || [])]);
   for (const g of state.leagues) {
     if (g.createdBy && nameKey(g.createdBy) === nameKey(drop.name)) { g.createdBy = keep.name; touch("leagues", g); }
   }
-  if (keep.hi === null || keep.hi === undefined) keep.hi = drop.hi;
-  drop.deleted = true;
+  if (mine(keep) && (keep.hi === null || keep.hi === undefined)) keep.hi = drop.hi;
+  if (mine(drop)) drop.deleted = true;
   if (state.settings.meId === dropId) state.settings.meId = keepId;
-  touch("players", keep);
-  touch("players", drop);
+  if (mine(keep)) touch("players", keep);
+  if (mine(drop)) touch("players", drop);
   save();
-  return true;
+  return { skipped };
 }
 
 /** The day of the most recent round this player has an entry in, ignoring one round. */
@@ -336,17 +457,23 @@ function lastPlayedDate(pid, exceptId = null) {
   let best = "";
   for (const r of state.rounds) {
     if (r.deleted || r.id === exceptId) continue;
-    if ((r.entries || []).some(e => e.playerId === pid && !e.deleted)) best = (r.date || "") > best ? (r.date || "") : best;
+    if ((r.entries || []).some(e => (e.contactId || e.playerId) === pid && !e.deleted)) best = (r.date || "") > best ? (r.date || "") : best;
   }
   return best;
 }
 
-/** The tee a player last stood on: this course first, then the last round whose tee this course also has. */
+/**
+ * The tee a player last stood on: this course first, then the last round whose tee this course also has, and
+ * only a tee this course rates for the player's gender, or they would be left out of the round.
+ */
 export function lastTee(pid, course, tees) {
+  const c = courseBy(course), p = state.players.find(x => x.id === pid), g = p && p.gender === "f" ? "f" : "m";
+  const rated = t => !c || !c.tees || !c.tees[t] || !c.tees[t].ratings || !!c.tees[t].ratings[g];
+  tees = tees.filter(rated);
   const seen = [];
   for (const r of state.rounds) {
     if (r.deleted) continue;
-    const e = (r.entries || []).find(x => x.playerId === pid && !x.deleted && x.tee);
+    const e = (r.entries || []).find(x => (x.contactId || x.playerId) === pid && !x.deleted && x.tee);
     if (e) seen.push({ when: `${r.date || ""}|${r.created || ""}`, course: r.course, tee: e.tee });
   }
   seen.sort((a, b) => b.when.localeCompare(a.when));
@@ -358,7 +485,7 @@ export function lastTee(pid, course, tees) {
 export function setEntryHi(round, e, hi) {
   e.hi = hi;
   saveEntry(round, e);
-  const p = state.players.find(x => x.id === e.playerId);
+  const p = state.players.find(x => x.id === (e.contactId || e.playerId));
   if (!p || (round.date && lastPlayedDate(p.id, round.id) > round.date)) return;
   p.hi = hi;
   p.hiUpdated = now();
@@ -367,7 +494,7 @@ export function setEntryHi(round, e, hi) {
 }
 
 export function roundsOf(pid) {
-  return rounds().filter(r => r.entries.some(e => e.playerId === pid));
+  return rounds().filter(r => r.entries.some(e => (e.contactId || e.playerId) === pid));
 }
 
 export function deletePlayer(id) {
@@ -454,8 +581,10 @@ export function setPch(pid, course, tee, ch) {
 }
 
 // ---------------------------------------------------------------- rounds
+// a card, golfer, event or society held on this phone for another account's unsent changes (sync.js sweep) is that account's to see, not mine
+const shown = r => !r.heldFor || r.heldFor === myAccount();
 export function rounds() {
-  return live(state.rounds).filter(r => !r.stub).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.created || "").localeCompare(a.created || ""));
+  return live(state.rounds).filter(r => !r.stub && shown(r)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.created || "").localeCompare(a.created || ""));
 }
 
 export const ROUND_FORMATS = ["stableford", "stroke", "match", "matchpts", "scramble", "scramblepts", "scramblematch", "scramblematchpts"];
@@ -471,7 +600,7 @@ export function createRound({ course, name, date, defaultTee, allowance, brand =
 }
 
 export function getRound(id) {
-  return state.rounds.find(r => r.id === id && !r.deleted && !r.stub) || null;
+  return state.rounds.find(r => r.id === id && !r.deleted && !r.stub && shown(r)) || null;
 }
 
 /** Which hole this phone is on in a round: kept on the phone, so two phones on different holes do not fight. */
@@ -484,8 +613,21 @@ export function saveRound(r) {
   save();
 }
 
+/**
+ * A course handicap from a club table is kept per golfer and tee on the phone that typed it, and that row reaches
+ * nobody else: the seat carries it too, so the other phones and the boards play the golfer off the same number.
+ */
+function carryPch(r, e) {
+  if (e.role === "team" || r.status === "done") return;   // a finished card keeps the course handicap it was played off (lane 4 B3)
+  const pid = e.contactId || e.playerId, rows = state.pch.filter(y => y.player_id === pid && y.course === r.course);
+  const x = rows.find(y => y.tee === e.tee);
+  if (x) e.courseHandicap = x.deleted ? null : x.ch;
+  else if (rows.length) e.courseHandicap = null;   // the table had a number for another tee, not this one
+}
+
 /** An entry's own fields changed (tee, index, group, penalties, ...), not its scores. */
 export function saveEntry(r, e) {
+  carryPch(r, e);
   touch("round_entries", e, `${r.id}|${e.playerId}`);
   save();
 }
@@ -620,7 +762,11 @@ export function addEntry(round, n, { name, hi, tee, gender, courseHandicap, grou
   // somebody else's golfer is seated as it is: theirs to change, not mine to copy into my book
   const known = golfer ? null : findPlayer(name);  // a scan of an old card must not rewrite the index they play off today
   const stale = known && round.date && lastPlayedDate(known.id, round.id) > round.date;
+  // a golfer already on the card is never seated twice: the card would hold two copies of one seat
+  const already = id => round.entries.find(x => x.playerId === id);
+  if (golfer || known) { const twice = already((golfer || known).id); if (twice) return twice; }
   const p = golfer || upsertPlayer(name, stale ? null : hi, gender);
+  if (already(p.id)) return already(p.id);
   const ghost = round.removed.find(x => x.playerId === p.id);  // taken out earlier: their scores come back with them
   round.removed = round.removed.filter(x => x.playerId !== p.id);
   const e = { playerId: p.id, name: p.name, hi, tee, gender: gender || "m", courseHandicap: courseHandicap ?? null, group, fromHole,
@@ -633,6 +779,7 @@ export function addEntry(round, n, { name, hi, tee, gender, courseHandicap, grou
     accountId: accountId !== undefined ? accountId : (p.linkedAccount || (ghost && ghost.accountId) || null),
     contactId: p.id, side, role: "player", members: [],
     penalties: [], updated_at: now() };
+  if (e.courseHandicap === null) carryPch(round, e);
   round.entries.push(e);
   mark("round_entries", `${round.id}|${e.playerId}`, e.updated_at);
   save();
@@ -641,6 +788,7 @@ export function addEntry(round, n, { name, hi, tee, gender, courseHandicap, grou
 
 /** Removes a player from a round with a tombstone, so another phone's copy does not bring them back. */
 export function removeEntry(r, i) {
+  if (!(i >= 0 && i < r.entries.length)) return;   // a seat no longer on the card: never whoever happens to be last
   const e = r.entries.splice(i, 1)[0];
   r.removed = r.removed.filter(x => x.playerId !== e.playerId);
   e.deleted = true;
@@ -653,7 +801,7 @@ export function removeEntry(r, i) {
  * A scramble team: a seat that scores, whose members are seats that do not. The team's handicap is worked out
  * from its members (model.teamHandicap) and kept on the seat as its course handicap.
  */
-export function addTeam(round, n, { name, members = [], tee, courseHandicap = null, hi = 0, gender = "m", group = 1 }) {
+export function addTeam(round, n, { name, members = [], tee, courseHandicap = null, hi = null, gender = "m", group = 1 }) {
   const id = "t" + uid().replace(/-/g, "").slice(0, 15);
   const e = { playerId: id, name, hi, tee, gender, courseHandicap, group, fromHole: 1, scores: new Array(n).fill(null), scoreTs: new Array(n).fill(null),
     stats: new Array(n).fill(null), statsTs: new Array(n).fill(null), trackStats: false, accountId: null, contactId: null,
@@ -681,6 +829,7 @@ export function setSide(round, e, side) { e.side = side; saveEntry(round, e); }
 
 // ---------------------------------------------------------------- a card of several groups, and events
 export const groupOf = e => e.group || 1;
+export const MOST_GROUPS = 40;
 
 export const minutes = t => { const [h, m] = String(t || "").split(":").map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
 export const clock = mins => `${String(Math.floor(((mins % 1440) + 1440) % 1440 / 60)).padStart(2, "0")}:${String(((mins % 60) + 60) % 60).padStart(2, "0")}`;
@@ -689,7 +838,9 @@ export const clock = mins => `${String(Math.floor(((mins % 1440) + 1440) % 1440 
 export function startSlots(r, n, k) {
   const t = ((r.event && r.event.times) || []).map(x => ({ ...x }));
   const gap = t.length > 1 ? minutes(t[t.length - 1].t) - minutes(t[t.length - 2].t) : 10;
-  while (t.length < k) {
+  // a group number from another phone is not trusted to be small: the server's cap (index.js rowProblem)
+  const most = Math.min(Number(k) || 0, MOST_GROUPS);
+  while (t.length < most) {
     const last = t[t.length - 1];
     t.push(!last ? { t: null, h: 1 } : gap === 0 && t.length > 1 ? { t: last.t, h: last.h % n + 1 } : { t: last.t ? clock(minutes(last.t) + gap) : null, h: last.h });
   }
@@ -722,18 +873,35 @@ export function signGroup(r, g) {
 /** Two groups signing at once each see the other still out; whoever next sees every group in ends the day. */
 export function settleDay(r) {
   if (r.status === "done" || !r.entries.length || !r.entries.every(e => e.signed)) return false;
+  // on an event's card the server ends the day with the last signature (seats.js settleDays); only whoever runs it says so
+  if (r.eventId && !runsHere(r)) return false;
   r.status = "done";
   saveRound(r);
   return true;
 }
 
-/** The golfer a seat is: their account when they hold it, otherwise the contact's identity. */
+/**
+ * The golfer a seat is: their account when they hold it, one erased account's shared key (each scorer's book keeps its own
+ * golfer for them), otherwise the contact's identity.
+ */
 export function seatIdentity(e) {
-  return e.accountId || identityOf(e.contactId || e.playerId);
+  return e.accountId || (e.erasedKey && `erased:${e.erasedKey}`) || identityOf(e.contactId || e.playerId);
 }
 
 /** Seats that play: a scramble's teams and everyone in a round of any other format; never a team's members. */
 export const scoringSeats = r => r.entries.filter(e => e.role !== "member");
+
+/** Whether this phone's account runs a card: its owner (or nobody's), its event's maker, or an organiser of its society (screens/event.js runsEventCard). */
+export function runsHere(r) {
+  const me = myAccount();
+  if (!r.owner || r.owner === me) return true;
+  if (r.eventId && (getEvent(r.eventId) || {}).owner === me) return true;
+  const g = r.leagueId && getLeague(r.leagueId), m = g && myMembership(g.id);
+  return !!g && (g.owner === me || (!!m && ["owner", "organiser"].includes(m.role)));
+}
+
+/** Whether this phone may move a seat to another golfer: on a card it runs, or its own or a guest's on a friends' card still in play. */
+const mayReseat = (r, e) => runsHere(r) || (isScorer(r) && !r.eventId && r.status !== "done" && (!e.accountId || e.accountId === myAccount()));
 
 /** Whether this phone's account may score this card: the owner, or a member the server let on. */
 export function isScorer(r) {
@@ -741,6 +909,17 @@ export function isScorer(r) {
   if (!r) return false;
   if (!me || !r.owner || r.owner === me) return true;
   return state.roundMembers.some(m => !m.deleted && m.round_id === r.id && m.account_id === me);
+}
+
+/**
+ * Whether I left this card: I do not run it, and the server took my scoring of it away, though a seat I played keeps it
+ * readable as my round (seats.js leaveCard). It is no card to carry on with, on Home or anywhere a card is played from.
+ */
+export function leftCard(r) {
+  const me = myAccount();
+  if (!r || !me || !r.owner || r.owner === me) return false;
+  const mine = state.roundMembers.filter(m => m.round_id === r.id && m.account_id === me);
+  return mine.length > 0 && mine.every(m => m.deleted);
 }
 
 /** The seat on this card that is me, if any. */
@@ -807,6 +986,12 @@ export function identityName(key, fallback) {
 // date is said where the card is opened, so a name is shown without it.
 export const roundName = r => String((r && r.name) || "").replace(/\s+\d{4}-\d{2}-\d{2}$/, "") || (r && r.name) || "";
 
+// a club's course handicap typed on this phone plays only on cards still being played: a finished card keeps what its seat says
+const seatCh = (round, e) => e.courseHandicap ?? (round.status === "done" ? null : getPch(e.contactId || e.playerId, round.course, e.tee));
+/** A scramble team's member seats as the model works its handicap out from them (model.teamCourseHandicap); null for any other seat. */
+export const memberSeats = (round, e) => e.role !== "team" ? null : (e.members || []).map(m => round.entries.find(x => x.playerId === m)).filter(Boolean)
+  .map(m => ({ hi: m.hi, tee: m.tee, gender: m.gender, courseHandicap: seatCh(round, m) }));
+
 export function toModelRound(round, collapse = false) {
   const seen = new Set();
   const entries = [];
@@ -818,7 +1003,7 @@ export function toModelRound(round, collapse = false) {
     if (seen.has(id)) continue;   // two contacts for one golfer on one card: a data error, and not two players
     seen.add(id);
     entries.push({ id, name: collapse && !e.accountId ? identityName(id, e.name) : e.name, hi: e.hi, tee: e.tee, gender: e.gender, group: e.group,
-      courseHandicap: e.courseHandicap ?? getPch(e.contactId || e.playerId, round.course, e.tee), scores: e.scores, penalties: e.penalties, fromHole: e.fromHole || 1,
+      courseHandicap: seatCh(round, e), memberSeats: memberSeats(round, e), scores: e.scores, penalties: e.penalties, fromHole: e.fromHole || 1,
       // where they teed off: the tee sheet's hole, or else read off when each score went in (playStart)
       startHole: startOf(round, e) ?? ((e.fromHole || 1) > 1 ? 0 : playStart(e.scoreTs, 0)),
       stats: e.stats || [], trackStats: !!e.trackStats, side: e.side || null, role: e.role || "player", squad: e.squad || 0,
@@ -834,7 +1019,7 @@ export function toModelRound(round, collapse = false) {
 }
 
 // ---------------------------------------------------------------- leagues
-export function leagues() { return live(state.leagues).sort((a, b) => a.name.localeCompare(b.name)); }
+export function leagues() { return live(state.leagues).filter(shown).sort((a, b) => a.name.localeCompare(b.name)); }
 
 /** The leagues this account belongs to, as a set of ids. What a phone is allowed to pull follows from it. */
 export function myLeagueIds() {
@@ -895,7 +1080,7 @@ export function createLeague(name, bestN = 0, createdBy = null, formats = ["stab
 export function getLeague(id) { return state.leagues.find(g => g.id === id && !g.deleted) || null; }
 
 // ---------------------------------------------------------------- events: a series of rounds with one field
-export function getEvent(id) { return state.events.find(e => e.id === id && !e.deleted) || null; }
+export function getEvent(id) { return state.events.find(e => e.id === id && !e.deleted && shown(e)) || null; }
 export const eventRounds = id => rounds().filter(r => r.eventId === id).sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.created || "").localeCompare(String(b.created || "")));
 export const fieldOf = id => state.eventSpots.filter(s => s.event_id === id && !s.deleted);
 /** My place in an event, if I have one. */

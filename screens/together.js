@@ -4,10 +4,12 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as Y from "../sync.js";
 import * as F from "../social.js";
-import { page, bind, esc, go, toast, courseBy, courseTitle, fmtDate, sheet, rememberIntent, resumeHash, plural, shareLink } from "../ui.js";
+import { page, bind, esc, go, ui, toast, courseBy, courseTitle, fmtDate, sheet, rememberIntent, resumeHash, plural, shareLink, promptSheet, parseHI, hiOk } from "../ui.js";
+import { isMatchFormat } from "../model.js";
 import { formatLabel } from "./home.js";
 import { seatOnEvent } from "./event.js";
 import { previewPage } from "./gate.js";
+import { teeFor } from "../flights.js";
 
 /** A society's day on one loop is one card, whichever phone starts it first and however offline it is. */
 export function dayCardId(leagueId, date, slug) {
@@ -21,10 +23,38 @@ export function dayCardId(leagueId, date, slug) {
 export function seatMe(r, group = 1) {
   const c = courseBy(r.course), me = S.me(), a = A.account();
   if (!c || !me) return null;
-  const tees = Object.keys(c.tees);
-  const hi = S.currentIndex(me) ?? (a ? a.hi : null) ?? 54;
-  return S.addEntry(r, c.n, { name: me.name, hi, tee: S.lastTee(me.id, r.course, tees) || r.defaultTee, gender: me.gender || "m", courseHandicap: null,
+  const tees = Object.keys(c.tees), gender = (a && a.gender) || me.gender || "m";
+  // no index is left empty, to show as missing, never played off 54 unasked
+  const hi = S.currentIndex(me) ?? (a ? a.hi : null) ?? null;
+  return S.addEntry(r, c.n, { name: me.name, hi, tee: teeFor(c, gender, S.lastTee(me.id, r.course, tees) || r.defaultTee), gender, courseHandicap: null,
     accountId: S.myAccount(), group, trackStats: S.keepsAny(S.myKeep()) });
+}
+
+/**
+ * Before I take a seat on a card that plays off handicaps without an index of mine anywhere: asked once, kept on my
+ * account. Left empty, the seat shows "no index" and my points are not counted until one is set.
+ */
+export async function askMyIndex(r) {
+  const me = S.me(), a = A.account();
+  if (!me || isMatchFormat(r.format) || (S.currentIndex(me) ?? (a ? a.hi : null)) !== null) return;
+  const v = await promptSheet("Your handicap index", "Your strokes on this card come from it. For example 18,4 or +2.1.", { placeholder: "18,4", inputmode: "decimal", label: "Play off it" });
+  const hi = v ? parseHI(v) : null;
+  if (v && !hiOk(hi)) return toast("Handicap index between +10 and 54, e.g. 18,4", 4000);
+  if (hi === null) return;
+  S.upsertPlayer(me.name, hi);
+  if (A.signedIn()) { try { await A.update({ hi }); } catch (e) { /* the seat still carries it */ } }
+}
+
+/** My seat put on a card without an index (by an organiser who did not know it) takes mine, once I have one. */
+export function fillMySeat(r) {
+  const e = S.mySeat(r), me = S.me(), a = A.account(), c = courseBy(r.course);
+  if (!e || !c || r.status === "done" || (e.hi !== null && e.hi !== undefined)) return;
+  const hi = (me ? S.currentIndex(me) : null) ?? (a ? a.hi : null);
+  if (hi === null || hi === undefined) return;
+  e.hi = hi;
+  e.gender = (a && a.gender) || (me && me.gender) || e.gender;
+  e.tee = teeFor(c, e.gender, e.tee || r.defaultTee);
+  S.saveEntry(r, e);
 }
 
 async function whichGroup(r) {
@@ -46,6 +76,7 @@ export async function joinDay(rid) {
   if (g === null) return;
   try { if (A.signedIn() && r.owner !== S.myAccount()) await A.api(`/round/${rid}/dayjoin`, {}); } catch (e) { return toast(e.message, 5000); }
   if (A.signedIn()) await Y.pull();
+  await askMyIndex(r);
   seatMe(r, g);
   if (r.status === "setup") { r.status = "scoring"; S.saveRound(r); }
   go(`#score/${rid}/${S.holeOf(r)}`);
@@ -72,10 +103,15 @@ export async function liveSheet(r) {
 const cardHead = r => { const c = courseBy(r.course); return `<div class="card"><div class="k caps">${esc(formatLabel(r.format))}</div><div class="name">${esc(r.name)}</div>
   <div class="muted small">${esc(c ? courseTitle(c) : r.course)}${r.date ? ` · ${esc(fmtDate(r.date))}` : ""}</div></div>`; };
 
-/** The names on the card still free, and "add me": the one question a code asks. */
-const seatPicker = seats => `<h2>Which one is you?</h2>
-  <div class="list">${seats.filter(s => !s.taken && !s.mine).map(s => `<button data-act="seat" data-seat="${esc(s.id)}" data-name="${esc(s.name)}"><div class="name">${esc(s.name)}</div><span class="chev">›</span></button>`).join("")}</div>
+/** The names on the card still free, and "add me": the one question a code asks; with no name to pick, just "add me". */
+const seatPicker = seats => {
+  const free = seats.filter(s => !s.taken && !s.mine);
+  if (!free.length) return `<h2>Join this card</h2><p class="muted">Nobody on it is waiting for you to take their seat, so you go on as yourself.</p>
+    <button class="btn primary wide" data-act="addme">Add me to the card</button>`;
+  return `<h2>Which one is you?</h2>
+  <div class="list">${free.map(s => `<button data-act="seat" data-seat="${esc(s.id)}" data-name="${esc(s.name)}"><div class="name">${esc(s.name)}</div><span class="chev">›</span></button>`).join("")}</div>
   <button class="btn wide" data-act="addme">I'm not on it yet: add me</button>`;
+};
 
 /**
  * #j/<code>[/<seat>|/me]: an invite onto a card. Before signing in the code already shows the card and its names,
@@ -131,10 +167,11 @@ async function takeSeat(code, seat) {
   try {
     const res = await A.api("/round/join", { code, seat });
     S.setSetting("nameHint", null);
+    ui.maybeMe = undefined;   // the card is readable now, so Home asks again who I may be
     await Y.fetchRound(res.round);
     const local = S.getRound(res.round);
     if (!local) { toast("The card didn't arrive; try again in a moment"); return go("#home"); }
-    if (!seat && !S.mySeat(local)) { const e = seatMe(local); if (e && local.event) seatOnEvent(local, courseBy(local.course), e); }
+    if (!seat && !S.mySeat(local)) { await askMyIndex(local); const e = seatMe(local); if (e && local.event) seatOnEvent(local, courseBy(local.course), e); }
     openCard(local.id);
   } catch (e) { toast(e.message, 5000); go(`#j/${code}`); }
 }

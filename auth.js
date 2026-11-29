@@ -67,15 +67,25 @@ function take(data) {
 export const signedIn = () => !!session.refresh;
 export const account = () => session.account;
 
-/** Asks for a sign-in link. The answer is the same whether or not the address has an account. */
-export async function request(email) {
-  return call("/auth/request", { email, deviceId: S.state.settings.deviceId });
+/**
+ * Asks for a sign-in link. The answer is the same whether or not the address has an account. `next` is where a
+ * link was going: the emailed link carries it, so it still arrives when the mail opens in another browser.
+ */
+export async function request(email, next = null) {
+  return call("/auth/request", { email, next, deviceId: S.state.settings.deviceId });
 }
 
-/** The link was tapped: exchange its token for a session. */
-export async function finish(token) {
-  take(await call("/auth/callback", { token, deviceId: S.state.settings.deviceId }));
-  return session.account;
+let finishing = null;
+/**
+ * The link was tapped: exchange its token for a session. A token is good once, and the screen asks again whenever it
+ * redraws, so every ask for the same token shares the one exchange.
+ */
+export function finish(token) {
+  if (finishing && finishing.token === token) return finishing.done;
+  const done = call("/auth/callback", { token, deviceId: S.state.settings.deviceId }).then(d => { take(d); return session.account; });
+  finishing = { token, done };
+  done.catch(() => { if (finishing && finishing.done === done) finishing = null; });
+  return done;
 }
 
 /**

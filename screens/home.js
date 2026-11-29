@@ -6,10 +6,12 @@ import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, ui, plural, firstName, ordinal, courseTitle, courseBy, roundStatus, resumeHash, panel, leagueBadge, sheet, toast, atDoor, ICONS, shortDate, monthShort, roundName, roundPlace } from "../ui.js";
-import { handicapFor, stableford, fmtIndex, FORMATS_ROUND, PLAY_GROUPS, PLAY_KINDS, kindOf, isMatchFormat, matchesOf } from "../model.js";
+import { handicapFor, soFar, computeLeaving, netBoard, fmtIndex, FORMATS_ROUND, PLAY_GROUPS, PLAY_KINDS, kindOf, isMatchFormat, matchesOf, cardTwins, inSeatOrder } from "../model.js";
 import { leagueResults, standingsFor } from "./formats.js";
 import { noteLine } from "./updates.js";
 import { comingUp, eventRow, newEvent } from "./event.js";
+import { pchOf } from "./players.js";
+import { placed } from "../flights.js";
 
 // the kinds a new card offers; stroke stays only for society stroke days and older cards
 export const ROUND_FORMATS = PLAY_KINDS;
@@ -23,38 +25,72 @@ export const pointsHidden = r => !!S.state.settings.hidePoints && !isMatchFormat
 export function liveBoard(r, course = null, { net = false, strokes = false } = {}) {
   const c = course || courseBy(r.course);
   if (!c) return null;
-  const rows = [];
+  const rows = [], left = [];
   let through = 0;
-  for (const e of S.scoringSeats(r)) {
-    let info;
-    try { info = handicapFor(c, { ...e, courseHandicap: e.courseHandicap ?? S.getPch(e.contactId || e.playerId, r.course, e.tee) }, r.defaultTee, r.allowance); } catch (err) { continue; }
-    let pts = 0, holes = 0, gross = 0, par = 0, strokes = 0;
-    e.scores.forEach((v, h) => { if (v === null) return; holes++; gross += v || 10; par += info.par[h]; strokes += info.strokes[h]; if (v > 0) pts += stableford(v, info.par[h], info.strokes[h]); });
-    through = Math.max(through, holes);
-    rows.push({ id: e.playerId, name: e.name, group: e.group || 1, pts, holes, gross, toPar: gross - par, netToPar: gross - par - strokes });
-  }
   // a stroke card (a society's stroke day) goes on strokes taken; a scramble's team ball goes on net
   const by = net ? "net" : r.format === "stroke" ? "gross" : strokes || r.format === "scramble" ? "net" : "pts";
+  for (const e of S.scoringSeats(r)) {
+    let info;
+    const seat = { ...e, courseHandicap: pchOf(r, e), memberSeats: S.memberSeats(r, e) };
+    // a golfer the card cannot give a handicap is never ranked off scratch: left out by name, as the finished round does,
+    // except on strokes taken, which need no handicap
+    try { info = handicapFor(c, seat, r.defaultTee, r.allowance); } catch (err) {
+      try { if (by !== "gross") throw err; info = handicapFor(c, { ...seat, courseHandicap: 0 }, r.defaultTee, r.allowance); }
+      catch (err2) { left.push({ id: e.playerId, name: e.name, why: `${e.name}: ${err.message}` }); continue; }
+    }
+    const t = soFar(e.scores, e.penalties, info.par, info.strokes);
+    through = Math.max(through, t.holes);
+    rows.push({ id: e.playerId, name: e.name, group: e.group || 1, pts: t.pts, holes: t.holes, gross: t.gross, toPar: t.gross - t.par, netToPar: t.gross - t.par - t.shots });
+  }
   const key = { pts: x => -x.pts, net: x => x.netToPar, gross: x => x.toPar }[by];
-  rows.sort((a, b) => key(a) - key(b) || b.holes - a.holes);
+  // a finished card is ranked as its results are, countback and all; while it is played, level golfers share a place
+  // whatever holes each has left: a hole still to play is no loss, so nobody sits below for it
+  const final = r.status === "done" ? finalOrder(r, c, by) : null, at = x => final.has(x.id) ? final.get(x.id) : Infinity;
+  rows.sort((a, b) => (!!b.holes - !!a.holes) || (final ? at(a) - at(b) : 0) || key(a) - key(b) || String(a.name).localeCompare(String(b.name)));
   const fmtTo = v => v === 0 ? "E" : v > 0 ? `+${v}` : `${v}`;
-  rows.forEach((x, i) => { x.place = x.holes ? i + 1 : null; x.main = by === "pts" ? `${x.pts} pts` : by === "net" ? `${fmtTo(x.netToPar)} net` : fmtTo(x.toPar); x.sub = x.holes ? `thru ${x.holes}` : "not started"; });
-  return { rows, through, by };
+  placed(rows, (x, y) => final ? at(x) === at(y) && at(x) !== Infinity : !!y.holes === !!x.holes && key(y) === key(x));
+  // the public live board passes its course, and its seats come in the server's order already: a phone puts its own in it
+  const seats = S.scoringSeats(r), twins = cardTwins((course ? seats : inSeatOrder(seats)).map(e => ({ id: e.playerId, name: e.name })));
+  for (const x of rows) if (twins.has(x.id)) x.twin = twins.get(x.id);
+  rows.forEach(x => { if (!x.holes) x.place = null; x.main = !x.holes ? "–" : by === "pts" ? `${x.pts} pts` : by === "net" ? `${fmtTo(x.netToPar)} net` : fmtTo(x.toPar); x.sub = x.holes ? `thru ${x.holes}` : "not started"; });
+  return { rows, through, by, left };
 }
+
+/** A finished card's order, as its results rank it: each seat's place on the board for `by`, countback and all. */
+function finalOrder(r, c, by) {
+  try {
+    const M = computeLeaving(c, S.toModelRound(r));
+    const board = by === "pts" ? M.stbl_board : by === "net" ? netBoard(M) : (M.gross || M).gross_board;
+    // the board's own place, so golfers level on the whole countback share it; no return keeps its order
+    const place = p => by === "pts" ? p.splace : by === "net" ? p.nplace : p.gplace;
+    return new Map(board.map((p, i) => [p.id, place(p) ?? i + 1]));
+  } catch (err) { return new Map(); }
+}
+
+/** Why the server refused a change, with a card it names by its id named as the card is: "round 5bea…" reads "The Goons Dusk". */
+export const refusalText = reason => String(reason || "").replace(/\bround ([0-9a-z][\w-]{7,})/gi, (all, id) => { const r = S.getRound(id); return r ? roundName(r) : "a card"; });
+
+/** A card as its matches are read: seats in name order, so a side's names come out the same on every phone. */
+export const matchRound = r => {
+  const m = S.toModelRound(r);
+  return { ...m, entries: [...m.entries].sort((a, b) => String(a.name).localeCompare(String(b.name))), final: false };
+};
 
 export function liveLine(r) {
   if (r.status !== "scoring") return "";
   if (isMatchFormat(r.format)) {
     const c = courseBy(r.course);
     try {
-      const seat = S.mySeat(r), ms = c ? matchesOf(c, { ...S.toModelRound(r), final: false }) : [];
+      const seat = S.mySeat(r), ms = c ? matchesOf(c, matchRound(r)) : [];
       const m = ms.length === 1 ? ms[0] : seat ? ms.find(x => x.group === S.groupOf(seat)) : null;
       return m && m.thru ? `<div class="live">${esc(m.result || m.status)}</div>` : "";
     } catch (e) { return ""; }
   }
   const L = liveBoard(r, null, { strokes: pointsHidden(r) });
   const v = x => x.main.replace(/ (pts|net)$/, "");
-  return L && L.rows.length && L.through ? `<div class="live">through ${L.through} · ${L.rows.slice(0, 3).map((x, i) => `${i + 1}. ${esc(firstName(x.name))} <b>${v(x)}</b>`).join(" · ")}</div>` : "";
+  // a golfer who has not started has no place yet
+  const on = L ? L.rows.filter(x => x.place) : [];
+  return on.length && L.through ? `<div class="live">through ${L.through} · ${on.slice(0, 3).map(x => `${x.tied ? "T" : ""}${x.place}. ${esc(firstName(x.name))}${x.twin ? ` (${x.twin})` : ""} <b>${v(x)}</b>`).join(" · ")}</div>` : "";
 }
 
 /** A round in progress as a card. */
@@ -92,8 +128,14 @@ function societyDays() {
   return S.rounds().filter(r => r.leagueId && mine.has(r.leagueId) && r.date === today && r.status !== "done");
 }
 
+/** A card somebody put me on is no longer waiting on me once it is played: finished, gone, left, or its event over. */
+function over(n) {
+  if (n.kind !== "round_seated") return false;
+  const r = S.state.rounds.find(x => x.id === n.ref);
+  return !!r && (r.deleted || S.leftCard(r) || (r.eventId ? S.eventRounds(r.eventId).every(x => x.status === "done") : r.status === "done"));
+}
 /** Someone wants me on a card, or a seat on one may be mine. */
-const asks = () => N.held().filter(n => !n.seen && ["round_seated", "league_invite"].includes(n.kind));
+const asks = () => N.held().filter(n => !n.seen && ["round_seated", "league_invite"].includes(n.kind) && !over(n));
 
 const onHome = () => ["", "#", "#home"].includes(location.hash);
 const BECAUSE = { friend: "a friend kept it", society: "you share a society", card: "you have played together", index: "a handicap like yours" };
@@ -151,11 +193,15 @@ export function home() {
   const rounds = S.rounds();
   // an event is on the go for me once my group has a score; until then it waits under Coming up
   const myGroupOff = r => { const s = S.mySeat(r); return !!s && r.entries.some(e => S.groupOf(e) === S.groupOf(s) && e.scores.some(v => v !== null)); };
-  const open = rounds.filter(r => r.status !== "done" && (S.iPlayed(r) || S.isScorer(r)) && (!r.event || myGroupOff(r)));
+  // a card I left is no card to carry on with, though a seat I played keeps it readable as my round
+  const open = rounds.filter(r => r.status !== "done" && !S.leftCard(r) && (S.iPlayed(r) || S.isScorer(r)) && (!r.event || myGroupOff(r)));
   const events = comingUp().filter(r => !open.includes(r));
   const days = societyDays().filter(r => !open.includes(r) && !r.event);
   const banners = [];
   if (Y.sync.status === "error") banners.push(`<button class="banner warn" data-act="retry">Couldn't sync: ${esc(Y.sync.error || "")}. Tap to retry.</button>`);
+  // a change the server will never take is said until it is looked at, not only until the next push goes through
+  const refused = S.state.quarantine.filter(q => q.at > (S.state.settings.refusedSeen || ""));
+  if (refused.length) banners.push(`<a class="banner warn" href="#me/data">The server refused ${plural(refused.length, "change")} from this phone: ${esc(refusalText(refused[refused.length - 1].reason))}. See what ›</a>`);
   if (Y.sync.status === "signedout") banners.push(`<a class="banner warn" href="#welcome">Signed out. Everything is kept on this phone; sign in to keep syncing.</a>`);
   if (window.__updateReady) banners.push(`<button class="banner accent" data-act="update">A new version is ready. Tap to reload.</button>`);
   if (S.state.settings.movedSeen !== 1 && rounds.length) banners.push(`<div class="banner accent moved"><b>Things moved.</b> Play starts here. Your rounds and numbers are under Stats, friends and settings under Me. <button class="btn small" data-act="moved-ok">Got it</button></div>`);
@@ -188,7 +234,7 @@ export function home() {
       return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc(courseTitle(courseBy(r.course) || { name: r.course }))} · ${plural(r.entries.filter(e => e.role !== "team").length, "player")}</span></span>
         ${seated ? `<a class="btn small" href="${resumeHash(r)}">Open</a>` : `<button class="btn small primary" data-act="dayjoin" data-rid="${esc(r.id)}">I'm playing</button>`}</div>`;
     }).join("")}</div>`) : ""}
-    <p class="center quietlinks"><button class="linkish" data-act="have-link">Have a link or a code?</button>${atDoor() ? ` · <a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,
+    <p class="center quietlinks">${!rounds.length && !events.length && !days.length && !waiting.length ? `New here? Ask whoever kept your card for its link, or tap Play to start a round.<br>` : ""}<button class="linkish" data-act="have-link">Have a link or a code?</button>${atDoor() ? ` · <a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,
     { back: "", tabs: "home", brand: "center" });
   if (ui.playSheet) { ui.playSheet = false; formatSheet(); }
   bind(async ev => {
@@ -216,8 +262,12 @@ export function home() {
         if (act === "place") { await F.acceptPlace(eid, spot); await Y.resync(); toast("You're in"); }
         else await F.declinePlace(eid, spot);
         N.drop(key);
-      } catch (e) { toast(e.message, 5000); }
-      return act === "place" ? go(`#series/${eid}`) : home();
+      } catch (e) {
+        toast(e.message, 5000);
+        // the event or the place is gone: the notice goes with it rather than asking again
+        if (e.status === 404) { N.drop(key); return home(); }
+      }
+      return act === "place" && S.getEvent(eid) ? go(`#series/${eid}`) : home();
     }
     if (act === "seen") { N.markSeen([b.dataset.key]); return; }
     if (act === "nofriend") { S.setSetting("friendNo", [...new Set([...(S.state.settings.friendNo || []), b.dataset.g])].slice(-200)); return home(); }
@@ -264,7 +314,7 @@ export async function haveLink() {
   window.__linkV = null;
   if (v !== "ok" || !text) return;
   const hash = text.includes("#") ? text.slice(text.indexOf("#")) : null;
-  if (hash && /^#(j|join|add|you|board|card)\//.test(hash)) return go(hash);
+  if (hash && /^#(j|join|add|you|board|card|ev|addemail|live)\//.test(hash)) return go(hash);
   if (/^[a-z0-9]{10}$/i.test(text)) return go(`#j/${text.toLowerCase()}`);
   if (/^[A-Za-z0-9_-]{20,}$/.test(text)) return go(`#join/${text}`);
   toast("That doesn't look like a Hagolf link or code");

@@ -9,6 +9,7 @@ import { TEXT_SIZES, page, bind, esc, go, toast, plural, fmtDate, avatar, sheet,
 import { fmtIndex, STAT_SWITCHES } from "../model.js";
 import { KINDS_WORDS } from "./kinds.js";
 import { myLink } from "./people.js";
+import { refusalText } from "./home.js";
 import { keepPage } from "./mine.js";
 import { CLOTH, HAIR, STANCES, BLANK, swatchOf, parseLook, lookString } from "../avatar.js";
 
@@ -57,10 +58,23 @@ export function me(section) {
   bind(async ev => {
     const b = ev.target.closest("[data-act=signout]");
     if (!b) return;
-    if (!await confirmSheet("Sign out?", "Everything on this phone stays. Sign in again to keep syncing.", { label: "Sign out" })) return;
+    if (!await confirmSheet("Sign out?", signOutWords(), { label: "Sign out" })) return;
     await A.signOut();
     go("#welcome");
   });
+}
+
+/**
+ * What signing out leaves behind: the rounds stay on this phone; changes not sent yet are held for the account they
+ * were made under until it signs in here again (for up to 30 days, store.js HELD_DAYS), whoever signs in meanwhile (sync.js mayPush), and what is changed
+ * while signed out goes up with whoever signs in next here.
+ */
+function signOutWords() {
+  // only my own: another account's held changes wait for that account, whoever signs out (store.js queueFor)
+  const n = Object.values(S.queueFor(S.myAccount())).reduce((k, m) => k + Object.keys(m || {}).length, 0);
+  const later = "Anything changed here while signed out goes up with whoever signs in next on this phone, except on a card kept for somebody else, which waits for them.";
+  return n ? `${plural(n, "change")} on this phone ${n === 1 ? "has" : "have"} not reached the server yet. ${n === 1 ? "It waits" : "They wait"} here for up to 30 days, until you sign in on this phone again, also if somebody else signs in meanwhile: ${n === 1 ? "it is" : "they are"} never sent under their account. After 30 days ${n === 1 ? "it is" : "they are"} dropped. ${later}`
+    : `Your rounds stay on this phone. ${later}`;
 }
 
 const sub = (title, body, extra = {}) => page(title, body, { back: "#me", bell: false, ...extra });
@@ -71,7 +85,7 @@ function account() {
   if (!a) return go("#me");
   sub("Your account", `
     <form id="acctf" class="card">
-      <label style="margin-top:0">Name<input name="name" value="${esc(a.name || "")}" autocapitalize="words" required></label>
+      <label style="margin-top:0">Name<input name="name" maxlength="80" value="${esc(a.name || "")}" autocapitalize="words" required></label>
       <div class="two"><label>Handicap index<input name="hi" inputmode="decimal" value="${a.hi !== null && a.hi !== undefined ? esc(fmtIndex(Number(a.hi))) : ""}" placeholder="18,4"></label>
       <label>Rating<select name="gender"><option value="m" ${a.gender !== "f" ? "selected" : ""}>Men's</option><option value="f" ${a.gender === "f" ? "selected" : ""}>Women's</option></select></label></div>
       <div class="linkbox">${esc(myLink())}</div>
@@ -130,11 +144,16 @@ function account() {
   });
 }
 
+// the link is spent by its first use; the screen is drawn again on every sync while the hash still holds it
+const confirming = new Map();
 /** #addemail/<token>: the link sent to an address being added. Opened here, signed in as whoever asked, it is theirs. */
 export async function addEmailLink(token) {
   if (!A.signedIn()) { toast("Sign in first, as the account that asked for this"); return go("#welcome"); }
+  if (confirming.has(token)) return confirming.get(token) && go("#me/account");
+  confirming.set(token, false);
   try { const r = await F.confirmEmail(token); toast(`${r.email} is yours now`, 5000); await N.refresh(); }
   catch (e) { toast(e.message, 6000); }
+  confirming.set(token, true);
   go("#me/account");
 }
 
@@ -240,8 +259,11 @@ function courses() {
 // ---------------------------------------------------------------- data
 function data() {
   const acct = A.account();
+  // seen here: Home and the score pad stop saying so
+  if (S.state.quarantine.length) S.setSetting("refusedSeen", S.state.quarantine[S.state.quarantine.length - 1].at);
   const done = S.rounds().filter(r => r.status === "done");
-  const gone = S.recentlyDeleted().filter(r => r.status !== "done" || S.iPlayed(r));
+  // a round of an event that was called off went with the event: it is not this phone's to bring back
+  const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
   sub("Data and backup", `
     <div class="card"><div class="muted small">${S.players().length} players · ${S.rounds().length} rounds · ${S.leagues().length} societies${S.state.settings.lastExport ? ` · last export ${S.state.settings.lastExport.slice(0, 16).replace("T", " ")}` : ""}</div>
       <div class="two"><button class="btn primary" data-act="export">Export backup</button><label class="btn">Import backup<input type="file" id="imp" accept="application/json,.json" hidden></label></div></div>
@@ -252,7 +274,7 @@ function data() {
     <h2>For the desktop kit</h2>
     <p class="muted small" style="margin:-4px 4px 8px">A round as a tournament.yaml file for the desktop scripts.</p>
     <div class="list">${done.slice(0, 20).map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="yaml" data-rid="${r.id}">tournament.yaml</button></div>`).join("") || `<div class="muted small">No finished rounds yet.</div>`}</div>
-    ${S.state.quarantine.length ? `<h2>Refused by the server</h2><div class="card"><div class="muted small">${S.state.quarantine.slice(-5).map(q => `${esc(q.table)} · ${esc(q.reason)}`).join("<br>")}</div><button class="btn small danger" data-act="clear-q" style="margin-top:8px">Clear this list</button></div>` : ""}`);
+    ${S.state.quarantine.length ? `<h2>Refused by the server</h2><div class="card"><div class="muted small">${S.state.quarantine.slice(-5).map(q => `${esc(q.table)} · ${esc(refusalText(q.reason))}`).join("<br>")}</div><button class="btn small danger" data-act="clear-q" style="margin-top:8px">Clear this list</button></div>` : ""}`);
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
@@ -266,7 +288,7 @@ function data() {
       return;
     }
     if (act === "erase-me") {
-      const word = await promptSheet("Delete your account?", "Your rounds, your address book and what you bought go, on every phone, for good. Other people's records of you stay theirs, with your name taken off. Type DELETE to confirm.", { placeholder: "DELETE", label: "Delete my account" });
+      const word = await promptSheet("Delete your account?", "Your rounds, your address book and what you bought go, on every phone, for good. A card somebody else played on passes to them. Other people's records of you stay theirs, with your name taken off. Type DELETE to confirm.", { placeholder: "DELETE", label: "Delete my account" });
       if (word === null) return;
       try { await A.api("/account/erase", { confirm: word }); A.forget(); toast("Your account is gone. What is on this phone stays until you clear it.", 6000); go("#welcome"); }
       catch (e) { toast(e.message, 6000); }

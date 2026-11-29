@@ -5,14 +5,14 @@
 import * as S from "../store.js";
 import * as B from "../brand.js";
 import { page, bind, esc, go, toast, plural, courseBy, noCourse, themePicker, bindLook, themeNamed, darkNow, themeForRound, themeFor, leagueTheme, leagueLookName, lookTitle, runJobs, makeTheme, sizedLooks, app, ICONS, ui } from "../ui.js";
-import { compute, leagueStats } from "../model.js";
+import { leagueStats } from "../model.js";
 import { standingsPoster } from "../posters.js";
 import { statsFieldPoster, statsNinesPoster, statsPlayerPoster, statsExtrasPoster } from "../statsposters.js";
 import { renderCards } from "../cards.js";
 import { BRAND_STYLES, dayOutSheet, personalSheet, leagueSheet } from "../brandsheets.js";
-import { FORMAT_NAMES, leagueResults, standingsFor, shownSeason } from "./formats.js";
+import { FORMAT_NAMES, leagueResults, standingsFor, shownSeason, leftLine } from "./formats.js";
 import { ninesForPoster, leagueRounds } from "./stats.js";
-import { ROUND_IMAGES, roundKinds, roundDefault } from "../images.js";
+import { ROUND_IMAGES, roundKinds, roundDefault, cardBoards } from "../images.js";
 
 // The season's sheets, in the order they are made. `nines` and `extras` are only there when there is something
 // for them to say, so the key, not the position, is what everything else goes by.
@@ -119,7 +119,7 @@ export function graphics(rid, want = "") {
   const c = courseBy(r.course);
   if (!c) return noCourse(r);
   let M;
-  try { M = compute(c, S.toModelRound(r)); } catch (err) { return page("Images", `<div class="banner warn">${esc(err.message)}</div>`, { back: `#review/${rid}` }); }
+  try { M = cardBoards(r, c); } catch (err) { return page("Images", `<div class="banner warn">${esc(err.message)}</div>`, { back: `#review/${rid}` }); }
   const leagues = S.leaguesOfRound(rid);
   // a partner's round makes everything for everybody on it, in the partner's look and nothing else
   const brand = B.brandOfRound(rid), brandT = brand && B.brandTheme(brand);
@@ -138,6 +138,7 @@ export function graphics(rid, want = "") {
     ${brand ? `<h2>${esc(brand.name)}'s own</h2><p class="muted small gsays">Few words, the logo at the centre.</p>
       <div class="ggrid">${brandTiles(brand, "g", ["dayout", "personal"], picked, { personal: ` <small>${M.field}</small>` })}</div><h2>Every board and card</h2>` : `<h2>Which images</h2>`}
     <div class="ggrid">${offered.map(k => tile("g", k.key, k.name, k.key, picked.includes(k.key), k.card ? ` <small>${M.field}</small>` : "")).join("")}</div>
+    ${leftLine(M.left)}
     <div class="card checks gmore" id="opts">
       ${fold("whose", "Whose cards", whose(), M.players.map(p => `<label><input type="checkbox" name="card" value="${esc(p.name)}" checked> ${esc(p.name)}</label>`).join(""))}
       ${M.stats_on

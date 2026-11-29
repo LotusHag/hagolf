@@ -5,7 +5,7 @@ import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, toast, plural, ordinal, ICONS, emptyState, sheet, promptSheet, leagueBadge } from "../ui.js";
-import { FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, leagueResults, standingsFor, standingValue, myRow } from "./formats.js";
+import { FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, leagueResults, standingsFor, standingValue, myRow, placeOrdinal } from "./formats.js";
 
 export function leagues() {
   const me = S.me();
@@ -18,7 +18,7 @@ export function leagues() {
     const mine = myRow(Sx.rows, me);
     const fmts = S.cleanFormats(g.formats).map(f => FORMAT_NAMES[f]).join(" · ");
     return `<a href="#league/${g.id}"><span class="lead">${leagueBadge(g)}<div><div class="name">${esc(g.name)}</div><div class="muted small">${plural(S.leagueRoundIds(g.id).length, "round")} · ${fmts}${Sx.rows[0] ? ` · leads: ${esc(Sx.rows[0].name)}` : ""}</div></div></span>
-      ${mine ? `<span class="pill done">${ordinal(mine.place)} · ${standingValue(kind, mine)}</span>` : `<span class="chev">›</span>`}</a>`;
+      ${mine ? `<span class="pill done">${placeOrdinal(mine)} · ${standingValue(kind, mine)}</span>` : `<span class="chev">›</span>`}</a>`;
   }).join("");
   page("Societies", `
     ${invites.length ? `<h2>Invitations</h2><div class="list">${invites.map(n => `<div><span class="lead">${ICONS.mail}<div><div class="name">${esc(n.league_name)}</div><div class="muted small">${n.actor_name ? `${esc(n.actor_name)} invited you` : "You are invited"}</div></div></span>
@@ -49,7 +49,7 @@ export function leagues() {
 export async function newLeagueSheet(brand = null) {
   if (!A.signedIn()) return toast("Sign in to make a society");
   let made = null;
-  await sheet({ title: "New society", body: `<form id="newg"><label style="margin-top:0">Name<input name="name" placeholder="e.g. Thursday society" required></label>
+  await sheet({ title: "New society", body: `<form id="newg"><label style="margin-top:0">Name<input name="name" maxlength="80" placeholder="e.g. Thursday society" required></label>
       ${brandField("gbrand", brand)}
       <label>Scored by</label><div class="fmtlist">${S.FORMATS.map(f => `<label><input type="checkbox" name="fmt" value="${f}" ${f === "stableford" ? "checked" : ""}> <span><b>${FORMAT_NAMES[f]}</b><small>${FORMAT_MODE[f]} · ${FORMAT_BLURB[f]}</small></span></label>`).join("")}</div></form>`,
     actions: [{ label: "Create", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }],

@@ -5,12 +5,12 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
 import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName, ordinal, fmtDate, shortDate, avatar, sheet, confirmSheet, shareLink, qrHtml, appBase, ICONS, emptyState, roundClub, roundLoop, safeCompute, subtabs, courseBy, courseTitle } from "../ui.js";
-import { compute, fmtIndex, fmtToPar, halves, statSummary, isMatchFormat, isTeamFormat } from "../model.js";
+import { computeLeaving, fmtIndex, fmtToPar, fix, halves, statSummary, isMatchFormat, isTeamFormat, apartRemoved, inSeatOrder } from "../model.js";
 import { statLine, statHolesOf } from "./extras.js";
 import { playerRounds, ninesPlayerBlock, gameOf, gameBody } from "./stats.js";
 import { buildRound, courseOf } from "./public.js";
 import { shotsBody } from "./shots.js";
-import { leagueResults, standingsFor, standingValue, MATCH_BASIS, ELO_BASIS } from "./formats.js";
+import { leagueResults, standingsFor, standingValue, MATCH_BASIS, ELO_BASIS, placeOrdinal, REMOVED } from "./formats.js";
 import { myCard } from "./review.js";
 import { matchFor } from "./mine.js";
 import { nineName } from "./play.js";
@@ -24,13 +24,39 @@ function friendSub(f) {
   return [f.hi !== null && f.hi !== undefined ? `index ${fmtIndex(Number(f.hi))}` : "", f.last ? `${shortDate(f.last.date)}${c ? `, ${courseTitle(c)}` : ""}` : "no rounds yet"].filter(Boolean).join(" · ");
 }
 const lastDate = f => (f.last && f.last.date) || "";
+const doneRounds = id => S.roundsOf(id).filter(r => r.status === "done");
+
+/** Each erased golfer's erasedKey, by golfer id, read off the seats: one erased person can be several golfers in this address book. */
+function erasedKeys() {
+  const keys = new Map();
+  for (const r of S.rounds()) for (const e of r.entries) if (e.erasedKey && e.name === REMOVED) keys.set(e.contactId || e.playerId, e.erasedKey);
+  return keys;
+}
+/** A golfer as the tables know them: an erased one by erased:<key>, as seatIdentity keys them, so one person is one row and one number. */
+const identOf = (p, keys) => p.name === REMOVED && keys.has(p.id) ? `erased:${keys.get(p.id)}` : p.id;
+/** Every golfer in this address book who is the same erased person as `p`; just `p` for anyone else. */
+const sameGolfers = (p, keys = erasedKeys()) => identOf(p, keys) === p.id ? [p.id] : S.players().filter(q => identOf(q, keys) === identOf(p, keys)).map(q => q.id);
+
+/** Erased golfers are all "Removed player": numbered as the tables number them, in the order they first played on this phone's finished cards. */
+function shownNames(list, keys = erasedKeys()) {
+  const seatId = e => e.name === REMOVED && e.erasedKey ? `erased:${e.erasedKey}` : e.contactId || e.playerId;
+  const Ms = S.rounds().filter(r => r.status === "done").map(r => ({ id: r.id, date: r.date, players: inSeatOrder(r.entries).map(e => ({ id: seatId(e), name: e.name })) }));
+  return new Map(apartRemoved(list.map(p => ({ id: identOf(p, keys), name: p.name, golfer: p.id })), Ms).map(x => [x.golfer, x.name]));
+}
 
 export function people() {
   const acct = A.account();
   const held = F.held();
   const me = S.me();
   const friendIds = new Set(held.friends.map(f => f.id));
-  const contacts = S.players().filter(p => (!me || p.id !== me.id) && !friendIds.has(p.linkedAccount)).sort((a, b) => a.name.localeCompare(b.name));
+  // an erased golfer with no finished card left to show is nobody to look up: they would only pile up as "Removed player"
+  const kept = S.players().filter(p => (!me || p.id !== me.id) && !friendIds.has(p.linkedAccount) && !(p.name === REMOVED && !doneRounds(p.id).length));
+  const keys = erasedKeys(), named = shownNames(kept, keys);
+  // one erased person is one row, however many golfers their seats were in this address book: the first stands for them all
+  const rows = new Map();
+  for (const p of kept) { const k = identOf(p, keys); if (!rows.has(k)) rows.set(k, { ...p, name: p.name === REMOVED ? named.get(p.id) : p.name, rounds: new Set() }); }
+  for (const p of kept) doneRounds(p.id).forEach(r => rows.get(identOf(p, keys)).rounds.add(r.id));
+  const contacts = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const personRow = (p, sub, href, extra = "") => `<a href="${href}"><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">${esc(sub)}</div></div></span>${extra}<span class="chev">›</span></a>`;
   const friends = [...held.friends].sort((x, y) => lastDate(y).localeCompare(lastDate(x)) || x.name.localeCompare(y.name));
   const q = ui.search || "";
@@ -46,7 +72,7 @@ export function people() {
       : acct ? emptyState("people", "No friends yet", "Find someone you've played with above, or send them your link.") : ""}
     ${acct ? `<div class="btnrow"><button class="btn" data-act="mylink">${ICONS.link} Send my link</button><button class="btn" data-act="myqr">${ICONS.qr} My QR code</button></div>` : ""}
     ${held.outgoing.length ? `<h2>Asked</h2><div class="list">${held.outgoing.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">waiting for them</div></div></span><button class="btn small" data-act="decline" data-id="${esc(p.id)}">Cancel</button></div>`).join("")}</div>` : ""}
-    ${contacts.length ? `<h2>On your cards</h2><div class="list">${contacts.map(p => personRow(p, [p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))}` : "", plural(S.roundsOf(p.id).filter(r => r.status === "done").length, "round")].filter(Boolean).join(" · "), `#player/${p.id}`)).join("")}</div>` : ""}
+    ${contacts.length ? `<h2>On your cards</h2><div class="list">${contacts.map(p => personRow(p, [p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))}` : "", plural(p.rounds.size, "round")].filter(Boolean).join(" · "), `#player/${p.id}`)).join("")}</div>` : ""}
     ${held.blocked.length ? `<h2>Blocked</h2><div class="list">${held.blocked.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">cannot find you, ask you or send you cards</div></div></span><button class="btn small" data-act="unblock" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Unblock</button></div>`).join("")}</div>` : ""}`,
     { back: "#me", bell: false });
   const qEl = document.getElementById("q");
@@ -105,7 +131,7 @@ function latestRounds(G, id) {
   const rows = ((G && G.rounds) || []).slice(0, 12).map(r => {
     const c = courseOf(r.course, G.courses);
     const mine = S.getRound(r.id);
-    const M = mine ? safeCompute(compute, mine, true) : null;
+    const M = mine ? safeCompute(computeLeaving, mine, true) : null;
     const x = M && M.players.find(q => q.id === id);
     const body = `<div><div class="name">${esc(c ? courseTitle(c) : r.name)}</div><div class="muted small">${esc(fmtDate(r.date))}${x ? ` · ${x.pts} pts` : ""}</div></div>`;
     return mine ? `<a href="#review/${r.id}">${body}<span class="chev">›</span></a>` : `<div>${body}</div>`;
@@ -130,7 +156,7 @@ export async function person(id, topic) {
   const mine = S.me();
   const together = mine ? S.rounds().filter(r => r.status === "done" && r.entries.some(e => e.playerId === mine.id) && r.entries.some(e => S.identityOf(e.playerId) === id || e.accountId === id)) : [];
   const roundRow = r => {
-    const M = safeCompute(compute, r);
+    const M = safeCompute(computeLeaving, r);
     const them = M ? M.players.find(p => p.id === id || contacts.some(c => c.id === p.id) || (r.entries.find(e => e.playerId === p.id) || {}).accountId === id) : null;
     const us = M && mine ? M.players.find(p => p.id === mine.id) : null;
     const loop = roundLoop(r);
@@ -186,6 +212,9 @@ export async function person(id, topic) {
   } catch (e) { if (!heldGame(id)) toast(e.message, 5000); }
 }
 
+/** Whether a name on my cards can still be sent its rounds: never one on Hagolf already, nor an erased golfer's placeholder. */
+export const sendable = p => !p.linkedAccount && p.name !== REMOVED;
+
 /** A name on my cards gets its own link: opening it and tapping "These are mine" makes those rounds theirs. */
 export async function sendTheirRounds(p) {
   try {
@@ -202,23 +231,23 @@ export function player(id) {
   if (!p) return S.players().some(x => x.linkedAccount === id) || id === S.myAccount() ? person(id) : go("#people");
   const me = S.me();
   const isMe = !!me && me.id === p.id;
-  const rs = playerRounds(p.id);
+  const rs = playerRounds(p.id, sameGolfers(p));
   // a match is won on holes, so its strokes and points stay out of the numbers below
   const golf = rs.filter(o => !isMatchFormat(o.r.format));
   const pts = golf.map(o => o.x.pts);
   const grosses = golf.map(o => o.x.gross).filter(g => g !== null);
   const wins = golf.filter(o => o.x.splace === 1).length;
   const tile = (big, small) => `<div><b class="num">${big}</b><small>${small}</small></div>`;
-  const stats = golf.length ? `<div class="mecard"><div class="stats">${tile(golf.length, plural(golf.length, "round").split(" ")[1])}${tile(Math.max(...pts), "best pts")}${tile((pts.reduce((a, b) => a + b, 0) / pts.length).toFixed(1), "average")}${grosses.length ? tile(Math.min(...grosses), "best gross") : ""}${wins ? tile(wins, plural(wins, "win").split(" ")[1]) : ""}</div></div>` : "";
+  const stats = golf.length ? `<div class="mecard"><div class="stats">${tile(golf.length, plural(golf.length, "round").split(" ")[1])}${tile(Math.max(...pts), "best pts")}${tile(fix(pts.reduce((a, b) => a + b, 0) / pts.length), "average")}${grosses.length ? tile(Math.min(...grosses), "best gross") : ""}${wins ? tile(wins, plural(wins, "win").split(" ")[1]) : ""}</div></div>` : "";
   const leagueLines = S.leagues().map(g => {
     const { Ms, members } = leagueResults(g);
     const kind = S.cleanFormats(g.formats)[0];
     const row = standingsFor(g, Ms, members, kind).rows.find(r => r.id === S.identityOf(p.id) || r.id === p.id);
-    return row ? `<a href="#league/${g.id}/p/${esc(row.id)}"><div><div class="name">${esc(g.name)}</div><div class="muted small">${kind in MATCH_BASIS ? plural(row.played, "match") : kind in ELO_BASIS ? plural(row.played, "day") : `${plural(row.played, "round")} counted`}</div></div><span class="pill done">${ordinal(row.place)} · ${standingValue(kind, row)}</span></a>` : "";
+    return row ? `<a href="#league/${g.id}/p/${esc(row.id)}"><div><div class="name">${esc(g.name)}</div><div class="muted small">${kind in MATCH_BASIS ? plural(row.played, "match") : kind in ELO_BASIS ? plural(row.played, "day") : `${plural(row.played, "round")} counted`}</div></div><span class="pill done">${placeOrdinal(row)} · ${standingValue(kind, row)}</span></a>` : "";
   }).filter(Boolean).join("");
-  const list = rs.map(({ r, M, x }) => {
-    const seat = r.entries.find(e => e.playerId === p.id);
-    const won = seat ? matchFor(M, seat, r) : null;
+  const list = rs.map(({ r, M, x, seat }) => {
+    // playerRounds has the golfer's seat answer to the golfer's id on M
+    const won = matchFor(M, { ...seat, playerId: x.id }, r);
     if (won) return `<div class="rround card"><a href="#review/${r.id}" style="display:block"><div class="d">${esc(fmtDate(r.date))}</div><div class="name">${esc(roundClub(r))}</div>
         ${roundLoop(r) ? `<div class="loop">${esc(roundLoop(r))}</div>` : ""}
         <div class="res"><span class="big num">${esc(won.margin)}<small>${won.word.toLowerCase()}</small></span><span class="muted">${esc([won.against, "match play"].join(" · "))}</span></div></a></div>`;
@@ -226,18 +255,19 @@ export function player(id) {
     const split = H && H.length > 1 ? `<div class="nines">${H.map(h => `<span><b>${esc(nineName(h.slug))}</b> ${h.gross === null ? "–" : `${h.gross} ${fmtToPar(h.topar)}`} · ${h.pts} pts</span>`).join("")}</div>` : "";
     return `<div class="rround card"><a href="#review/${r.id}" style="display:block"><div class="d">${esc(fmtDate(r.date))}</div><div class="name">${esc(roundClub(r))}</div>
         ${roundLoop(r) ? `<div class="loop">${esc(roundLoop(r))}</div>` : ""}
-        <div class="res"><span class="big num">${x.pts}<small>pts</small></span><span class="muted">${ordinal(x.splace)} of ${M.field}${x.gross !== null ? ` · gross ${x.gross} ${fmtToPar(x.topar)}` : " · no return"}</span></div>${split}
+        <div class="res"><span class="big num">${x.pts}<small>pts</small></span><span class="muted">${x.stied ? "T" : ""}${ordinal(x.splace)} of ${M.field}${x.gross !== null ? ` · gross ${x.gross} ${fmtToPar(x.topar)}` : " · no return"}</span></div>${split}
         ${x.statline.any ? `<div class="muted small">${esc(statLine(x.statline))}</div>` : ""}</a>
-      <button class="btn small" data-act="my-card" data-rid="${r.id}" data-pid="${p.id}">Send card</button></div>`;
+      <button class="btn small" data-act="my-card" data-rid="${r.id}" data-pid="${esc(seat.playerId)}">Send card</button></div>`;
   }).join("");
   const career = statSummary(statHolesOf(golf, p.id));
   const nines = ninesPlayerBlock(S.roundsOf(p.id), p.id, isMe ? "you" : firstName(p.name));
   const linkedTo = p.linkedAccount && !isMe ? F.friendById(p.linkedAccount) : null;
   const ownName = !isMe && A.signedIn() && p.owner === S.myAccount();
   const first = firstName(p.name);
-  page(isMe ? "My rounds" : p.name, `
-    <div class="person">${avatar(p.name, "big", isMe ? F.lookOf(S.myAccount()) : linkedTo && linkedTo.look)}<div class="who"><div class="name">${esc(p.name)}</div><div class="handle">${p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))} · ` : ""}${p.gender === "f" ? "women's rating" : "men's rating"} · ${plural(rs.length, "round")}${linkedTo ? ` · <a href="#person/${esc(p.linkedAccount)}">friend</a>` : ""}</div></div></div>
-    ${ownName && !p.linkedAccount ? `<div class="btnrow"><button class="btn primary" data-act="send-rounds">${ICONS.share} Send ${esc(first)} their rounds</button></div>` : ""}
+  const shown = p.name === REMOVED ? shownNames([p]).get(p.id) : p.name;
+  page(isMe ? "My rounds" : shown, `
+    <div class="person">${avatar(p.name, "big", isMe ? F.lookOf(S.myAccount()) : linkedTo && linkedTo.look)}<div class="who"><div class="name">${esc(shown)}</div><div class="handle">${p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))} · ` : ""}${p.gender === "f" ? "women's rating" : "men's rating"} · ${plural(rs.length, "round")}${linkedTo ? ` · <a href="#person/${esc(p.linkedAccount)}">friend</a>` : ""}</div></div></div>
+    ${ownName && sendable(p) ? `<div class="btnrow"><button class="btn primary" data-act="send-rounds">${ICONS.share} Send ${esc(first)} their rounds</button></div>` : ""}
     ${ownName && p.linkedAccount ? `<div class="btnrow"><button class="btn small" data-act="not-them">Not ${esc(first)}?</button></div>` : ""}
     ${stats}
     ${leagueLines ? `<h2>Societies</h2><div class="list">${leagueLines}</div>` : ""}
@@ -246,7 +276,7 @@ export function player(id) {
     <h2>Rounds</h2>
     ${list || `<p class="muted center">No finished rounds yet.</p>`}
     ${isMe ? "" : `<details class="card"><summary class="small">Name, index and rating</summary>
-      <form class="form open" id="pform"><label>Name<input name="name" value="${esc(p.name)}" autocapitalize="words" required></label>
+      <form class="form open" id="pform"><label>Name<input name="name" maxlength="80" value="${esc(p.name)}" autocapitalize="words" required></label>
         <div class="two"><label>Handicap index<input name="hi" inputmode="decimal" value="${p.hi !== null && p.hi !== undefined ? fmtIndex(Number(p.hi)) : ""}"></label>
         <label>Rating<select name="gender"><option value="m" ${p.gender !== "f" ? "selected" : ""}>Men's</option><option value="f" ${p.gender === "f" ? "selected" : ""}>Women's</option></select></label></div>
         <div class="two"><button class="btn primary" type="submit">Save</button>${rs.length ? "" : `<button class="btn danger" type="button" data-act="del-player">Delete</button>`}</div></form></details>`}`,

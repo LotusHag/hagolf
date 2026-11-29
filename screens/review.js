@@ -6,15 +6,16 @@ import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, toast, plural, courseBy, noCourse, ui, sheet, confirmSheet, shareLink, avatar, firstName, fmtDate, iconBtn, ICONS , roundName, roundPlace} from "../ui.js";
-import { compute, halves, fmtToPar, fmtHcp, NO_SCORE, holesWithoutPar, roundRanking, isMatchFormat, onPoints, matchWith } from "../model.js";
-import { runsCard } from "./event.js";
+import { computeLeaving, halves, fmtToPar, fmtHcp, NO_SCORE, holesWithoutPar, roundRanking, isMatchFormat, onPoints, matchWith, cardTwins, inSeatOrder } from "../model.js";
+import { runsCard, writesSeat, setsSeat, fixtureCard, lockedCard } from "./event.js";
+import { leftLine, placeText } from "./formats.js";
 import { formatLabel } from "./home.js";
 import { sendRound, roundDoor } from "../images.js";
 import { statTap, statStep, statLine, seedStats } from "./extras.js";
 import { mark, scoreStepper, extrasRows } from "../pad.js";
 import { dropRound } from "./players.js";
 import { nineName } from "./play.js";
-import { sendTheirRounds } from "./people.js";
+import { sendTheirRounds, sendable } from "./people.js";
 
 // ---------------------------------------------------------------- what changed on a card, and who changed it
 const FIELD_WORDS = {
@@ -77,7 +78,7 @@ export async function shareSheet(r) {
   const door = done ? roundDoor(r.id) : null;
   // the names on this card who are not on Hagolf yet, and are mine to send a link to
   const names = done && A.signedIn() ? r.entries.filter(e => !e.accountId && e.role !== "team")
-    .map(e => S.players().find(p => p.id === (e.contactId || e.playerId) && p.owner === S.myAccount() && !p.linkedAccount)).filter(Boolean) : [];
+    .map(e => S.players().find(p => p.id === (e.contactId || e.playerId) && p.owner === S.myAccount() && sendable(p))).filter(Boolean) : [];
   const v = await sheet({ title: "Share", lead: roundName(r),
     body: `<div class="list">
       ${door ? `<button data-sheet="image"><span class="lead">${ICONS.image}<div><div class="name">${esc(door)}</div><div class="muted small">An image for the group chat, seen before it goes</div></div></span><span class="chev">›</span></button>` : ""}
@@ -85,7 +86,7 @@ export async function shareSheet(r) {
       ${canShare && A.signedIn() ? `<button data-sheet="friends"><span class="lead">${ICONS.friend}<div><div class="name">Send to friends</div><div class="muted small">They see the whole card in their own app</div></div></span><span class="chev">›</span></button>` : ""}
       ${canShare && A.signedIn() ? `<button data-sheet="link"><span class="lead">${ICONS.link}<div><div class="name">${r.token ? "Copy the link" : "Copy a link anyone can open"}</div><div class="muted small">${done ? "No sign-in needed to look" : "Once the round is saved"}</div></div></span><span class="chev">›</span></button>` : ""}
       <button data-sheet="more"><span class="lead">${ICONS.chart}<div><div class="name">Other images…</div><div class="muted small">Every board and card, in any look and size</div></div></span><span class="chev">›</span></button>
-      ${r.token && canShare ? `<button data-sheet="unlink"><span class="lead">${ICONS.x}<div><div class="name">Turn the link off</div></div></span></button>` : ""}
+      ${r.token && canShare && runsCard(r) ? `<button data-sheet="unlink"><span class="lead">${ICONS.x}<div><div class="name">Turn the link off</div></div></span></button>` : ""}
     </div>` });
   if (!v) return;
   if (v.startsWith("send:")) return sendTheirRounds(names.find(p => p.id === v.slice(5)));
@@ -132,14 +133,15 @@ async function roundMenu(r, c) {
   const scorer = S.isScorer(r);
   // a seat I took on somebody else's card, which I can always hand back
   const me = S.myAccount(), seat = S.mySeat(r);
-  const handBack = me && seat && seat.accountId === me && r.owner && r.owner !== me;
+  // not on an event's card or a fixture's: their place goes with Out, and the seat with it
+  const handBack = me && seat && seat.accountId === me && r.owner && r.owner !== me && !r.eventId;
   const v = await sheet({ title: roundName(r), body: `<div class="list">
-      ${scorer ? `<button data-sheet="details"><span class="lead">${ICONS.edit}<div><div class="name">Name and date</div><div class="muted small">${esc(r.name)} · ${esc(fmtDate(r.date) || "no date")}</div></div></span><span class="chev">›</span></button>` : ""}
-      ${scorer ? `<button data-sheet="players"><span class="lead">${ICONS.people}<div><div class="name">Players, sides and handicaps</div></div></span><span class="chev">›</span></button>` : ""}
+      ${scorer && runsCard(r) && !fixtureCard(r) ? `<button data-sheet="details"><span class="lead">${ICONS.edit}<div><div class="name">Name and date</div><div class="muted small">${esc(r.name)} · ${esc(fmtDate(r.date) || "no date")}</div></div></span><span class="chev">›</span></button>` : ""}
+      ${scorer && !lockedCard(r) ? `<button data-sheet="players"><span class="lead">${ICONS.people}<div><div class="name">Players, sides and handicaps</div></div></span><span class="chev">›</span></button>` : ""}
       ${c.unlisted || !scorer ? "" : `<button data-sheet="attach"><span class="lead">${ICONS.trophy}<div><div class="name">Counts for</div><div class="muted small">${lg.length ? esc(lg.map(g => g.name).join(", ")) : "no society"}</div></div></span><span class="chev">›</span></button>`}
       ${Y.enabled() ? `<button data-sheet="history"><span class="lead">${ICONS.inbox}<div><div class="name">What was changed</div><div class="muted small">Every correction, and who made it</div></div></span><span class="chev">›</span></button>` : ""}
       ${handBack ? `<button data-sheet="notme"><span class="lead">${ICONS.x}<div><div class="name">${esc(seat.name)} is not me</div><div class="muted small">Hand the seat back; the card stays with whoever scored it</div></div></span></button>` : ""}
-    </div>`, actions: [...(S.iPlayed(r) || scorer ? [{ label: r.status === "done" ? "Delete this round" : "Discard this round", value: "drop", kind: "danger" }] : []), { label: "Close", value: "no" }] });
+    </div>`, actions: [...(runsCard(r) && !fixtureCard(r) && !r.keptFrom ? [{ label: r.status === "done" ? "Delete this round" : "Discard this round", value: "drop", kind: "danger" }] : []), { label: "Close", value: "no" }] });
   if (v === "details") return detailsSheet(r);
   if (v === "players") return go(`#players/${r.id}`);
   if (v === "attach") return go(`#attach/${r.id}`);
@@ -147,12 +149,14 @@ async function roundMenu(r, c) {
   if (v === "drop") return dropRound(r.id);
   if (v === "notme") {
     if (!await confirmSheet(`${seat.name} is not you?`, "The seat goes back to the card as a name, and this round leaves your rounds and stats.", { label: "Hand it back", danger: true })) return;
-    try { await F.unclaimSeat(r.id, seat.playerId); await Y.pull(); toast("Handed back"); go("#home"); } catch (e) { toast(e.message, 5000); }
+    const here = location.hash;
+    // the pull may already have redrawn this card away, and sent the page home itself
+    try { await F.unclaimSeat(r.id, seat.playerId); await Y.pull(); toast("Handed back"); if (location.hash === here) go("#home"); } catch (e) { toast(e.message, 5000); }
   }
 }
 
 async function detailsSheet(r) {
-  const v = await sheet({ title: "Name and date", body: `<form id="rdet"><label>Name<input name="name" value="${esc(r.name)}"></label><label>Played on<input name="date" type="date" value="${esc(r.date || "")}"></label></form>`,
+  const v = await sheet({ title: "Name and date", body: `<form id="rdet"><label>Name<input name="name" maxlength="80" value="${esc(r.name)}"></label><label>Played on<input name="date" type="date" value="${esc(r.date || "")}"></label></form>`,
     actions: [{ label: "Save", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }],
     onOpen: el => { const f = el.querySelector("#rdet"); const k = () => { window.__rd = { name: f.name.value, date: f.date.value }; }; f.addEventListener("input", k); k(); } });
   const d = window.__rd; window.__rd = null;
@@ -165,6 +169,12 @@ async function historySheet(r, c) {
     onOpen: () => loadHistory(r.id, r, c) });
 }
 
+/**
+ * My seat came off this card by somebody else's hand: leaving keeps a seat with scores, and an event's card is never
+ * left, only taken out of. A seat of mine that came off unscored on any other card may have been me leaving.
+ */
+const takenOff = r => !S.mySeat(r) && (r.removed || []).some(e => !!e.accountId && e.accountId === S.myAccount() && (!!r.eventId || (e.scores || []).some(v => v !== null)));
+
 // ---------------------------------------------------------------- the round page
 export function review(rid, keep = false) {
   const r = S.getRound(rid);
@@ -172,7 +182,12 @@ export function review(rid, keep = false) {
   const c = courseBy(r.course);
   if (!c) return noCourse(r);
   let M, R;
-  try { M = compute(c, S.toModelRound(r)); R = roundRanking(c, { ...S.toModelRound(r), final: r.status === "done" }); } catch (err) {
+  try {
+    M = computeLeaving(c, S.toModelRound(r));
+    const scored = S.toModelRound(r);
+    scored.entries = inSeatOrder(scored.entries, e => e.id);
+    R = roundRanking(c, { ...scored, entries: scored.entries.filter(e => !M.left.some(x => x.id === e.id)), final: r.status === "done" });
+  } catch (err) {
     return page("Card", `<div class="banner warn">${esc(err.message)}</div><a class="btn" href="#players/${rid}">Fix the players</a>`, { back: `#score/${rid}/${S.holeOf(r)}` });
   }
   const scorer = S.isScorer(r);
@@ -190,58 +205,78 @@ export function review(rid, keep = false) {
   const mineOut = groups ? unfinished.filter(e => S.groupOf(e) === myGroup) : unfinished;
   const kinds = S.statsFor(rid);
   const byId = id => r.entries.find(e => e.playerId === id);
+  // two golfers of one name on a card (every erased one is "Removed player") are two people: numbered in the server's seat order
+  const twins = cardTwins(inSeatOrder(S.scoringSeats(r)).map(e => ({ id: e.playerId, name: e.name })));
+  const nm = x => twins.has(x.id) ? `${x.name} (${twins.get(x.id)})` : x.name;
+  // an event's card: whoever runs it changes any seat; a player only their own group's, and nothing once it is done
+  const edits = e => scorer && writesSeat(r, e);
   const chips = e => c.par.map((par, i) => {
     const v = e.scores[i];
     const skip = S.joinsLate(r, e, i);
     const sel = ui.expanded === e.playerId && ui.selHole === i ? "sel" : "";
-    return `<button class="chip ${sel}" data-act="sel-hole" data-pid="${e.playerId}" data-h="${i}" ${skip || !scorer ? "disabled" : ""}><small>${c.first_hole + i}</small>${skip ? `<span class="mk empty">—</span>` : mark(v, par)}</button>`;
+    return `<button class="chip ${sel}" data-act="sel-hole" data-pid="${e.playerId}" data-h="${i}" ${skip || !edits(e) ? "disabled" : ""}><small>${c.first_hole + i}</small>${skip ? `<span class="mk empty">—</span>` : mark(v, par)}</button>`;
   }).join("");
   const editor = e => {
-    if (ui.expanded !== e.playerId || ui.selHole === null || !scorer) return "";
+    if (ui.expanded !== e.playerId || ui.selHole === null || !edits(e)) return "";
     const i = ui.selHole, par = c.par[i], ei = r.entries.indexOf(e);
     return `<div class="editor"><div class="edhead">Hole ${c.first_hole + i} · par ${par}${c.unlisted ? "" : ` · SI ${c.stroke_index[i]}`}</div>
       ${scoreStepper(e, ei, i, par)}${e.role === "team" ? "" : extrasRows(c, e, ei, i, kinds)}</div>`;
   };
-  const oldPens = e => (e.penalties || []).length ? `<div class="pens">${e.penalties.map((p, k) => `<span class="pen">+${p.strokes} on hole ${p.hole}${p.reason ? ` (${esc(p.reason)})` : ""}${scorer ? ` <button data-act="del-pen" data-pid="${e.playerId}" data-k="${k}" aria-label="remove">×</button>` : ""}</span>`).join("")}</div>` : "";
+  const oldPens = e => (e.penalties || []).length ? `<div class="pens">${e.penalties.map((p, k) => `<span class="pen">+${p.strokes} on hole ${p.hole}${p.reason ? ` (${esc(p.reason)})` : ""}${scorer && setsSeat(r, e) ? ` <button data-act="del-pen" data-pid="${e.playerId}" data-k="${k}" aria-label="remove">×</button>` : ""}</span>`).join("")}</div>` : "";
   // a match card counts holes; its strokes and points are not a round anyone played for
   const match = isMatchFormat(fmt) && R.matches.length > 0;
   const holesWon = p => { const e = byId(p.id), k = e && e.side, m = matchWith(R.matches, p.id); return k && m ? m.holes.filter(h => h.counted && h.winner === k).length : "–"; };
   const detail = p => {
     const e = byId(p.id);
     if (!e) return "";
+    // a golfer the board leaves out still has a card to open and correct: gross only, or only the holes when even that cannot be read
+    if (p.bare) return `<div class="card pl ${ui.expanded === e.playerId ? "open" : ""}">
+      <button class="row plain" data-act="expand" data-pid="${e.playerId}"><div class="who"><div><div class="name">${esc(nm(p))}</div><div class="muted small">${esc(p.why)}</div></div></div></button>
+      ${ui.expanded === e.playerId ? `<div class="chips">${chips(e)}</div>${editor(e)}${oldPens(e)}` : ""}</div>`;
     return `<div class="card pl ${ui.expanded === e.playerId ? "open" : ""}">
       <button class="row plain" data-act="expand" data-pid="${e.playerId}">
-        <div class="who"><div><div class="name">${esc(p.name)}${p.penalty_total ? ` <span class="pen">pen +${p.penalty_total}</span>` : ""}</div>
-          <div class="muted small">${match ? "no handicap" : `hcp ${fmtHcp(p.ph)}`}${c.unlisted ? "" : ` · ${esc(p.tee)}`}${p.skipped.some(Boolean) ? ` · from hole ${c.first_hole + p.from_hole - 1}` : ""}${p.filled.some(Boolean) && !match ? ` · ${plural(p.filled.filter(Boolean).length, "hole")} counted ${NO_SCORE}` : ""}</div>${match ? "" : nineLine(M, p)}${p.statline.any ? `<div class="muted small">${esc(statLine(p.statline))}</div>` : ""}</div></div>
-        <div class="nums">${match ? `<span><b class="num">${holesWon(p)}</b><small>holes won</small></span>` : `<span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross${p.topar !== null ? " " + fmtToPar(p.topar) : ""}</small></span>
+        <div class="who"><div><div class="name">${esc(nm(p))}${p.penalty_total ? ` <span class="pen">pen +${p.penalty_total}</span>` : ""}</div>
+          <div class="muted small">${match || p.grossOnly ? "no handicap" : `hcp ${fmtHcp(p.ph)}`}${c.unlisted ? "" : ` · ${esc(p.tee)}`}${p.skipped.some(Boolean) ? ` · from hole ${c.first_hole + p.from_hole - 1}` : ""}${p.filled.some(Boolean) && !match ? ` · ${plural(p.filled.filter(Boolean).length, "hole")} counted ${NO_SCORE}` : ""}</div>${match || p.grossOnly ? "" : nineLine(M, p)}${p.statline.any ? `<div class="muted small">${esc(statLine(p.statline))}</div>` : ""}</div></div>
+        <div class="nums">${match ? `<span><b class="num">${holesWon(p)}</b><small>holes won</small></span>` : p.grossOnly ? `<span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross only</small></span>` : `<span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross${p.topar !== null ? " " + fmtToPar(p.topar) : ""}</small></span>
           <span><b class="num">${p.net === null ? "NR" : p.net}</b><small>net</small></span><span class="${onPoints(fmt) ? "acc" : ""}"><b class="num">${p.pts}</b><small>pts</small></span>`}</div></button>
       ${ui.expanded === e.playerId ? `<div class="chips">${chips(e)}</div>${editor(e)}${oldPens(e)}` : ""}</div>`;
   };
   // the board in the round's own format, then every card underneath it to open and correct
-  const ranking = R.rows.map(x => `<div class="rankrow ${x.place === 1 ? "p1" : ""}" data-flip="${esc(x.id ?? x.name)}"><span class="pos">${x.place ?? "–"}</span><span class="t"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span><span class="v">${esc(x.main)}</span></div>`).join("");
-  const order = fmt === "stableford" ? M.stbl_board : isMatchFormat(fmt) ? M.players : R.rows.map(x => M.players.find(p => p.id === x.id)).filter(Boolean).concat(M.players.filter(p => !R.rows.some(x => x.id === p.id)));
+  // a stroke card ranks on net; a golfer with no handicap has no net, but their strokes stand, as on the live board and the society's gross tables
+  const grossOnly = fmt === "stroke" && M.gross ? M.gross.players.filter(p => p.grossOnly).map(p => ({ place: null, id: p.id ?? p.name, name: p.name,
+    main: p.nr ? "NR" : `gross ${p.gross}`, sub: "no net: needs a handicap index" })) : [];
+  const ranking = [...R.rows, ...grossOnly].map(x => `<div class="rankrow ${x.place === 1 ? "p1" : ""}" data-flip="${esc(x.id ?? x.name)}"><span class="pos">${x.place ? placeText(x) : "–"}</span><span class="t"><b>${esc(nm(x))}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span><span class="v">${esc(x.main)}</span></div>`).join("");
+  const ranked = fmt === "stableford" ? M.stbl_board : isMatchFormat(fmt) ? M.players : R.rows.map(x => M.players.find(p => p.id === x.id)).filter(Boolean).concat(M.players.filter(p => !R.rows.some(x => x.id === p.id)));
+  // then whoever the board left out: off scratch when only a handicap is missing, else just their holes
+  const gross = M.gross ? M.gross.players.filter(p => p.grossOnly && !ranked.some(x => x.id === p.id)) : [];
+  const order = [...ranked, ...gross, ...M.left.filter(x => !ranked.some(p => p.id === x.id) && !gross.some(p => p.id === x.id)).map(x => ({ id: x.id, name: x.name, why: x.why, bare: true }))];
   const missing = unfinished.map(e => {
     const holes = e.scores.map((v, i) => v === null && !S.joinsLate(r, e, i) ? c.first_hole + i : null).filter(x => x !== null);
-    return `<div class="card row warnrow"><div><div class="name">${esc(e.name)}</div><div class="muted small">missing hole${holes.length === 1 ? "" : "s"} ${holes.join(", ")}</div></div>
-      ${scorer ? `<a class="btn small" href="#score/${rid}/${holes[0] - c.first_hole}">Enter</a>` : ""}</div>`;
+    return `<div class="card row warnrow"><div><div class="name">${esc(nm({ id: e.playerId, name: e.name }))}</div><div class="muted small">missing hole${holes.length === 1 ? "" : "s"} ${holes.join(", ")}</div></div>
+      ${edits(e) ? `<a class="btn small" href="#score/${rid}/${holes[0] - c.first_hole}">Enter</a>` : ""}</div>`;
   }).join("");
+  // on a finished card I do not run, only my own card is mine to correct
+  const mineOnly = order.some(p => byId(p.id) && !edits(byId(p.id)));
+  const hint = !order.some(p => byId(p.id) && edits(byId(p.id))) ? "" : mineOnly && lockedCard(r) ? "Tap your card, then a hole, to change your score." : "Tap a player, then a hole, to change a score.";
   const noPar = holesWithoutPar(c);
   const conflicts = scorer && !done ? (ui.conflicts && ui.conflicts[rid]) || [] : [];
   const body = `
-    ${!scorer ? `<div class="banner accent">${S.sharedWithMe().has(rid) ? "Shared with you." : "On your card."} You can look, not change.</div>` : ""}
+    ${!scorer ? `<div class="banner accent">${takenOff(r) ? "You were taken off this card." : S.leftCard(r) ? "You left this card." : S.sharedWithMe().has(rid) ? "Shared with you." : "On your card."} You can look, not change.</div>` : ""}
     ${conflicts.map(x => `<div class="card warnrow conflict"><div><div class="name">Hole ${c.first_hole + x.hole}, ${esc(x.name)}</div><div class="muted small">${esc(x.a.who)} wrote ${x.a.v}, ${esc(x.b.who)} wrote ${x.b.v}. Which is right?</div></div>
       <div class="btnrow"><button class="btn small" data-act="pick" data-pid="${esc(x.pid)}" data-h="${x.hole}" data-v="${x.a.v}">${x.a.v}</button><button class="btn small" data-act="pick" data-pid="${esc(x.pid)}" data-h="${x.hole}" data-v="${x.b.v}">${x.b.v}</button></div></div>`).join("")}
     ${noPar.length ? `<div class="card row warnrow"><div><div class="name">No par yet</div><div class="muted small">hole${noPar.length === 1 ? "" : "s"} ${noPar.map(h => c.first_hole + h).join(", ")}</div></div>
       ${scorer ? `<a class="btn small" href="#score/${rid}/${noPar[0]}">Fill in</a>` : ""}</div>` : ""}
     ${missing ? `<h2>Not finished</h2>${missing}` : ""}
+    ${leftLine(M.left.map(x => twins.has(x.id) ? { ...x, twin: twins.get(x.id) } : x), scorer ? ` <a href="#players/${rid}">Fix the players</a>` : "")}
     ${done && door ? `<div class="sendhead"><h2>${esc(formatLabel(fmt))}</h2><button class="sendlink" data-act="send-img">${esc(door)}</button></div>` : `<h2>${esc(formatLabel(fmt))}${done ? "" : " · as it stands"}</h2>`}
     ${ranking ? `<div class="ranking">${ranking}</div>` : `<p class="muted center">No complete scorecards yet.</p>`}
-    ${order.length ? `<h2>Cards</h2>${scorer ? `<p class="muted small" style="margin:-4px 4px 8px">Tap a player, then a hole, to change a score.</p>` : ""}${order.map(detail).join("")}` : ""}
+    ${order.length ? `<h2>Cards</h2>${hint ? `<p class="muted small" style="margin:-4px 4px 8px">${hint}</p>` : ""}${order.map(detail).join("")}` : ""}
     ${partnerRow(rid) ? `<div class="list" style="margin-top:16px">${partnerRow(rid)}</div>` : ""}`;
   const canSave = M.field && !noPar.length && !conflicts.length;
   const handIn = !groups ? `<button class="btn primary" data-act="save-round" ${canSave ? "" : "disabled"}>Save round</button>`
     : S.mySeat(r) && !S.groupIn(r, myGroup) ? `<button class="btn primary" data-act="sign-group" ${canSave ? "" : "disabled"}>Group ${myGroup}: we're in</button>`
-    : runsCard(r) ? `<button class="btn primary" data-act="close-day">Close the day</button>`
+    // a society fixture's day ends when every group has handed in: its champions need every card signed
+    : runsCard(r) && !fixtureCard(r) ? `<button class="btn primary" data-act="close-day">Close the day</button>`
     : `<button class="btn" disabled>Waiting for ${plural(new Set(r.entries.filter(x => !x.signed).map(S.groupOf)).size, "group")}</button>`;
   const bar = done ? (fresh ? `<button class="btn primary" data-act="send-img">${esc(door)}</button>` : "") : scorer ? `<a class="btn" href="#score/${rid}/${c.n - 1}">‹ Scoring</a>${handIn}` : "";
   page(done ? "Card" : "Check the card", body, { back: done ? "#stats/rounds" : `#score/${rid}/${S.holeOf(r)}`, bar, sub: [fmtDate(r.date), roundName(r), roundPlace(r, c)].filter(Boolean).join(" · "), keepScroll: keep, bell: false,
@@ -257,6 +292,8 @@ export function review(rid, keep = false) {
     if (act === "menu") return roundMenu(r, c);
     if (act === "expand") { ui.expanded = ui.expanded === e.playerId ? null : e.playerId; ui.selHole = null; return review(rid, true); }
     if (!scorer) return;
+    if (["pick", "sel-hole", "inc", "dec", "par", "x-inc", "x-dec", "st-fw", "del-pen"].includes(act) && !(e && edits(e))) return;
+    if (act === "del-pen" && !setsSeat(r, e)) return;
     if (act === "pick") { S.setScore(r, e, Number(b.dataset.h), Number(b.dataset.v)); ui.conflicts[rid] = ui.conflicts[rid].filter(x => !(x.pid === b.dataset.pid && x.hole === Number(b.dataset.h))); return review(rid, true); }
     if (act === "sel-hole") { ui.expanded = e.playerId; ui.selHole = Number(b.dataset.h); return review(rid, true); }
     if (["inc", "dec", "par"].includes(act)) {
@@ -270,7 +307,8 @@ export function review(rid, keep = false) {
     }
     if (act === "x-inc" || act === "x-dec") { statStep(r, e, ui.selHole, b.dataset.k, act === "x-inc" ? 1 : -1, c, kinds); return review(rid, true); }
     if (act === "st-fw") { statTap(r, e, ui.selHole, act, b); return review(rid, true); }
-    if (act === "del-pen") { e.penalties.splice(Number(b.dataset.k), 1); S.saveEntry(r, e); return review(rid, true); }
+    // a new list, never the old one changed in place: the last synced copy shares it, and the change would not be seen (sync.js)
+    if (act === "del-pen") { e.penalties = (e.penalties || []).filter((_, k) => k !== Number(b.dataset.k)); S.saveEntry(r, e); return review(rid, true); }
     if (act === "save-round" || act === "sign-group") {
       if (mineOut.length && !await confirmSheet("Holes with no score", `${plural(mineOut.length, "player")} ${mineOut.length === 1 ? "has" : "have"} holes with no score, which count ${NO_SCORE} strokes each.`, { label: act === "sign-group" ? "Hand it in anyway" : "Save anyway" })) return;
       if (act === "sign-group") S.signGroup(r, myGroup); else { r.status = "done"; S.saveRound(r); }
@@ -278,7 +316,7 @@ export function review(rid, keep = false) {
       if (r.status === "done") ui.justSaved = { rid, shown: false };
       return review(rid);
     }
-    if (act === "close-day") {
+    if (act === "close-day" && !fixtureCard(r)) {
       const out = [...new Set(r.entries.filter(x => !x.signed).map(S.groupOf))];
       if (out.length && !await confirmSheet("Close the day?", `${out.length === 1 ? `Group ${out[0]} has` : `Groups ${out.join(", ")} have`} not handed in. Their cards count as they stand.`, { label: "Close the day" })) return;
       r.status = "done"; S.saveRound(r);
@@ -323,7 +361,7 @@ export function attach(rid) {
   page("Counts for", `
     <p class="muted small">${esc(roundName(r))}: tick the societies this round counts for. Every member sees the table update.</p>
     <div class="card checks">${list || `<p class="muted">No societies yet. Make one below.</p>`}</div>
-    <form id="newg" class="card form open"><h2>New society</h2><label>Name<input name="name" placeholder="e.g. Thursday society" required></label>
+    <form id="newg" class="card form open"><h2>New society</h2><label>Name<input name="name" maxlength="80" placeholder="e.g. Thursday society" required></label>
       <button class="btn" type="submit">Create and add this round</button></form>`,
   { back: backTo, bar: `<a class="btn primary" href="${backTo}">Done ›</a>` });
   bind(ev => {
