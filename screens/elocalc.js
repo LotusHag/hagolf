@@ -5,10 +5,10 @@ import { ELO } from "../model.js";
 import { eloWorking, eloDelta } from "./formats.js";
 
 const STEP_MS = 800, ENTER_MS = 900, LINGER_MS = 1800;
-const NAMES = { points: "Stableford", netmatch: "Net match", match: "Scratch match", gross: "Strokes taken", net: "Net score", played: "Match play" };
-const SHORT = { points: "Stbl", netmatch: "Net", match: "Scratch", gross: "Strokes", net: "Net", played: "Match" };
+const NAMES = { points: "Stableford", gross: "Stroke play", match: "Gross match", net: "Net score", played: "Match play" };
+const SHORT = { points: "Stbl", gross: "Strokes", match: "Match", net: "Net", played: "Match" };
 
-const frac = x => ({ 0.25: "¼", 0.5: "½", 0.75: "¾", 1.5: "1½" })[x] ?? (Number.isInteger(x) ? String(x) : x.toFixed(2));
+const frac = x => ({ 0.25: "¼", 0.5: "½", 0.75: "¾", 1.5: "1½" })[x] ?? String(+x.toFixed(2));
 const sgn = (x, dp) => `${x < 0 ? "−" : "+"}${Math.abs(x).toFixed(dp)}`;
 const rt = x => String(Math.round(x * 10) / 10);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -18,7 +18,7 @@ function verdict(g, me, them) {
   const n = Math.abs(g.d ?? 0), who = g.s === 1 ? me : g.s === 0 ? them : null, lost = g.s === 1 ? them : me;
   if (g.b === "points") return who ? `${who} won by ${plural(n, "point")}` : "level on points";
   if (g.b === "played") return who ? `${who} won ${esc(g.margin || `${n} up`)}` : "halved";
-  if (g.b === "match" || g.b === "netmatch") return who ? `${who} won, ${n} up` : "all square";
+  if (g.b === "match") return who ? `${who} won, ${n} up` : "all square";
   if (g.d === null) return `${who} won: no card from ${lost}`;
   return who ? `${who} won by ${plural(n, "stroke")}` : "level";
 }
@@ -45,14 +45,14 @@ function slides(W, me, nameOf) {
   slide(`${me} v ${them}`, () => {
     if (o.played) {
       const s = step();
-      return `<p class="es-lead">A match play round: one match, on the holes it was won by.</p>
+      return `<p class="es-lead">A match play round: one match, on the holes it was won by${o.games[0].w !== 1 ? `, worth ${frac(o.games[0].w)} of a game here` : ""}.</p>
         <div class="es-big">${sl(s, "", verdict(o.games[0], me, them), " es-txt")}</div>`;
     }
     const G = b => o.games.find(g => g.b === b);
     const rows = [
       { label: "Strokes", a: o.mine.gross, b: o.theirs.gross, g: G("gross") || G("net") },
       { label: "Stableford", a: o.mine.pts, b: o.theirs.pts, g: G("points") },
-      ...(o.holes ? [["netmatch", "Net match"], ["match", "Scratch match"]].map(([k, label]) => ({ label, sub: `holes won, ${o.holes[k].halved} halved`, a: o.holes[k].won, b: o.holes[k].lost, g: G(k) })) : []),
+      ...(o.holes ? [{ label: "Gross match", sub: `holes won, ${o.holes.match.halved} halved`, a: o.holes.match.won, b: o.holes.match.lost, g: G("match") }] : []),
     ];
     const off = rows.some(r => !r.g);
     return `<div class="es-cards"><span></span><b>${me}</b><b>${them}</b>
@@ -177,7 +177,7 @@ function play(root) {
 }
 
 /** Opens the slideshow for one row of a society's Elo table on one day. `rows` names opponents as the table does. */
-export async function eloCalcSheet(C, kind, row, day, rows) {
+export async function eloCalcSheet(C, kind, row, day, rows, title = null) {
   const W = eloWorking(C.Ms, C.members, kind, row.id, day);
   if (!W || !W.cards) return;
   const named = new Map(rows.map(r => [r.id, r.name]));
@@ -185,11 +185,21 @@ export async function eloCalcSheet(C, kind, row, day, rows) {
   const S = slides(W, esc(firstName(row.name)), nameOf);
   let stop = () => {};
   await sheet({
-    title: `${firstName(row.name)}, ${fmtDate(day)}`,
+    title: title || `${firstName(row.name)}, ${fmtDate(day)}`,
     body: `<div class="eshow"><div class="es-stage">${S.map(s => `<section class="es-slide" data-from="${s.from}" data-to="${s.to}"><h4>${s.title}</h4>${s.html}</section>`).join("")}</div>
       <div class="es-nav"><button type="button" class="btn small" data-es="back">‹ Back</button><span class="es-count"></span><button type="button" class="btn small primary" data-es="next">Next ›</button></div></div>`,
     actions: [{ label: "Close", value: "no" }],
     onOpen: el => { stop = play(el); },
   });
   stop();
+}
+
+/** The worked example behind the "i": Isabel's last day in the invented showcase society, never anyone's own rounds. */
+export async function eloDemoSheet(kind = "elo") {
+  const [{ showcaseLeague, showcaseMatch }, { standingsFor }] = await Promise.all([import("../sample.js"), import("./formats.js")]);
+  const L = showcaseLeague(), Ms = [...L.Ms, showcaseMatch()];
+  const Sx = standingsFor(L.g, Ms, L.members, kind);
+  const row = Sx.rows.find(r => r.name.startsWith("Isabel")) || Sx.rows[0];
+  const h = row && row.history.at(-1);
+  if (h) await eloCalcSheet({ Ms, members: L.members }, kind, row, h.date, Sx.rows, `An example: ${firstName(row.name)}'s day`);
 }

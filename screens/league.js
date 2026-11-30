@@ -126,10 +126,14 @@ function boardRow(C, r, move, Sx) {
   const d = move && move.was ? (move.was.has(r.id) ? move.was.get(r.id) - r.place : null) : undefined;
   const arrow = d === undefined ? "" : d === null ? `<i class="mv new">new</i>`
     : d > 0 ? `<i class="mv up">▲${d}</i>` : d < 0 ? `<i class="mv dn">▼${-d}</i>` : `<i class="mv"></i>`;   // held its place: nothing shown, the width kept so the points line up
-  return `<a class="hrow lrow${mine ? " me" : ""}${r.place <= 3 ? " pod" : ""}" href="#league/${C.gid}/p/${esc(r.id)}" data-flip="${esc(r.id)}">
-    <span class="lp num">${placeText(r)}</span>${C.g.showGolfers ? avatar(r.name, "", F.lookOf(r.id)) : ""}
-    <span class="t"><b>${nameHtml(r)}</b><span>${esc(L.sub)}</span></span>
-    ${arrow}<span class="v num">${esc(L.value)}<small class="u">${esc(L.unit)}</small></span></a>`;
+  const cls = `hrow lrow${mine ? " me" : ""}${r.place <= 3 ? " pod" : ""}`, href = `#league/${C.gid}/p/${esc(r.id)}`;
+  const who = `<span class="lp num">${placeText(r)}</span>${C.g.showGolfers ? avatar(r.name, "", F.lookOf(r.id)) : ""}
+    <span class="t"><b>${nameHtml(r)}</b><span>${esc(L.sub)}</span></span>`;
+  const val = `${esc(L.value)}<small class="u">${esc(L.unit)}</small>`;
+  // on an Elo table the score opens how the last day was worked out; the name still goes to the player
+  if (C.kind in ELO_BASIS && r.lastDate) return `<div class="${cls} lsplit" data-flip="${esc(r.id)}"><a class="lrl" href="${href}">${who}</a>
+    ${arrow}<button type="button" class="v num" data-act="elo-calc" data-id="${esc(r.id)}" data-day="${esc(r.lastDate)}" data-kind="${esc(C.kind)}" aria-label="How ${esc(firstName(r.name))}'s last day was worked out">${val}</button></div>`;
+  return `<a class="${cls}" href="${href}" data-flip="${esc(r.id)}">${who}${arrow}<span class="v num">${val}</span></a>`;
 }
 
 /**
@@ -464,11 +468,6 @@ function wireBoard(C, Sx) {
     const act = b.dataset.act;
     if (act === "board-pick") { const v = await formatSheet(C); if (v) { ui.boardOf[C.gid] = v; league(C.gid); } return; }
     if (act === "board-cols") return columnsSheet(C, Sx);
-    if (act === "elo-calc") {
-      const row = Sx.rows.find(r => String(r.id) === b.dataset.id);
-      const { eloCalcSheet } = await import("./elocalc.js");
-      return row && eloCalcSheet(C, C.kind, row, b.dataset.day, Sx.rows);
-    }
     if (act === "new-in-league") return playToday(C);
     if (act === "new-event") return newEvent(C.gid);
     if (act === "claim-me") { try { const r = await F.candidatesOf(C.gid); await claimSheet(C.gid, r.candidates); league(C.gid); } catch (e) { toast(e.message, 5000); } }
@@ -561,14 +560,20 @@ function dayView(C, key) {
   const sheets = c.rounds || [];
   const matches = c.matches || [];
   const teams = teamBoards(c);
+  // on an Elo table each player's change that day sits at the end of their row, and opens how it was worked out
+  const SxE = C.kind in ELO_BASIS && c.date ? standingsFor(C.g, C.Ms, C.members, C.kind) : null;
+  const moved = p => SxE && p.id ? eloMoved(SxE, p.id, String(c.date)) : { side: "", under: "" };
   shell(C.g, c.date ? fmtDate(c.date) : c.name, `
     <section class="inplay"><div class="rule"></div>
       <div class="k">${esc(dayWhere(c) || "The day")}</div>
       <h1>${esc(board[0] ? firstName(board[0].name) : matches[0] && matches[0].leader ? matches[0].sides[matches[0].leader].map(firstName).join(" & ") : matches[0] ? "Halved" : teams[0] ? teamsWon(teams[0]) : "No scores")}</h1>
       <p class="where">${esc([c.date ? fmtDate(c.date) : "", dayField(C, c) ? plural(dayField(C, c), "player") : "", teams.length ? teamCount(teams) : ""].filter(Boolean).join(" · "))}</p></section>
-    ${board.length ? `<div class="rows lboard">${board.map(p => `<${p.id ? "a" : "div"} class="hrow lrow${isMyRow(p, C.me) ? " me" : ""}"${p.id ? ` href="#league/${C.gid}/p/${esc(p.id)}"` : ""}>
-      <span class="lp num">${p.place ? placeText(p) : "–"}</span><span class="t"><b>${nameHtml(p)}</b><span>${esc([p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join(" · "))}</span></span>
-      <span class="v num">${esc(D.value(p))}<small class="u">${esc(D.unit)}</small></span></${p.id ? "a" : "div"}>`).join("")}</div>` : ""}
+    ${board.length ? `<div class="rows lboard">${board.map(p => { const e = moved(p);
+      const inner = `<span class="lp num">${p.place ? placeText(p) : "–"}</span><span class="t"><b>${nameHtml(p)}</b><span>${esc([p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join(" · "))}</span>${e.under}</span>
+      <span class="v num">${esc(D.value(p))}<small class="u">${esc(D.unit)}</small></span>`;
+      const cls = `hrow lrow${isMyRow(p, C.me) ? " me" : ""}`, href = `#league/${C.gid}/p/${esc(p.id)}`;
+      return e.side ? `<div class="${cls} lsplit"><a class="lrl" href="${href}">${inner}</a>${e.side}</div>`
+        : p.id ? `<a class="${cls}" href="${href}">${inner}</a>` : `<div class="${cls}">${inner}</div>`; }).join("")}</div>` : ""}
     ${leftLine(leftOut(sheets, C.members, C.kind, C.Ms))}
     ${board.length || matches.length ? `<div class="sendrow"><button class="sendlink" data-act="send-day">Send the day</button></div>` : ""}
     ${matches.length ? `${sect("Match play")}<div class="rows">${matches.map(m => `<a class="hrow" href="#review/${m.roundId}"><span class="t"><b>${esc(`${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}`)}</b><span>${esc(m.result || m.status)}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}
@@ -1039,6 +1044,13 @@ async function common(C, ev) {
   if (act === "send-table") { await sendTable(C.gid, b.dataset.kind || C.kind); return true; }
   if (act === "board-graph") { await climbSheet(C, b.dataset.kind); return true; }
   if (act === "season") { await seasonSheet(C.g); return true; }
+  if (act === "elo-calc") {
+    const kind = b.dataset.kind || C.kind, Sx = standingsFor(C.g, C.Ms, C.members, kind);
+    const row = Sx.rows.find(r => String(r.id) === b.dataset.id);
+    const { eloCalcSheet } = await import("./elocalc.js");
+    if (row) await eloCalcSheet(C, kind, row, b.dataset.day, Sx.rows);
+    return true;
+  }
   return false;
 }
 

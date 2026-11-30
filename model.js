@@ -1688,17 +1688,17 @@ export function gpStandings(results, memberIds, bestN = 0, table = GP_POINTS, ba
 
 // The rating is the number shown: it starts at 0 and never goes below it. A day is worth K, doubled for a player's first few days.
 export const ELO = { start: 0, k: 40, provisionalDays: 5, provisionalK: 2, scale: 400 };
-// The combined table: half off handicap, half off scratch, so the handicap is not counted twice.
-export const ELO_WEIGHTS = { points: 0.25, netmatch: 0.25, match: 0.5 };
+// The combined table: Stableford and stroke play 80% between them, the gross match 20%; only Stableford reads the handicap.
+export const ELO_WEIGHTS = { points: 0.4, gross: 0.4, match: 0.2 };
 
 /**
  * One pair's verdict in one currency: `s` is 1, ½ or 0 for `pa`, `d` the margin in strokes, points or holes
  * (null when only one of them returned a card, so there is no margin to read). Null when there is no game.
  */
 function eloGame(pa, pb, basis) {
-  if (basis === "match" || basis === "netmatch") {
-    // "match" is strokes taken on each hole, no handicap, as a real match is played; "netmatch" each hole on net
-    const { up, holes } = matchResult(pa, pb, basis === "match" ? "gross" : "net");
+  if (basis === "match") {
+    // strokes taken on each hole, no handicap, as a real match is played
+    const { up, holes } = matchResult(pa, pb, "gross");
     return holes ? { s: up > 0 ? 1 : up < 0 ? 0 : 0.5, d: up } : null;
   }
   if (basis === "points") return { s: pa.pts > pb.pts ? 1 : pa.pts < pb.pts ? 0 : 0.5, d: pa.pts - pb.pts };
@@ -1762,10 +1762,12 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
           duel(pa, pb, Object.entries(weights).map(([b, w]) => ({ ...eloGame(pa, pb, b), w, b })).filter(x => x.s !== undefined));
         }
       }
-      // a match is the one game it was, on the holes it was won by; only the tables built for match play read it
+      // a match is the one game it was, on the holes it was won by; only the tables built for match play read it.
+      // In the combined table it weighs what the match on a card weighs, so a match play day moves a rating far less.
+      const mw = basis === "all" ? ELO_WEIGHTS.match : 1;
       for (const g of basis === "all" || basis === "match" ? matchGames(M, members) : []) {
-        duel(g.a, g.b, [{ s: g.s, d: g.up, w: 1, b: "played", margin: g.match.margin }]);
-        duel(g.b, g.a, [{ s: 1 - g.s, d: -g.up, w: 1, b: "played", margin: g.match.margin }]);
+        duel(g.a, g.b, [{ s: g.s, d: g.up, w: mw, b: "played", margin: g.match.margin }]);
+        duel(g.b, g.a, [{ s: 1 - g.s, d: -g.up, w: mw, b: "played", margin: g.match.margin }]);
       }
       for (const [id, list] of duels) {
         const ra = rows.get(id);
@@ -1777,7 +1779,9 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
         let sum = 0;
         for (const { them, games, a, b } of list) {
           const E = eloExpected(ra.rating, rows.get(them).rating);
-          const w = games.reduce((t, x) => t + x.w, 0);
+          const ws = games.reduce((t, x) => t + x.w, 0);
+          // a card's games share one whole game between them; a match play round keeps its own, smaller weight
+          const w = games.some(x => x.b === "played") ? 1 : ws;
           const shown = [];
           for (const x of games) {
             const v = x.w * eloMargin(x.d) * (x.s - E) / w;
@@ -1789,11 +1793,11 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
             // the two cards as they were handed in, so the working can start from the golf rather than the sums
             const played = games.some(x => x.b === "played");
             const card = p => ({ gross: p.gross ?? null, pts: p.pts ?? null });
-            const holes = !played && a.nets && b.nets ? { netmatch: matchTally(a, b, "net"), match: matchTally(a, b, "gross") } : null;
+            const holes = !played && a.nets && b.nets ? { match: matchTally(a, b, "gross") } : null;
             seen.opponents.push({ id: them, name: rows.get(them).name, rating: rows.get(them).rating, E, games: shown, v: shown.reduce((t, x) => t + x.v, 0),
               played, mine: played ? null : card(a), theirs: played ? null : card(b), holes });
           }
-          const s = games.reduce((t, x) => t + x.w * x.s, 0) / w;
+          const s = games.reduce((t, x) => t + x.w * x.s, 0) / ws;
           if (s > 0.5) ra.won++; else if (s < 0.5) ra.lost++; else ra.drawn++;
         }
         if (seen) { seen.sum = sum; seen.delta = k * sum / list.length; (trace.cards ||= []).push(seen); }

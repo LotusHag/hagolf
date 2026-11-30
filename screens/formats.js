@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and the one place every standings table is computed.
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal } from "../ui.js";
-import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, eloMargin, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
+import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
   matchpts: "Matchplay (Stableford)", soccer: "Football table (stroke)", soccerpts: "Football table (Stableford)",
@@ -32,74 +32,46 @@ export const FORMAT_BLURB = {
   soccerpts: "The same matches on Stableford points, in a football table: 3 for a win, 1 for a draw",
   gp: "Points for where you finish on each card on Stableford points, as in Formula 1: 25 for the win, then 18, 15, 12…",
   gpstroke: "The same points, with the day finished on strokes against par instead, no handicap; no card, no points",
-  elo: "A rating that rises when you beat the players you were out with, more for beating better ones and by more; half with handicap, half without",
+  elo: "A rating that rises when you beat the players you were out with, more for beating better ones and by more; settled on Stableford, stroke play and a gross match",
   elopts: "The same rating, with each pair settled on Stableford points",
   elostroke: "The same rating, with each pair settled on strokes taken, no handicap",
   elomatch: "The same rating, with each pair settled by a match on strokes taken, hole by hole, no handicap",
 };
-// What a game is in each Elo format: who wins it, and what the margin d is counted in.
-const ELO_GAME = {
-  elopts: "A game goes to whoever has more Stableford points, and d is the difference in points.",
-  elostroke: "A game goes to whoever took fewer strokes, with no handicap, and d is the difference in strokes. A card you did not finish loses to everyone who finished theirs, with M = 1.",
-  elomatch: "A game is a match on strokes taken, hole by hole with no handicap, over every hole played rather than stopped once it is decided, and d is the holes up at the end. A hole only one of you finished goes to that player.",
-};
-
 // The tables a match play round registers in. Every other table, and a society with none of these, never sees one.
 export const MATCH_TABLES = ["match", "matchpts", "soccer", "soccerpts", "elo", "elomatch"];
 export const readsMatches = kind => MATCH_TABLES.includes(kind);
-// A match play round is the match that was played, in every table that reads one.
-const MATCH_ROUND = "A match play round counts as the match that was played, with no handicap: each player on one side against each on the other, never a partner, won by whoever won the match. d is the holes it was won by (3&2 counts 3), and the strokes and points on that card count for nothing.";
 
-// The combined table's three games, named as a day's breakdown names them (ELO_PART_NAMES).
-const ELO_THREE = [
-  ["points", "Stableford", "whoever has more Stableford points wins, and d is the difference in points"],
-  ["netmatch", "net match", "a match hole by hole on net strokes, and d is the holes up at the end"],
-  ["match", "scratch match", "a match hole by hole on strokes taken, no handicap, and d is the holes up at the end"],
-];
-const cap = s => s[0].toUpperCase() + s.slice(1);
-const frac = x => ({ 0.25: "¼", 0.5: "½", 0.75: "¾" })[x] ?? String(x);
-const signed = x => `${x < 0 ? "−" : "+"}${Math.abs(x)}`;
+// What settles each game in the one-game Elo tables.
+const ELO_GAME = {
+  elopts: "Each game goes to whoever has more Stableford points.",
+  elostroke: "Each game goes to whoever took fewer strokes, no handicap.",
+  elomatch: "Each game is a match hole by hole on strokes taken, no handicap. A match play round counts as the match played.",
+};
+const ELO_WEIGHT_NAMES = { points: "Stableford", gross: "stroke play", match: "gross match" };
 
-/** The combined table: what the three games are, the formula with their weights, and an example where they disagree. */
-function eloThreeHow(k0) {
-  const w = b => frac(ELO_WEIGHTS[b]);
-  const sum = ELO_THREE.map(([b, name]) => `${w(b)} ${name}`).join(" + ");
-  // won on Stableford by 3, won the net match 3 up, lost the scratch match 1 down
-  const eg = [["points", 3, 1], ["netmatch", 3, 1], ["match", 1, 0]].map(([b, d, R]) => {
-    const M = eloMargin(d), v = ELO_WEIGHTS[b] * M * (R - 0.5);
-    return { name: cap(ELO_THREE.find(x => x[0] === b)[1]), b, M, R, v };
-  });
-  const total = eg.reduce((t, x) => t + x.v, 0), pts = Math.round(k0 * total);
-  return {
-    games: `<p><b>In this table:</b> against each player you play three games at once, each won or lost on its own and each with its own weight:</p>
-<p>${ELO_THREE.map(([b, name, how]) => `<b>${cap(name)}</b> (${w(b)}): ${how}`).join("<br>\n")}</p>
-<p>Both matches run over every hole played rather than stopping once decided, and a hole only one of you finished goes to that player. The two with handicap make up half, the scratch match the other half.</p>`,
-    matchRound: `<p>${MATCH_ROUND} It counts as one whole game, not split three ways.</p>`,
-    formula: `game = M × (R − E)<br>points = K × (${sum}) ÷ N`,
-    letters: { R: "your result in that game", M: "the margin in that game", E: "the same for all three games" },
-    example: `<p><b>For example</b>, two new players in an even game (E = 0.5). You win on Stableford by 3 (M = 1) and the net match 3 up (M = 1), but lose the scratch match 1 down (M = ½):<br>
-${eg.map(x => `${x.name}: ${w(x.b)} × ${frac(x.M)} × (${x.R} − 0.5) = ${signed(x.v)}`).join("<br>\n")}<br>
-${k0} × ${total < 0 ? `(${signed(total)})` : total} ÷ 1 = <b>${signed(pts)}</b> to you. You won two games of three, and the scratch match still took back half of what they earned. Your opponent would lose ${Math.abs(pts)}, but is on 0, so stays on 0.</p>`,
-  };
-}
-
-/** How an Elo table is calculated: the formula first, then what each letter is, then one worked example. */
+/** How an Elo table is worked out, kept short: the day, the formula, a line a letter, and the way into a worked example. */
 function eloHow(kind) {
-  const k = ELO.k, k0 = ELO.k * ELO.provisionalK;
-  const three = kind === "elo" ? eloThreeHow(k0) : null;
-  const L = three ? three.letters : {};
-  return `<p><b>Everyone starts on 0 points and nobody goes below 0.</b> Every day out, you play a game against each of the society's other players on the card.</p>
-${three ? three.games : `<p><b>In this table:</b> ${ELO_GAME[kind]}</p>`}
-${!readsMatches(kind) ? "<p>A match play round does not count in this table.</p>" : three ? three.matchRound : `<p>${MATCH_ROUND}</p>`}
-<p class="elof">${three ? three.formula : "points = K × M × (R − E) ÷ N"}</p>
-<p><b>K</b> ${k} a day, or ${k0} in your first ${ELO.provisionalDays} days while the table finds your level<br>
-<b>R</b> ${L.R || "your result"}: 1 for a win, ½ for a draw, 0 for a loss<br>
-<b>E</b> your chance of winning, ${L.E ? `${L.E}, ` : ""}1 ÷ (1 + 10<sup>(their rating − yours) ÷ ${ELO.scale}</sup>): 50% against an equal, 64% when you are 100 ahead<br>
-<b>M</b> ${L.M || "the margin"}, ln(1 + d) ÷ ln 4, from ½ to 2: winning by 1 counts ½, by 3 counts 1, by 7 counts 1½, by 15 or more counts 2<br>
-<b>N</b> how many players you played that day</p>
-<p>Each game's points are added up for the day. Your points are your rating, the same number E is worked out from: at 0 a losing day costs nothing. Equal points go to the decimals behind them, then to whoever has played more days.</p>
-${three ? three.example : `<p><b>For example</b>, two new players, an even game (E = 0.5), won by 3 (M = 1): ${k0} × 1 × (1 − 0.5) ÷ 1 = <b>+${k0 / 2}</b> to the winner. The loser would lose ${k0 / 2}, but is on 0, so stays on 0.</p>`}`;
+  const all = kind === "elo";
+  const weights = Object.entries(ELO_WEIGHTS).map(([b, w]) => `${ELO_WEIGHT_NAMES[b]} ${w}`).join(", ");
+  return `<p>Every day out you play everyone from the society on the same holes that day, all at once. Each of those games moves your rating; the day is them added up.</p>
+<p class="elof">points = K × ${all ? "Σ w × " : ""}M × (R − E) ÷ N</p>
+<p><b>K</b> ${ELO.k} a day, ${ELO.k * ELO.provisionalK} in your first ${ELO.provisionalDays} days<br>
+${all ? `<b>w</b> what each game counts: ${weights}<br>
+` : ""}<b>M</b> how much you won by, from ½ to 2<br>
+<b>R</b> 1 for a win, ½ for a draw, 0 for a loss<br>
+<b>E</b> how likely you were to win, from both ratings<br>
+<b>N</b> how many players you played</p>
+<p>${all ? `Only Stableford uses the handicap. A match play round counts as one match, worth ${ELO_WEIGHTS.match}.` : ELO_GAME[kind]} Everyone starts on 0 and nobody goes below it.</p>
+<p><button type="button" class="btn small" data-act="elo-demo" data-kind="${kind}">See it worked out ›</button></p>`;
 }
+
+// The worked example opens over whichever sheet holds the button; loaded only when it is asked for.
+globalThis.document?.addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-act=elo-demo]");
+  if (!b) return;
+  const { eloDemoSheet } = await import("./elocalc.js");
+  eloDemoSheet(b.dataset.kind || "elo");
+});
 
 export const FORMAT_NOTES = {
   stableford: "<b>Stroke play.</b> Everyone plays for their own score and nobody plays against anybody: each round gives you your Stableford points and this table adds them up. <b>Rds</b> is rounds played, <b>Wins</b> how often you had the most points on the day, <b>Avg</b> your points per round.",
@@ -312,11 +284,11 @@ export function eloWorking(MsIn, members, kind, id, date) {
 }
 
 // The parts of a day's Elo, in the order ELO_GAME explains them.
-const ELO_PART_NAMES = { points: "Stableford", netmatch: "net match", match: "scratch match", net: "net score", gross: "strokes taken", played: "the match" };
+const ELO_PART_NAMES = { points: "Stableford", gross: "stroke play", match: "gross match", net: "net score", played: "the match" };
 
 /**
  * Where one day's rating change came from: each part as whole points that add up to the change shown, by
- * largest remainder, so "+4 Stableford · +7 scratch match" never sums to something the board does not say.
+ * largest remainder, so "+4 Stableford · +7 gross match" never sums to something the board does not say.
  * Parts that come to 0 are left out. A day the floor at 0 cut short says so, rather than adding up wrong.
  */
 export function eloDay(h) {
