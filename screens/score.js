@@ -9,7 +9,7 @@ import { page, bind, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firs
 import { handicapFor, scratchFor, stableford } from "../model.js";
 import { scoreStepper, extrasRows, ptsSoFar, mark } from "../pad.js";
 import { statTap, statStep, seedStats } from "./extras.js";
-import { dropRound, inviteSheet, pchOf } from "./players.js";
+import { dropRound, inviteSheet, pchOf, statsPick } from "./players.js";
 import { formatLabel, liveBoard, pointsHidden } from "./home.js";
 import { nameHtml } from "./formats.js";
 import { writesSeat, setsSeat, runsEventCard, runsCard, hasBye, fixtureCard, lockedCard } from "./event.js";
@@ -188,19 +188,17 @@ async function penaltySheet(r, c, h) {
 }
 
 async function menuSheet(r, c, h) {
-  const mine = S.mySeat(r);
   const v = await sheet({ title: roundName(r), body: `<div class="list">
       ${lockedCard(r) ? "" : `<button data-sheet="players"><span class="lead">${ICONS.people}<div><div class="name">Players, sides and handicaps</div></div></span><span class="chev">›</span></button>`}
       ${!runsEventCard(r) || fixtureCard(r) ? "" : `<button data-sheet="invite"><span class="lead">${ICONS.link}<div><div class="name">Invite to this card</div><div class="muted small">They score with you, live</div></div></span><span class="chev">›</span></button>`}
-      ${mine ? `<button data-sheet="track"><span class="lead">${ICONS.chart}<div><div class="name">${mine.trackStats ? "Stop keeping my putts and the rest" : "Keep my putts and the rest"}</div></div></span></button>` : ""}
       ${Mo.isMatchFormat(r.format) ? "" : `<button data-sheet="pts"><span class="lead">${ICONS.settings}<div><div class="name">${pointsHidden(r) ? "Show Stableford points" : "Hide Stableford points"}</div><div class="muted small">On this phone; the card still keeps them</div></div></span></button>`}
       ${penaltyTakers(r, h).length ? `<button data-sheet="pen"><span class="lead">${ICONS.plus}<div><div class="name">Penalty strokes on hole ${c.first_hole + h}</div><div class="muted small">For a breach found after the hole</div></div></span><span class="chev">›</span></button>` : ""}
       <button data-sheet="card"><span class="lead">${ICONS.card}<div><div class="name">The whole card</div></div></span><span class="chev">›</span></button>
       <button data-sheet="live"><span class="lead">${ICONS.trophy}<div><div class="name">${r.live ? "Live board is on" : "Show it on a live board"}</div><div class="muted small">For the people at home and the clubhouse screen</div></div></span><span class="chev">›</span></button>
-    </div>`, actions: [...(runsCard(r) && !fixtureCard(r) && !r.keptFrom ? [{ label: "Discard this round", value: "drop", kind: "danger" }] : []), { label: "Close", value: "no" }] });
+    </div>${statsPick(r, true)}`, actions: [...(runsCard(r) && !fixtureCard(r) && !r.keptFrom ? [{ label: "Discard this round", value: "drop", kind: "danger" }] : []), { label: "Close", value: "no" }] });
   if (v === "players") return go(`#players/${r.id}`);
   if (v === "invite") return inviteSheet(r);
-  if (v === "track") { S.setTrackStats(r, mine, !mine.trackStats); return score(r.id, S.holeOf(r)); }
+  if (v && v.startsWith("stats-")) { S.setCardStats(r, v.slice(6)); return score(r.id, S.holeOf(r)); }
   if (v === "pts") { S.setSetting("hidePoints", !S.state.settings.hidePoints); return score(r.id, S.holeOf(r)); }
   if (v === "pen") { await penaltySheet(r, c, h); return score(r.id, h); }
   if (v === "card") return go(`#review/${r.id}`);

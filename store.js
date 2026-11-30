@@ -719,9 +719,15 @@ export const imageSize = () => IMAGE_SIZES.includes(imageChoice().size) ? imageC
  */
 export const cardKeepsStats = r => r.entries.some(e => e.trackStats);
 
-/** Whose putts and the rest this card keeps: "off", "me", "all", or "some" when picked player by player. */
+// "everyone" on an event's card I do not run is my group: the server keeps the flag on no other seat (scope.js GROUP_KEEPS)
+export function statsSeats(r) {
+  const mine = mySeat(r);
+  return r.eventId && !runsHere(r) && mine ? r.entries.filter(e => groupOf(e) === groupOf(mine)) : r.entries;
+}
+
+/** Whose putts and the rest these seats keep: "off", "me", "all", or "some" when picked player by player. */
 export function cardStatsWho(r) {
-  const people = r.entries.filter(e => e.role !== "team"), on = people.filter(e => e.trackStats), mine = mySeat(r);
+  const people = statsSeats(r).filter(e => e.role !== "team"), on = people.filter(e => e.trackStats), mine = mySeat(r);
   if (!on.length) return "off";
   if (on.length < people.length) return on.length === 1 && mine && mine.trackStats ? "me" : "some";
   // on a card with only me on it, "me" and "everyone" look alike: the last answer on this phone tells them apart
@@ -730,7 +736,7 @@ export function cardStatsWho(r) {
 
 export function setCardStats(r, who) {
   const mine = mySeat(r);
-  for (const e of r.entries) { const on = who === "all" || who === "me" && e === mine; if (!!e.trackStats !== on) setTrackStats(r, e, on); }
+  for (const e of statsSeats(r)) { const on = who === "all" || who === "me" && e === mine; if (!!e.trackStats !== on) setTrackStats(r, e, on); }
   state.settings.statsEveryone = who === "all";
   // the score screen would otherwise switch my seat back to what Stats I keep says
   state.settings.trackAsked = { ...(state.settings.trackAsked || {}), [r.id]: 1 };

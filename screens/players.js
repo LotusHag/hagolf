@@ -127,10 +127,11 @@ function countsPick(r) {
 }
 
 /** Whose putts, fairways and the rest this card keeps, in one row; "Me" only when I have a seat on it. */
-function statsPick(r, who) {
-  const ws = [["off", "Nobody"], ...(S.mySeat(r) ? [["me", "Me"]] : []), ["all", "Everyone"]];
+export function statsPick(r, inSheet = false) {
+  const who = S.cardStatsWho(r), seats = S.statsSeats(r);
+  const ws = [["off", "Nobody"], ...(S.mySeat(r) ? [["me", "Me"]] : []), ["all", seats.length === r.entries.length ? "Everyone" : "My group"]];
   return `<div class="efield statswho"><span class="flab">Putts, fairways and the rest for</span><div class="eseg">${ws.map(([w, label]) =>
-    `<button data-act="statswho" data-w="${w}" class="${who === w ? "on" : ""}" aria-pressed="${who === w}">${label}</button>`).join("")}</div></div>`;
+    `<button ${inSheet ? `data-sheet="stats-${w}"` : `data-act="statswho" data-w="${w}"`} class="${who === w ? "on" : ""}" aria-pressed="${who === w}">${label}</button>`).join("")}</div></div>`;
 }
 
 // ---------------------------------------------------------------- the screen
@@ -215,7 +216,7 @@ export function players(rid, only = 0, keep = false) {
     ${rows || `<p class="muted center small">Nobody in this group.</p>`}`
     : `
     ${fixtureCard(r) ? `<p class="optline"><span>${esc(opts)}</span></p>` : `<button class="optline" data-act="options"><span>${esc(opts)}</span><span class="chev">›</span></button>`}
-    ${statsPick(r, who)}
+    ${statsPick(r)}
     ${rows || `<p class="muted center small">Nobody yet.</p>`}
     ${(r.eventId && !runsEventCard(r)) || fixtureCard(r) ? "" : `<div class="btnrow"><button class="btn" data-act="add">+ Add player</button>${runsEventCard(r) ? `<button class="btn" data-act="invite">Invite to this card</button>` : ""}</div>`}
     ${dropBtn(r)}`,

@@ -1025,13 +1025,14 @@ export async function resync() {
 // ---------------------------------------------------------------- live: one card watched over a socket
 // The socket carries no data, only "it moved"; the phone then reads that one card since its last look. A phone
 // with no socket (offline, or a Worker without live rooms) falls back to pulling every 20 seconds while it watches.
-const live = { id: null, ws: null, ts: "1970", open: false, retry: 0, timer: null };
+const live = { id: null, ws: null, ts: "1970", open: false, retry: 0, timer: null, busy: null, again: false, soon: null };
 sync.live = live;
 
 async function pullRound(id) {
   if (!sync.config || !A.signedIn()) return false;
   let out;
   try { out = await A.api(`/round/${encodeURIComponent(id)}/since?ts=${encodeURIComponent(live.ts)}`); } catch (e) { return false; }
+  if (live.id !== id) return false;   // the phone moved to another card meanwhile: its stamp is not this one's
   let changed = false;
   const dirty = holding();
   for (const table of ["rounds", "round_entries", "scores", "hole_stats", "round_members"]) {
@@ -1046,6 +1047,18 @@ async function pullRound(id) {
   return changed;
 }
 
+// One read of the watched card at a time; nudges that land meanwhile make one more read after it, not one each.
+function pullLive() {
+  if (live.busy) { live.again = true; return; }
+  if (!live.id) return;
+  live.busy = pullRound(live.id).finally(() => { live.busy = null; if (live.again) { live.again = false; pullLive(); } });
+}
+
+// A save pushes each table on its own, so one tap nudges several times: a second gathers them into one read.
+function nudged() {
+  if (!live.soon) live.soon = setTimeout(() => { live.soon = null; pullLive(); }, 1000);
+}
+
 function connect() {
   clearTimeout(live.timer);
   if (!live.id || !sync.config || !A.signedIn() || typeof WebSocket === "undefined") return;
@@ -1055,8 +1068,8 @@ function connect() {
     let ws;
     try { ws = new WebSocket(url); } catch (e) { return; }
     live.ws = ws;
-    ws.onopen = () => { live.open = true; live.retry = 0; pullRound(live.id); };
-    ws.onmessage = ev => { if (ev.data !== "pong") pullRound(live.id); };
+    ws.onopen = () => { live.open = true; live.retry = 0; pullLive(); };
+    ws.onmessage = ev => { if (ev.data !== "pong") nudged(); };
     ws.onclose = () => {
       live.open = false;
       if (live.ws !== ws || !live.id) return;
@@ -1072,7 +1085,7 @@ export function watchRound(id) {
   if (live.ws) { const ws = live.ws; live.ws = null; try { ws.close(); } catch (e) { /* already */ } }
   clearTimeout(live.timer);
   Object.assign(live, { id: id || null, open: false, retry: 0, ts: "1970" });
-  if (id) { pullRound(id); connect(); }
+  if (id) { pullLive(); connect(); }
 }
 
 let lastFull = 0;
@@ -1093,7 +1106,7 @@ export function start() {
   sync.timer = setInterval(() => {
     if (document.visibilityState !== "visible") return;
     if (Date.now() - lastFull >= 120000) { lastFull = Date.now(); pushAndPull(); }
-    else if (live.id && !live.open) { push(); pullRound(live.id); }
+    else if (live.id && !live.open) { push(); pullLive(); }
   }, 20000);
 }
 
