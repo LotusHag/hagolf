@@ -1690,9 +1690,9 @@ export function gpStandings(results, memberIds, bestN = 0, table = GP_POINTS, ba
 // player's days add up: `ramp` is [days played before it ends, K], then `k` for good.
 export const ELO = { start: 0, k: 40, ramp: [[5, 80], [10, 60]], scale: 400 };
 export const eloK = played => (ELO.ramp.find(([n]) => played < n) || [0, ELO.k])[1];
-// The combined table: Stableford and stroke play 80% between them, the net and the gross match 20%; the handicap counts
-// in Stableford and the net match, so it helps without deciding everything.
-export const ELO_WEIGHTS = { points: 0.4, gross: 0.4, netmatch: 0.1, match: 0.1 };
+// The combined table: Stableford 0.5 and stroke play 0.3, the net and the gross match 0.1 each; the handicap counts in
+// Stableford and the net match, so it helps without deciding everything.
+export const ELO_WEIGHTS = { points: 0.5, gross: 0.3, netmatch: 0.1, match: 0.1 };
 
 /**
  * One pair's verdict in one currency: `s` is 1, ½ or 0 for `pa`, `d` the margin in strokes, points or holes
