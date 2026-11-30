@@ -2,7 +2,7 @@
 // player's total, everyone else, then the day. Each slide fills its numbers in, then the next one comes.
 import { esc, sheet, firstName, fmtDate } from "../ui.js";
 import { ELO } from "../model.js";
-import { eloWorking, eloDelta, eloKDays } from "./formats.js";
+import { eloWorking, eloDelta } from "./formats.js";
 
 const STEP_MS = 800, ENTER_MS = 900, LINGER_MS = 1800;
 const NAMES = { points: "Stableford", gross: "Stroke play", netmatch: "Net match", match: "Gross match", net: "Net score", played: "Match play" };
@@ -124,7 +124,7 @@ function slides(W, me, nameOf) {
       return `${W.cards.length > 1 ? `<p class="es-lead">Card ${ci + 1}</p>` : ""}
         <div class="es-lets">
           <div>Everything added up = ${sl(sS, "", sgn(c.sum, 3))}</div>
-          <div><b>K</b> = ${sl(kS, "K", c.k)} <small>${(d => d ? `${me}'s ${d[1]}` : "a day")(c.k > ELO.k && eloKDays.find(([k]) => k === c.k))}</small></div>
+          <div><b>K</b> = ${sl(kS, "K", c.k)} <small>a day, every day</small></div>
           <div><b>N</b> = ${sl(nS, "N", c.N)} <small>${plural(golf, "player")}${mp ? ` and ${plural(mp, "match play round")}` : ""}</small></div>
         </div>
         <p class="elof">K × total ÷ N = ${sl(fS, "K", c.k)} × ${sl(fS, "total", sgn(c.sum, 3))} ÷ ${sl(fS, "N", c.N)} = ${sl(pS, "", sgn(c.delta, 2), " sl-ans")}</p>`;

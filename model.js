@@ -1686,10 +1686,9 @@ export function gpStandings(results, memberIds, bestN = 0, table = GP_POINTS, ba
   return { rows: out, rounds: cards, bestN, table, basis };
 }
 
-// The rating is the number shown: it starts at 0 and never goes below it. A day is worth K, which steps down as a
-// player's days add up: `ramp` is [days played before it ends, K], then `k` for good.
-export const ELO = { start: 0, k: 40, ramp: [[5, 80], [10, 60]], scale: 400 };
-export const eloK = played => (ELO.ramp.find(([n]) => played < n) || [0, ELO.k])[1];
+// The rating is the number shown: it starts at 0 and never goes below it. Every day is worth the same K; a newcomer
+// needs no bigger one, since beating players rated far above already moves them most (E).
+export const ELO = { start: 0, k: 100, scale: 400 };
 // The combined table: Stableford 0.5 and stroke play 0.3, the net and the gross match 0.1 each; the handicap counts in
 // Stableford and the net match, so it helps without deciding everything.
 export const ELO_WEIGHTS = { points: 0.5, gross: 0.3, netmatch: 0.1, match: 0.1 };
@@ -1792,7 +1791,7 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
       }
       for (const [id, list] of duels) {
         const ra = rows.get(id);
-        const k = eloK(ra.played);
+        const k = ELO.k;
         // the same sum as one number, kept apart by the currency each game was settled in, so a day can say where it was won
         if (!parts.has(id)) parts.set(id, {});
         const split = parts.get(id);
@@ -1839,7 +1838,7 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
     }
   }
   // alone on every card is nobody played, as in the match tables
-  const out = [...rows.values()].filter(r => r.played).map(r => ({ ...r, provisional: eloK(r.played) > ELO.k }));
+  const out = [...rows.values()].filter(r => r.played);
   // equal whole points go to the unrounded rating, then to whoever has played more
   out.sort((a, b) => b.score - a.score || b.rating - a.rating || b.played - a.played || a.name.localeCompare(b.name));
   placeDown(out, r => [-r.score, -r.rating, -r.played]);

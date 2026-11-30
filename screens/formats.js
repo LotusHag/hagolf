@@ -51,8 +51,6 @@ const ELO_WEIGHT_NAMES = { points: "Stableford", gross: "stroke play", netmatch:
 const ELO_TYPICAL_WORDS = { points: n => `${n} Stableford points`, gross: n => `${n} strokes`, match: n => `${n} holes` };
 // a normal win in the games this table plays, as the M line names it
 const typical = kind => (kind === "elo" ? ["points", "gross", "match"] : [ELO_BASIS[kind]]).map(b => ELO_TYPICAL_WORDS[b](ELO_TYPICAL[b])).join(", ");
-/** Each raised K with the days it covers: [80, "first 5 days"], [60, "days 6 to 10"]. */
-export const eloKDays = ELO.ramp.map(([n, k], i) => [k, i ? `days ${ELO.ramp[i - 1][0] + 1} to ${n}` : `first ${n} days`]);
 
 /** How an Elo table is worked out, kept short: the day, the formula, a line a letter, and the way into a worked example. */
 function eloHow(kind) {
@@ -60,7 +58,7 @@ function eloHow(kind) {
   const weights = Object.entries(ELO_WEIGHTS).map(([b, w]) => `${ELO_WEIGHT_NAMES[b]} ${w}`).join(", ");
   return `<p>Every day out you play everyone from the society on the same holes that day, all at once. Each of those games moves your rating; the day is them added up.</p>
 <p class="elof">points = K × ${all ? "Σ w × " : ""}M × (R − E) ÷ N</p>
-<p><b>K</b> ${eloKDays.map(([k, d]) => `${k} for your ${d}`).join(", ")}, then ${ELO.k} a day<br>
+<p><b>K</b> ${ELO.k} a day, every day<br>
 ${all ? `<b>w</b> what each game counts: ${weights}<br>
 ` : ""}<b>M</b> how much you won by, against a normal win: ${typical(kind)}, half that on a nine; from ½ to 2, a little less when the favourite wins<br>
 <b>R</b> 1 for a win, ½ for a draw, 0 for a loss<br>
