@@ -1,12 +1,12 @@
 // The ways a league is scored, in words, and the one place every standings table is computed.
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal } from "../ui.js";
-import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
+import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, majorsStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
   matchpts: "Matchplay (Stableford)", soccer: "Football table (stroke)", soccerpts: "Football table (Stableford)",
   gp: "Grand Prix (Stableford)", gpstroke: "Grand Prix (stroke)",
-  elo: "Elo rating", elopts: "Elo (Stableford)", elostroke: "Elo (stroke)", elomatch: "Elo (matchplay)" };
+  elo: "Elo rating", elopts: "Elo (Stableford)", elostroke: "Elo (stroke)", elomatch: "Elo (matchplay)", majors: "Majors" };
 export const GP_BASIS = { gp: "points", gpstroke: "gross" };
 // every match table not on Stableford goes hole by hole on strokes taken, never on handicap
 export const MATCH_BASIS = { match: "gross", matchpts: "points", soccer: "gross", soccerpts: "points" };
@@ -22,7 +22,7 @@ export const basisRow = b => H2H_BASES.find(x => x[0] === b) || H2H_BASES[0];
 export const basisUnit = b => b === "points" ? "points" : b === "gross" ? "gross strokes" : "net strokes";
 export const FORMAT_MODE = { stableford: "Stroke play", stroke: "Stroke play", gp: "Stroke play", gpstroke: "Stroke play",
   match: "Match play", matchpts: "Match play", soccer: "Match play", soccerpts: "Match play",
-  elo: "Rating", elopts: "Rating", elostroke: "Rating", elomatch: "Rating" };
+  elo: "Rating", elopts: "Rating", elostroke: "Rating", elomatch: "Rating", majors: "Stroke play" };
 export const FORMAT_BLURB = {
   stableford: "Everyone's Stableford points added up; most points wins",
   stroke: "Everyone's strokes against par added up, no handicap; lowest wins",
@@ -36,6 +36,7 @@ export const FORMAT_BLURB = {
   elopts: "The same rating, with each pair settled on Stableford points",
   elostroke: "The same rating, with each pair settled on strokes taken, no handicap",
   elomatch: "The same rating, with each pair settled by a match on strokes taken, hole by hole, no handicap",
+  majors: "Every day is a major with two trophies, the most Stableford points and the fewest strokes; the table counts trophies",
 };
 // The tables a match play round registers in. Every other table, and a society with none of these, never sees one.
 export const MATCH_TABLES = ["match", "matchpts", "soccer", "soccerpts", "elo", "elomatch"];
@@ -89,6 +90,7 @@ export const FORMAT_NOTES = {
   elopts: eloHow("elopts"),
   elostroke: eloHow("elostroke"),
   elomatch: eloHow("elomatch"),
+  majors: "<b>Stroke play.</b> Every day this society plays is a major with two trophies: the Stableford trophy for the most points, and the gross trophy for the fewest strokes taken, with no handicap. Equal scores are settled on countback; golfers level on all of it both take the trophy. The table counts trophies, then Stableford trophies, then majors played.",
 };
 
 const forKind = (Ms, kind) => readsMatches(kind) ? Ms : Ms.filter(M => !isMatchFormat(M.format));
@@ -174,6 +176,7 @@ function tableFor(g, Ms, members, kind) {
   if (kind in GP_BASIS) return gpStandings(Ms, members, g.bestN, GP_POINTS, GP_BASIS[kind]);
   if (kind in MATCH_BASIS) return matchStandings(Ms, members, kind.startsWith("soccer") ? 3 : 2, 1, MATCH_BASIS[kind]);
   if (kind in ELO_BASIS) return eloStandings(Ms, members, ELO_BASIS[kind]);
+  if (kind === "majors") return majorsStandings(Ms, members);
   return standings(Ms, members, g.bestN);
 }
 
@@ -233,6 +236,7 @@ export function standingValue(kind, r) {
   if (kind in ELO_BASIS) return `${Math.round(r.score)} pts`;
   if (kind === "stroke") return r.played ? fmtParAvg(r.counted) : "–";
   if (kind in MATCH_BASIS) return `${r.points} pts`;
+  if (kind === "majors") return plural(r.counted, "trophy", "trophies");
   return `${r.counted} pts`;
 }
 
@@ -260,6 +264,8 @@ export function boardLine(kind, r, g) {
     return { value: fmtParAvg(r.counted), unit,
       sub: `${cards(r.played)}${g.bestN ? ` · ${fmtParAvg(r.avg)} over all` : ""}${r.wins ? ` · ${plural(r.wins, "win")}` : ""}${nr}` };
   }
+  if (kind === "majors") return { value: String(r.counted), unit: r.counted === 1 ? "trophy" : "trophies",
+    sub: `${plural(r.played, "major")}${r.counted ? ` · ${r.stbl} Stableford · ${r.gross} gross` : ""}` };
   if (kind in GP_BASIS) {
     const nr = r.nr ? ` · ${r.nr} scored nothing` : "";
     return { value: String(r.counted), unit: g.bestN ? `best ${g.bestN}` : "pts",
@@ -273,6 +279,7 @@ export function boardLine(kind, r, g) {
 export const tieWords = kind => kind === "stroke" ? "Equal averages go to whoever has more rounds with a score, then the best round."
   : kind in MATCH_BASIS ? "Equal points go to more holes up, then more matches won."
   : kind in GP_BASIS ? "Equal points go to more wins, then the best day."
+  : kind === "majors" ? "Equal trophies go to more Stableford trophies, then more majors played."
   : "Equal totals go to the higher average, then the best round.";
 
 /** The value a table is actually ordered on, so the screen can tell when two rows were split on countback. */
@@ -356,6 +363,8 @@ export function standingsTable(kind, Sx, g, me, cls = "") {
   if (!rows.length) return `<p class="muted center">Nothing to rank yet.</p>`;
   if (kind === "stableford") return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Rds</th><th>Wins</th><th>Best</th><th>Avg</th><th>${g.bestN ? `Best ${g.bestN}` : "Points"}</th></tr></thead>
     <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best}</td><td>${fix(r.avg)}</td><td class="acc">${r.counted}</td></tr>`).join("")}</tbody></table>`;
+  if (kind === "majors") return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Majors</th><th>Stableford</th><th>Gross</th><th>Trophies</th></tr></thead>
+    <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}</td><td>${r.played}</td><td>${r.stbl}</td><td>${r.gross}</td><td class="acc">${r.counted}</td></tr>`).join("")}</tbody></table>`;
   if (kind in GP_BASIS) return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Rds</th><th>Wins</th><th>Best</th><th>Avg</th><th>${g.bestN ? `Best ${g.bestN}` : "Points"}</th></tr></thead>
     <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}${r.nr ? ` <span class="muted small">(${r.nr} NR)</span>` : ""}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best}</td><td>${fix(r.avg)}</td><td class="acc">${r.counted}</td></tr>`).join("")}</tbody></table>`;
   if (kind in ELO_BASIS) return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>Days</th><th>W</th><th>D</th><th>L</th><th>Peak</th><th>Last</th><th>Pts</th></tr></thead>

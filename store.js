@@ -1071,7 +1071,7 @@ export function myMembership(leagueId) {
   return state.leagueMembers.find(m => !m.deleted && m.league_id === leagueId && m.account_id === me) || null;
 }
 
-export const FORMATS = ["stableford", "stroke", "match", "matchpts", "soccer", "soccerpts", "gp", "gpstroke", "elo", "elopts", "elostroke", "elomatch"];
+export const FORMATS = ["stableford", "stroke", "majors", "match", "matchpts", "soccer", "soccerpts", "gp", "gpstroke", "elo", "elopts", "elostroke", "elomatch"];
 export const cleanFormats = f => { const x = Array.isArray(f) ? [...new Set(f)].filter(k => FORMATS.includes(k)) : []; return x.length ? x : ["stableford"]; };
 
 export function createLeague(name, bestN = 0, createdBy = null, formats = ["stableford"]) {

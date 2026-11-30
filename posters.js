@@ -646,6 +646,7 @@ export const STANDINGS_TITLES = {
   matchpts: "Matchplay standings, Stableford", soccer: "League table", soccerpts: "League table, Stableford",
   gp: "Grand Prix standings", gpstroke: "Grand Prix standings, stroke play",
   elo: "Elo ratings", elopts: "Elo ratings, Stableford", elostroke: "Elo ratings, stroke play", elomatch: "Elo ratings, matchplay",
+  majors: "Roll of honour",
 };
 
 /**
@@ -704,6 +705,15 @@ export function standingsPoster(S, group, T, kind = "stableford") {
     right = `Elo rating
 ${how}`;
     tiles = [[rows.length, "players"], [rounds.length, "rounds"], [lead, "the leader", T.ACCENT]];
+  } else if (kind === "majors") {
+    cols = [pos, col("Player", 1.15, 4.6, dName, "left"),
+      num("Majors", 4.6, 5.6, r => String(r.played)), num("Stableford", 5.7, 7.0, r => String(r.stbl)),
+      num("Gross", 7.1, 8.1, r => String(r.gross)),
+      col("Trophies", 8.2, 9.95, dVal(r => String(r.counted), 22, (r, T) => T.ACCENT, "display"))];
+    total = ["Trophies", r => String(r.counted)];
+    pairs = r => [["majors", r.played], ["Stableford", r.stbl], ["gross", r.gross]];
+    right = "A Stableford and a gross trophy each major";
+    tiles = [[rows.length, "players"], [rounds.length, "majors"], [rows.length ? rows[0].counted : 0, "the leader", T.ACCENT]];
   } else if (kind === "gp" || kind === "gpstroke") {
     const maxPts = Math.max(1, ...rows.map(r => r.counted));
     const scaleMax = 25 * Math.ceil((maxPts + 1) / 25);

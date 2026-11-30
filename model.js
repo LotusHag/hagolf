@@ -1686,6 +1686,36 @@ export function gpStandings(results, memberIds, bestN = 0, table = GP_POINTS, ba
   return { rows: out, rounds: cards, bestN, table, basis };
 }
 
+/**
+ * A society of majors: every day is a major with two trophies, the Stableford one on points and the gross one on
+ * strokes taken (off `M.gross`, so a golfer without a handicap can still win it), each settled on countback; golfers
+ * level on all of it both take it. The table counts trophies, then Stableford trophies, then majors played.
+ */
+export function majorsStandings(results, memberIds) {
+  const members = memberSet(memberIds);
+  const rows = new Map();
+  const row = p => {
+    if (!rows.has(p.id)) rows.set(p.id, { id: p.id, name: p.name, days: new Set(), stbl: 0, gross: 0, pts: [] });
+    const r = rows.get(p.id);
+    r.name = p.name;
+    return r;
+  };
+  const cards = leagueCards(results);
+  const crown = (M, basis, field) => {
+    const { order, nr, key } = gpBoard(M, members, basis);
+    for (const p of [...order, ...nr]) row(p).days.add(M.key ?? M.id);
+    sharedPlaces(order, key).forEach((x, i) => { if (x.place === 1) row(order[i])[field] += 1; });
+    return order;
+  };
+  for (const M of cards) for (const p of crown(M, "points", "stbl")) row(p).pts.push(p.pts);
+  for (const M of leagueCards(results.map(M => M.gross ? { ...M.gross, id: M.id } : M))) crown(M, "gross", "gross");
+  const out = [...rows.values()].map(({ days, pts, ...r }) => ({ ...r, played: days.size, wins: r.stbl + r.gross,
+    counted: r.stbl + r.gross, best: pts.length ? Math.max(...pts) : 0, avg: pts.length ? sum(pts) / pts.length : 0 }));
+  out.sort((a, b) => b.counted - a.counted || b.stbl - a.stbl || b.played - a.played || a.name.localeCompare(b.name));
+  placeDown(out, r => [-r.counted, -r.stbl, -r.played]);
+  return { rows: out, rounds: cards, bestN: 0 };
+}
+
 // The rating is the number shown: it starts at 0 and never goes below it. Every day is worth the same K; a newcomer
 // needs no bigger one, since beating players rated far above already moves them most (E).
 export const ELO = { start: 0, k: 100, scale: 400 };

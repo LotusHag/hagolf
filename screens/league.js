@@ -524,16 +524,17 @@ const teamCount = Ts => plural(Ts.reduce((n, T) => n + T.rows.length, 0), "team"
 function daysView(C) {
   const cards = leagueCards(C.Ms).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   const upcoming = comingUp().filter(r => r.leagueId === C.gid);
+  const ranked = (k, c) => { const D = dayBoard(k, c); return [D, numbered(dayPlaces(D, D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date))), C.Ms)]; };
+  const winLine = ([D, board]) => { const won = dayWinners(board); return board[0] ? `${won.length > 1 ? won.slice(0, 2).map(p => firstName(p.name)).join(" & ") : firstName(board[0].name)} ${D.value(board[0])} ${D.unit}` : ""; };
   const row = c => {
-    const D = dayBoard(C.kind, c);
-    const board = numbered(dayPlaces(D, D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date))), C.Ms);
-    const top = board[0], won = dayWinners(board);
+    const [D, board] = ranked(C.kind, c);
+    const top = board[0];
     const mine = C.me ? board.find(p => isMyRow(p, C.me)) : null;
     const matches = (c.matches || []).map(matchSentence);
     const teams = top ? [] : teamBoards(c);
     return `<a class="hrow" href="#league/${C.gid}/day/${cardKey(c)}">
       <span class="t"><b>${esc(c.date ? fmtDate(c.date) : c.name)}</b>
-        <span>${esc([dayWhere(c), top ? `${won.length > 1 ? won.slice(0, 2).map(p => firstName(p.name)).join(" & ") : firstName(top.name)} ${D.value(top)} ${D.unit}` : teams.length ? `${teamsWon(teams[0])} ${teams[0].rows[0].main}` : "", dayField(C, c) ? plural(dayField(C, c), "player") : teams.length ? teamCount(teams) : "", ...matches].filter(Boolean).join(" · "))}</span></span>
+        <span>${esc([dayWhere(c), top ? winLine([D, board]) : "", C.kind === "majors" && top ? winLine(ranked("stroke", c)) : teams.length ? `${teamsWon(teams[0])} ${teams[0].rows[0].main}` : "", dayField(C, c) ? plural(dayField(C, c), "player") : teams.length ? teamCount(teams) : "", ...matches].filter(Boolean).join(" · "))}</span></span>
       ${mine ? `<span class="v num">${esc(D.value(mine))}<small class="u">${esc(D.unit)}</small></span>` : `<span class="chev">›</span>`}</a>`;
   };
   shell(C.g, C.g.name, `
@@ -554,8 +555,13 @@ function daysView(C) {
 function dayView(C, key) {
   const c = dayCard(leagueCards(C.Ms), key || "");   // router.js has already decoded it
   if (!c) return go(`#league/${C.gid}/days`);
-  const D = dayBoard(C.kind, c);
-  const board = numbered(dayPlaces(D, D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date))), C.Ms);
+  const rank = D => numbered(dayPlaces(D, D.rows.filter(p => p.id === null || memberSet(C.members).has(p.id, c.date))), C.Ms);
+  // a major is won twice, so it shows both boards: the Stableford one, then the gross one
+  const boards = (C.kind === "majors" ? [["Stableford", "stableford"], ["Gross", "stroke"]] : [["", C.kind]]).map(([title, k]) => {
+    const D = dayBoard(k, c);
+    return { title, D, board: rank(D) };
+  });
+  const { D, board } = boards[0];
   const move = sinceLast(C.g, C.Ms, C.members, C.kind);
   const isLast = move && String(move.last.key ?? move.last.id) === String(c.key ?? c.id);
   // the table moves by the date, not the card: every card of the last date shows what that date did, and says so
@@ -571,12 +577,12 @@ function dayView(C, key) {
       <div class="k">${esc(dayWhere(c) || "The day")}</div>
       <h1>${esc(board[0] ? firstName(board[0].name) : matches[0] && matches[0].leader ? matches[0].sides[matches[0].leader].map(firstName).join(" & ") : matches[0] ? "Halved" : teams[0] ? teamsWon(teams[0]) : "No scores")}</h1>
       <p class="where">${esc([c.date ? fmtDate(c.date) : "", dayField(C, c) ? plural(dayField(C, c), "player") : "", teams.length ? teamCount(teams) : ""].filter(Boolean).join(" · "))}</p></section>
-    ${board.length ? `<div class="rows lboard">${board.map(p => { const e = moved(p);
+    ${boards.map(({ title, D, board }) => board.length ? `${title ? sect(title) : ""}<div class="rows lboard">${board.map(p => { const e = moved(p);
       const inner = `<span class="lp num">${p.place ? placeText(p) : "–"}</span><span class="t"><b>${nameHtml(p)}</b><span>${esc([p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join(" · "))}</span>${e.under}</span>
       <span class="v num">${esc(D.value(p))}<small class="u">${esc(D.unit)}</small></span>`;
       const cls = `hrow lrow${isMyRow(p, C.me) ? " me" : ""}`, href = `#league/${C.gid}/p/${esc(p.id)}`;
       return e.side ? `<div class="${cls} lsplit"><a class="lrl" href="${href}">${inner}</a>${e.side}</div>`
-        : p.id ? `<a class="${cls}" href="${href}">${inner}</a>` : `<div class="${cls}">${inner}</div>`; }).join("")}</div>` : ""}
+        : p.id ? `<a class="${cls}" href="${href}">${inner}</a>` : `<div class="${cls}">${inner}</div>`; }).join("")}</div>` : "").join("")}
     ${leftLine(leftOut(sheets, C.members, C.kind, C.Ms))}
     ${board.length || matches.length ? `<div class="sendrow"><button class="sendlink" data-act="send-day">Send the day</button></div>` : ""}
     ${matches.length ? `${sect("Match play")}<div class="rows">${matches.map(m => `<a class="hrow" href="#review/${m.roundId}"><span class="t"><b>${esc(`${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}`)}</b><span>${esc(m.result || m.status)}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}
