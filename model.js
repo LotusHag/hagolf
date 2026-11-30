@@ -1716,7 +1716,7 @@ function eloGame(pa, pb, basis) {
 }
 
 // The margin that counts as a typical win (M = 1) in each game, over 18 holes; a nine expects half of it.
-export const ELO_TYPICAL = { points: 4, gross: 6, net: 6, netmatch: 2, match: 2, played: 2 };
+export const ELO_TYPICAL = { points: 4, gross: 3.5, net: 3.5, netmatch: 2, match: 2, played: 2 };
 
 /**
  * How much a margin counts. `d` is read against the game's typical margin for the holes played, on a log curve from
