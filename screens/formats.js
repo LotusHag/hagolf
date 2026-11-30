@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and the one place every standings table is computed.
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal } from "../ui.js";
-import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
+import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
   matchpts: "Matchplay (Stableford)", soccer: "Football table (stroke)", soccerpts: "Football table (Stableford)",
@@ -32,7 +32,7 @@ export const FORMAT_BLURB = {
   soccerpts: "The same matches on Stableford points, in a football table: 3 for a win, 1 for a draw",
   gp: "Points for where you finish on each card on Stableford points, as in Formula 1: 25 for the win, then 18, 15, 12…",
   gpstroke: "The same points, with the day finished on strokes against par instead, no handicap; no card, no points",
-  elo: "A rating that rises when you beat the players you were out with, more for beating better ones and by more; settled on Stableford, stroke play and a gross match",
+  elo: "A rating that rises when you beat the players you were out with, more for beating better ones and by more; settled on Stableford, stroke play, a net and a gross match",
   elopts: "The same rating, with each pair settled on Stableford points",
   elostroke: "The same rating, with each pair settled on strokes taken, no handicap",
   elomatch: "The same rating, with each pair settled by a match on strokes taken, hole by hole, no handicap",
@@ -47,7 +47,12 @@ const ELO_GAME = {
   elostroke: "Each game goes to whoever took fewer strokes, no handicap.",
   elomatch: "Each game is a match hole by hole on strokes taken, no handicap. A match play round counts as the match played.",
 };
-const ELO_WEIGHT_NAMES = { points: "Stableford", gross: "stroke play", match: "gross match" };
+const ELO_WEIGHT_NAMES = { points: "Stableford", gross: "stroke play", netmatch: "net match", match: "gross match" };
+const ELO_TYPICAL_WORDS = { points: n => `${n} Stableford points`, gross: n => `${n} strokes`, match: n => `${n} holes` };
+// a normal win in the games this table plays, as the M line names it
+const typical = kind => (kind === "elo" ? ["points", "gross", "match"] : [ELO_BASIS[kind]]).map(b => ELO_TYPICAL_WORDS[b](ELO_TYPICAL[b])).join(", ");
+/** Each raised K with the days it covers: [80, "first 5 days"], [60, "days 6 to 10"]. */
+export const eloKDays = ELO.ramp.map(([n, k], i) => [k, i ? `days ${ELO.ramp[i - 1][0] + 1} to ${n}` : `first ${n} days`]);
 
 /** How an Elo table is worked out, kept short: the day, the formula, a line a letter, and the way into a worked example. */
 function eloHow(kind) {
@@ -55,13 +60,13 @@ function eloHow(kind) {
   const weights = Object.entries(ELO_WEIGHTS).map(([b, w]) => `${ELO_WEIGHT_NAMES[b]} ${w}`).join(", ");
   return `<p>Every day out you play everyone from the society on the same holes that day, all at once. Each of those games moves your rating; the day is them added up.</p>
 <p class="elof">points = K × ${all ? "Σ w × " : ""}M × (R − E) ÷ N</p>
-<p><b>K</b> ${ELO.k} a day, ${ELO.k * ELO.provisionalK} in your first ${ELO.provisionalDays} days<br>
+<p><b>K</b> ${eloKDays.map(([k, d]) => `${k} for your ${d}`).join(", ")}, then ${ELO.k} a day<br>
 ${all ? `<b>w</b> what each game counts: ${weights}<br>
-` : ""}<b>M</b> how much you won by, from ½ to 2<br>
+` : ""}<b>M</b> how much you won by, against a normal win: ${typical(kind)}, half that on a nine; from ½ to 2, a little less when the favourite wins<br>
 <b>R</b> 1 for a win, ½ for a draw, 0 for a loss<br>
 <b>E</b> how likely you were to win, from both ratings<br>
 <b>N</b> how many players you played</p>
-<p>${all ? `Only Stableford uses the handicap. A match play round counts as one match, worth ${ELO_WEIGHTS.match}.` : ELO_GAME[kind]} Everyone starts on 0 and nobody goes below it.</p>
+<p>${all ? `Stableford and the net match use the handicap; stroke play and the gross match do not. A match play round counts as one match, worth ${+(ELO_WEIGHTS.netmatch + ELO_WEIGHTS.match).toFixed(2)}.` : ELO_GAME[kind]} Everyone starts on 0 and nobody goes below it.</p>
 <p><button type="button" class="btn small" data-act="elo-demo" data-kind="${kind}">See it worked out ›</button></p>`;
 }
 
@@ -284,7 +289,7 @@ export function eloWorking(MsIn, members, kind, id, date) {
 }
 
 // The parts of a day's Elo, in the order ELO_GAME explains them.
-const ELO_PART_NAMES = { points: "Stableford", gross: "stroke play", match: "gross match", net: "net score", played: "the match" };
+const ELO_PART_NAMES = { points: "Stableford", gross: "stroke play", netmatch: "net match", match: "gross match", net: "net score", played: "the match" };
 
 /**
  * Where one day's rating change came from: each part as whole points that add up to the change shown, by

@@ -1686,33 +1686,52 @@ export function gpStandings(results, memberIds, bestN = 0, table = GP_POINTS, ba
   return { rows: out, rounds: cards, bestN, table, basis };
 }
 
-// The rating is the number shown: it starts at 0 and never goes below it. A day is worth K, doubled for a player's first few days.
-export const ELO = { start: 0, k: 40, provisionalDays: 5, provisionalK: 2, scale: 400 };
-// The combined table: Stableford and stroke play 80% between them, the gross match 20%; only Stableford reads the handicap.
-export const ELO_WEIGHTS = { points: 0.4, gross: 0.4, match: 0.2 };
+// The rating is the number shown: it starts at 0 and never goes below it. A day is worth K, which steps down as a
+// player's days add up: `ramp` is [days played before it ends, K], then `k` for good.
+export const ELO = { start: 0, k: 40, ramp: [[5, 80], [10, 60]], scale: 400 };
+export const eloK = played => (ELO.ramp.find(([n]) => played < n) || [0, ELO.k])[1];
+// The combined table: Stableford and stroke play 80% between them, the net and the gross match 20%; the handicap counts
+// in Stableford and the net match, so it helps without deciding everything.
+export const ELO_WEIGHTS = { points: 0.4, gross: 0.4, netmatch: 0.1, match: 0.1 };
 
 /**
  * One pair's verdict in one currency: `s` is 1, ½ or 0 for `pa`, `d` the margin in strokes, points or holes
  * (null when only one of them returned a card, so there is no margin to read). Null when there is no game.
  */
 function eloGame(pa, pb, basis) {
-  if (basis === "match") {
-    // strokes taken on each hole, no handicap, as a real match is played
-    const { up, holes } = matchResult(pa, pb, "gross");
-    return holes ? { s: up > 0 ? 1 : up < 0 ? 0 : 0.5, d: up } : null;
+  if (basis === "match" || basis === "netmatch") {
+    // "match" is strokes taken on each hole, no handicap, as a real match is played; "netmatch" each hole on net
+    const { up, holes } = matchResult(pa, pb, basis === "match" ? "gross" : "net");
+    return holes ? { s: up > 0 ? 1 : up < 0 ? 0 : 0.5, d: up, n: pa.nets.length } : null;
   }
-  if (basis === "points") return { s: pa.pts > pb.pts ? 1 : pa.pts < pb.pts ? 0 : 0.5, d: pa.pts - pb.pts };
+  const n = (pa.scores || pa.nets || []).length || 18;
+  if (basis === "points") return { s: pa.pts > pb.pts ? 1 : pa.pts < pb.pts ? 0 : 0.5, d: pa.pts - pb.pts, n };
   // "gross" is strokes taken, handicaps ignored, so it does not repeat the Stableford table's handicap;
   // "net" stays for anything older that asks for it. One card is one loop, so neither needs par taken off.
   const field = basis === "gross" ? "gross" : "net";
   const na = pa[field] ?? null, nb = pb[field] ?? null;
   if (na === null && nb === null) return null;
-  if (na === null || nb === null) return { s: na === null ? 0 : 1, d: null };
-  return { s: na < nb ? 1 : na > nb ? 0 : 0.5, d: nb - na };
+  if (na === null || nb === null) return { s: na === null ? 0 : 1, d: null, n };
+  return { s: na < nb ? 1 : na > nb ? 0 : 0.5, d: nb - na, n };
 }
 
-// A one-shot win counts half a typical one, three is typical, fifteen or more counts double; a draw is as close as one shot.
-export const eloMargin = d => d === null ? 1 : Math.min(2, Math.log(1 + Math.max(Math.abs(d), 1)) / Math.log(4));
+// The margin that counts as a typical win (M = 1) in each game, over 18 holes; a nine expects half of it.
+export const ELO_TYPICAL = { points: 4, gross: 6, net: 6, netmatch: 2, match: 2, played: 2 };
+
+/**
+ * How much a margin counts. `d` is read against the game's typical margin for the holes played, on a log curve from
+ * ½ (a draw or a narrow win) to 2 (five times typical or more). `lead` is the winner's rating minus the loser's: a
+ * favourite winning big is what the ratings expected, an underdog winning big is not, so M shrinks or grows by
+ * 2.2 / (lead / 1000 + 2.2), as FiveThirtyEight's football ratings do, with the lead held to ±1000.
+ */
+export function eloMarginParts(d, basis = "points", holes = 18, lead = 0) {
+  if (d === null) return { t: null, m: 1, f: 1, M: 1 };
+  const t = (ELO_TYPICAL[basis] ?? 4) * (holes || 18) / 18;
+  const m = Math.min(2, Math.max(0.5, Math.log(1 + 3 * Math.abs(d) / t) / Math.log(4)));
+  const f = 2.2 / (Math.max(-1000, Math.min(1000, lead)) * 0.001 + 2.2);
+  return { t, m, f, M: m * f };
+}
+export const eloMargin = (...a) => eloMarginParts(...a).M;
 export const eloExpected = (ra, rb) => 1 / (1 + 10 ** ((rb - ra) / ELO.scale));
 
 /**
@@ -1763,15 +1782,16 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
         }
       }
       // a match is the one game it was, on the holes it was won by; only the tables built for match play read it.
-      // In the combined table it weighs what the match on a card weighs, so a match play day moves a rating far less.
-      const mw = basis === "all" ? ELO_WEIGHTS.match : 1;
+      // In the combined table it weighs what a card's two matches weigh together, so a match play day moves a rating far less.
+      const mw = basis === "all" ? ELO_WEIGHTS.netmatch + ELO_WEIGHTS.match : 1;
       for (const g of basis === "all" || basis === "match" ? matchGames(M, members) : []) {
-        duel(g.a, g.b, [{ s: g.s, d: g.up, w: mw, b: "played", margin: g.match.margin }]);
-        duel(g.b, g.a, [{ s: 1 - g.s, d: -g.up, w: mw, b: "played", margin: g.match.margin }]);
+        const n = (g.match.holes || []).length || 18;
+        duel(g.a, g.b, [{ s: g.s, d: g.up, n, w: mw, b: "played", margin: g.match.margin }]);
+        duel(g.b, g.a, [{ s: 1 - g.s, d: -g.up, n, w: mw, b: "played", margin: g.match.margin }]);
       }
       for (const [id, list] of duels) {
         const ra = rows.get(id);
-        const k = ELO.k * (ra.played < ELO.provisionalDays ? ELO.provisionalK : 1);
+        const k = eloK(ra.played);
         // the same sum as one number, kept apart by the currency each game was settled in, so a day can say where it was won
         if (!parts.has(id)) parts.set(id, {});
         const split = parts.get(id);
@@ -1783,17 +1803,19 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
           // a card's games share one whole game between them; a match play round keeps its own, smaller weight
           const w = games.some(x => x.b === "played") ? 1 : ws;
           const shown = [];
+          const gap = ra.rating - rows.get(them).rating;
           for (const x of games) {
-            const v = x.w * eloMargin(x.d) * (x.s - E) / w;
+            const P = eloMarginParts(x.d, x.b, x.n, x.s === 1 ? gap : x.s === 0 ? -gap : 0);
+            const v = x.w * P.M * (x.s - E) / w;
             sum += v;
             split[x.b] = (split[x.b] || 0) + k * v / list.length;
-            if (seen) shown.push({ b: x.b, w: x.w / w, s: x.s, d: x.d, M: eloMargin(x.d), v, margin: x.margin ?? null });
+            if (seen) shown.push({ b: x.b, w: x.w / w, s: x.s, d: x.d, n: x.n, t: P.t, m: P.m, f: P.f, M: P.M, v, margin: x.margin ?? null });
           }
           if (seen) {
             // the two cards as they were handed in, so the working can start from the golf rather than the sums
             const played = games.some(x => x.b === "played");
             const card = p => ({ gross: p.gross ?? null, pts: p.pts ?? null });
-            const holes = !played && a.nets && b.nets ? { match: matchTally(a, b, "gross") } : null;
+            const holes = !played && a.nets && b.nets ? { netmatch: matchTally(a, b, "net"), match: matchTally(a, b, "gross") } : null;
             seen.opponents.push({ id: them, name: rows.get(them).name, rating: rows.get(them).rating, E, games: shown, v: shown.reduce((t, x) => t + x.v, 0),
               played, mine: played ? null : card(a), theirs: played ? null : card(b), holes });
           }
@@ -1816,7 +1838,7 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
     }
   }
   // alone on every card is nobody played, as in the match tables
-  const out = [...rows.values()].filter(r => r.played).map(r => ({ ...r, provisional: r.played < ELO.provisionalDays }));
+  const out = [...rows.values()].filter(r => r.played).map(r => ({ ...r, provisional: eloK(r.played) > ELO.k }));
   // equal whole points go to the unrounded rating, then to whoever has played more
   out.sort((a, b) => b.score - a.score || b.rating - a.rating || b.played - a.played || a.name.localeCompare(b.name));
   placeDown(out, r => [-r.score, -r.rating, -r.played]);

@@ -2,11 +2,12 @@
 // player's total, everyone else, then the day. Each slide fills its numbers in, then the next one comes.
 import { esc, sheet, firstName, fmtDate } from "../ui.js";
 import { ELO } from "../model.js";
-import { eloWorking, eloDelta } from "./formats.js";
+import { eloWorking, eloDelta, eloKDays } from "./formats.js";
 
 const STEP_MS = 800, ENTER_MS = 900, LINGER_MS = 1800;
-const NAMES = { points: "Stableford", gross: "Stroke play", match: "Gross match", net: "Net score", played: "Match play" };
-const SHORT = { points: "Stbl", gross: "Strokes", match: "Match", net: "Net", played: "Match" };
+const NAMES = { points: "Stableford", gross: "Stroke play", netmatch: "Net match", match: "Gross match", net: "Net score", played: "Match play" };
+const UNITS = { points: "points", gross: "strokes", net: "strokes", netmatch: "holes", match: "holes", played: "holes" };
+const SHORT = { points: "Stbl", gross: "Strokes", netmatch: "Net", match: "Gross", net: "Net", played: "Match" };
 
 const frac = x => ({ 0.25: "¼", 0.5: "½", 0.75: "¾", 1.5: "1½" })[x] ?? String(+x.toFixed(2));
 const sgn = (x, dp) => `${x < 0 ? "−" : "+"}${Math.abs(x).toFixed(dp)}`;
@@ -18,7 +19,7 @@ function verdict(g, me, them) {
   const n = Math.abs(g.d ?? 0), who = g.s === 1 ? me : g.s === 0 ? them : null, lost = g.s === 1 ? them : me;
   if (g.b === "points") return who ? `${who} won by ${plural(n, "point")}` : "level on points";
   if (g.b === "played") return who ? `${who} won ${esc(g.margin || `${n} up`)}` : "halved";
-  if (g.b === "match") return who ? `${who} won, ${n} up` : "all square";
+  if (g.b === "match" || g.b === "netmatch") return who ? `${who} won, ${n} up` : "all square";
   if (g.d === null) return `${who} won: no card from ${lost}`;
   return who ? `${who} won by ${plural(n, "stroke")}` : "level";
 }
@@ -52,7 +53,7 @@ function slides(W, me, nameOf) {
     const rows = [
       { label: "Strokes", a: o.mine.gross, b: o.theirs.gross, g: G("gross") || G("net") },
       { label: "Stableford", a: o.mine.pts, b: o.theirs.pts, g: G("points") },
-      ...(o.holes ? [{ label: "Gross match", sub: `holes won, ${o.holes.match.halved} halved`, a: o.holes.match.won, b: o.holes.match.lost, g: G("match") }] : []),
+      ...(o.holes ? [["netmatch", "Net match"], ["match", "Gross match"]].map(([k, label]) => ({ label, sub: `holes won, ${o.holes[k].halved} halved`, a: o.holes[k].won, b: o.holes[k].lost, g: G(k) })) : []),
     ];
     const off = rows.some(r => !r.g);
     return `<div class="es-cards"><span></span><b>${me}</b><b>${them}</b>
@@ -74,12 +75,16 @@ function slides(W, me, nameOf) {
 
   for (const g of o.games) {
     slide(NAMES[g.b] || g.b, () => {
-      const rS = step(), mS = step(), wS = g.w !== 1 ? step() : 0, fS = step(), vS = step();
-      const d = g.d === null ? null : Math.max(Math.abs(g.d), 1);
+      const leans = g.d !== null && Math.abs(g.f - 1) > 0.005;
+      const rS = step(), mS = step(), lS = leans ? step() : 0, wS = g.w !== 1 ? step() : 0, fS = step(), vS = step();
+      const d = g.d === null ? null : Math.abs(g.d), raw = d === null ? 1 : Math.log(1 + 3 * d / g.t) / Math.log(4);
+      const unit = UNITS[g.b] || "";
       return `<p class="es-lead">${verdict(g, me, them)}</p>
         <div class="es-lets">
           <div><b>R</b> = ${sl(rS, "R", R(g.s))} <small>${Rword(g.s)} for ${me}</small></div>
-          <div><b>M</b> = ${d === null ? `${sl(mS, "M", "1")} <small>no margin with a card missing</small>` : `ln(1 + ${sl(mS, "d", d)}) ÷ ln 4 = ${sl(mS, "M", frac(g.M))} <small>${Math.log(1 + d) / Math.log(4) > 2 ? "what it was won by, at most 2" : "what it was won by"}</small>`}</div>
+          <div><b>M</b> = ${d === null ? `${sl(mS, "M", "1")} <small>no margin with a card missing</small>`
+            : `ln(1 + 3 × ${sl(mS, "d", d)} ÷ ${sl(mS, "t", frac(g.t))}) ÷ ln 4 = ${sl(mS, "M", frac(leans ? g.m : g.M))} <small>won by d; ${frac(g.t)} ${unit} is a normal win${g.n !== 18 ? ` on ${g.n} holes` : ""}${raw > 2 ? ", and 2 is the most" : raw < 0.5 ? ", and ½ the least" : ""}</small>`}</div>
+          ${leans ? `<div>× ${sl(lS, "", frac(g.f))} = <b>${sl(lS, "", frac(g.M))}</b> <small>${g.f < 1 ? "the favourite won, so it counts a little less" : "the underdog won, so it counts a little more"}</small></div>` : ""}
           ${wS ? `<div><b>w</b> = ${sl(wS, "w", frac(g.w))} <small>its share of the game</small></div>` : ""}
           <div><b>E</b> = ${o.E.toFixed(2)} <small>from the slide before</small></div>
         </div>
@@ -116,7 +121,7 @@ function slides(W, me, nameOf) {
       return `${W.cards.length > 1 ? `<p class="es-lead">Card ${ci + 1}</p>` : ""}
         <div class="es-lets">
           <div>Everything added up = ${sl(sS, "", sgn(c.sum, 3))}</div>
-          <div><b>K</b> = ${sl(kS, "K", c.k)} <small>${c.k > ELO.k ? `doubled in ${me}'s first ${ELO.provisionalDays} days` : "a day"}</small></div>
+          <div><b>K</b> = ${sl(kS, "K", c.k)} <small>${(d => d ? `${me}'s ${d[1]}` : "a day")(c.k > ELO.k && eloKDays.find(([k]) => k === c.k))}</small></div>
           <div><b>N</b> = ${sl(nS, "N", c.N)} <small>${plural(golf, "player")}${mp ? ` and ${plural(mp, "match play round")}` : ""}</small></div>
         </div>
         <p class="elof">K × total ÷ N = ${sl(fS, "K", c.k)} × ${sl(fS, "total", sgn(c.sum, 3))} ÷ ${sl(fS, "N", c.N)} = ${sl(pS, "", sgn(c.delta, 2), " sl-ans")}</p>`;

@@ -8,7 +8,7 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import { brandField } from "./partner.js";
 import { page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, sectRaw, tip, h2tip, infoBtn, sheet, confirmSheet, shareLink, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, onDesk, courseTitle, courseBy } from "../ui.js";
-import { headToHead, leagueCards, leagueStats, fmtToPar, fmtIndex, memberSet, golfersOf, isMatchFormat, isTeamFormat, computeLeaving, roundRanking, dayCard, inSeatOrder } from "../model.js";
+import { headToHead, leagueCards, leagueStats, fix, fmtToPar, fmtIndex, memberSet, golfersOf, isMatchFormat, isTeamFormat, computeLeaving, roundRanking, dayCard, inSeatOrder } from "../model.js";
 import { ANIMALS, FIELDS, choices, crestOf, crestKey, swatchOf, isCrest } from "../avatar.js";
 import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, FORMAT_NOTES, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, dayBoard, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayPlaces, dayWinners, nameHtml, numbered } from "./formats.js";
 import { leagueStatsBody, leaguePlayerBody, basisSheetBody, h2hParts, honourSheet, honoursPage } from "./stats.js";
@@ -149,8 +149,11 @@ function stateOfPlay(C, Sx) {
   if (!b || !b.played) lead = `${esc(firstName(a.name))} is the only player with a card`;
   else {
     const d = Math.abs(decidingValue(C.kind, a) - decidingValue(C.kind, b));
+    // stroke play ranks on per-18 averages: the gap is the difference of the two figures the table shows
+    const shown = Math.abs(Math.round(fix(a.counted) * 10) - Math.round(fix(b.counted) * 10));
+    const gap = C.kind !== "stroke" ? String(d) : `${shown ? (shown / 10).toFixed(1) : "less than 0.1"} per 18`;
     lead = d === 0 ? `${esc(firstName(a.name))} leads ${esc(firstName(b.name))} on countback`
-      : `${esc(firstName(a.name))} leads by ${d}`;
+      : `${esc(firstName(a.name))} leads by ${gap}`;
   }
   const you = mine || !b ? "" : ` ${plural(Sx.rows.length, "player")} have a card.`;
   return `<p class="story">${lead}.${you}</p>`;
