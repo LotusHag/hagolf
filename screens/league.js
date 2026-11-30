@@ -167,7 +167,7 @@ function eloMoved(Sx, id, day) {
   const E = eloDay(h);
   const words = [...E.parts.map(([name, v]) => `${eloDelta(v)} ${name}`), ...(E.floored ? ["held at 0"] : [])].join(" · ");
   const dir = E.change > 0 ? " up" : E.change < 0 ? " dn" : "";
-  return { side: `<span class="dv${dir}">${eloDelta(E.change)}</span>`, under: words ? `<small>${esc(words)}</small>` : "" };
+  return { side: `<button type="button" class="dv${dir}" data-act="elo-calc" data-id="${esc(id)}" data-day="${esc(day)}" aria-label="How ${esc(firstName(r.name))} got ${eloDelta(E.change)}">${eloDelta(E.change)}</button>`, under: words ? `<small>${esc(words)}</small>` : "" };
 }
 
 /** The day the league last played, as the whole field that walked it rather than one group's sheet. */
@@ -464,6 +464,11 @@ function wireBoard(C, Sx) {
     const act = b.dataset.act;
     if (act === "board-pick") { const v = await formatSheet(C); if (v) { ui.boardOf[C.gid] = v; league(C.gid); } return; }
     if (act === "board-cols") return columnsSheet(C, Sx);
+    if (act === "elo-calc") {
+      const row = Sx.rows.find(r => String(r.id) === b.dataset.id);
+      const { eloCalcSheet } = await import("./elocalc.js");
+      return row && eloCalcSheet(C, C.kind, row, b.dataset.day, Sx.rows);
+    }
     if (act === "new-in-league") return playToday(C);
     if (act === "new-event") return newEvent(C.gid);
     if (act === "claim-me") { try { const r = await F.candidatesOf(C.gid); await claimSheet(C.gid, r.candidates); league(C.gid); } catch (e) { toast(e.message, 5000); } }

@@ -1529,17 +1529,22 @@ const roundValue = (p, basis) => basis === "points" ? -p.pts : roundScore(p, bas
  * A hole only one of them returned goes to the other. Returns holes up for a (negative = b up).
  */
 export function matchResult(pa, pb, basis = "net") {
-  let up = 0, holes = 0;
+  const t = matchTally(pa, pb, basis);
+  return { up: t.won - t.lost, holes: t.won + t.halved + t.lost };
+}
+
+/** The holes of one match as a's won, halved and lost (see `matchResult`). */
+export function matchTally(pa, pb, basis = "net") {
+  let won = 0, halved = 0, lost = 0;
   for (let h = 0; h < pa.nets.length; h++) {
     const na = pa.nets[h] === null, nb = pb.nets[h] === null;
     if (na && nb) continue;
-    holes++;
-    if (na) { up--; continue; }
-    if (nb) { up++; continue; }
+    if (na) { lost++; continue; }
+    if (nb) { won++; continue; }
     const x = holeValue(pa, h, basis), y = holeValue(pb, h, basis);
-    if (x < y) up++; else if (y < x) up--;
+    if (x < y) won++; else if (y < x) lost++; else halved++;
   }
-  return { up, holes };
+  return { won, halved, lost };
 }
 
 /**
@@ -1719,8 +1724,11 @@ export const eloExpected = (ra, rb) => 1 / (1 + 10 ** ((rb - ra) / ELO.scale));
  *
  * The rating is what a player sees, as `score` in whole points: it starts at 0 and never goes below 0, so at 0
  * a loss costs nothing.
+ *
+ * `trace` ({ id, date }) fills in that player's working for that day: `cards`, one per card they were on, each with
+ * K, N and every opponent's E and games, then `before` and `after`. Nothing is recorded for anyone else.
  */
-export function eloStandings(results, memberIds, basis = "all") {
+export function eloStandings(results, memberIds, basis = "all", trace = null) {
   const members = memberSet(memberIds);
   const weights = basis === "all" ? ELO_WEIGHTS : { [basis]: 1 };
   const rows = new Map();
@@ -1747,7 +1755,7 @@ export function eloStandings(results, memberIds, basis = "all") {
         if (!games.length) return;
         row(me); row(them);
         if (!duels.has(me.id)) duels.set(me.id, []);
-        duels.get(me.id).push({ them: them.id, games });
+        duels.get(me.id).push({ them: them.id, games, a: me, b: them });
       };
       for (const pa of mine) for (const pb of mine) {
         if (pa !== pb && pa.id !== pb.id) {
@@ -1756,8 +1764,8 @@ export function eloStandings(results, memberIds, basis = "all") {
       }
       // a match is the one game it was, on the holes it was won by; only the tables built for match play read it
       for (const g of basis === "all" || basis === "match" ? matchGames(M, members) : []) {
-        duel(g.a, g.b, [{ s: g.s, d: g.up, w: 1, b: "played" }]);
-        duel(g.b, g.a, [{ s: 1 - g.s, d: -g.up, w: 1, b: "played" }]);
+        duel(g.a, g.b, [{ s: g.s, d: g.up, w: 1, b: "played", margin: g.match.margin }]);
+        duel(g.b, g.a, [{ s: 1 - g.s, d: -g.up, w: 1, b: "played", margin: g.match.margin }]);
       }
       for (const [id, list] of duels) {
         const ra = rows.get(id);
@@ -1765,18 +1773,30 @@ export function eloStandings(results, memberIds, basis = "all") {
         // the same sum as one number, kept apart by the currency each game was settled in, so a day can say where it was won
         if (!parts.has(id)) parts.set(id, {});
         const split = parts.get(id);
+        const seen = trace && id === trace.id && String(date) === trace.date ? { k, N: list.length, rating: ra.rating, opponents: [] } : null;
         let sum = 0;
-        for (const { them, games } of list) {
+        for (const { them, games, a, b } of list) {
           const E = eloExpected(ra.rating, rows.get(them).rating);
           const w = games.reduce((t, x) => t + x.w, 0);
+          const shown = [];
           for (const x of games) {
             const v = x.w * eloMargin(x.d) * (x.s - E) / w;
             sum += v;
             split[x.b] = (split[x.b] || 0) + k * v / list.length;
+            if (seen) shown.push({ b: x.b, w: x.w / w, s: x.s, d: x.d, M: eloMargin(x.d), v, margin: x.margin ?? null });
+          }
+          if (seen) {
+            // the two cards as they were handed in, so the working can start from the golf rather than the sums
+            const played = games.some(x => x.b === "played");
+            const card = p => ({ gross: p.gross ?? null, pts: p.pts ?? null });
+            const holes = !played && a.nets && b.nets ? { netmatch: matchTally(a, b, "net"), match: matchTally(a, b, "gross") } : null;
+            seen.opponents.push({ id: them, name: rows.get(them).name, rating: rows.get(them).rating, E, games: shown, v: shown.reduce((t, x) => t + x.v, 0),
+              played, mine: played ? null : card(a), theirs: played ? null : card(b), holes });
           }
           const s = games.reduce((t, x) => t + x.w * x.s, 0) / w;
           if (s > 0.5) ra.won++; else if (s < 0.5) ra.lost++; else ra.drawn++;
         }
+        if (seen) { seen.sum = sum; seen.delta = k * sum / list.length; (trace.cards ||= []).push(seen); }
         delta.set(id, (delta.get(id) || 0) + k * sum / list.length);
       }
     }
@@ -1784,6 +1804,7 @@ export function eloStandings(results, memberIds, basis = "all") {
     for (const [id, d] of delta) {
       const r = rows.get(id);
       const was = r.score;
+      if (trace && id === trace.id && String(date) === trace.date) Object.assign(trace, { before: r.rating, after: Math.max(0, r.rating + d), delta: d });
       r.rating = Math.max(0, r.rating + d); r.score = Math.round(r.rating); r.played++; r.last = r.score - was; r.lastDate = date || null;
       r.peak = Math.max(r.peak, r.score);
       // `parts` add up to `delta`; `change` is what the shown score did, which the floor at 0 can make smaller
