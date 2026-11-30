@@ -98,9 +98,12 @@ function slides(W, me, nameOf) {
       <span class="es-tot">${them}</span>${sl(tS, "", sgn(o.v, 3), " sl-ans es-tot")}</div>`;
   });
 
-  // everyone: a round of golf is a row with each of the table's matches; a match play round is one match, so its own section
+  // everyone: a round of golf is a row with each of the table's matches; a match play round is one match, so its own section.
+  // A day of nothing but match play was played against your own match alone: one opponent needs no list, a fourball's two do.
   W.cards.forEach((c, ci) => {
-    slide(W.cards.length > 1 ? `Everyone on card ${ci + 1}` : "Everyone you played", from => {
+    const onlyMatches = c.opponents.every(x => x.played);
+    if (onlyMatches && c.opponents.length < 2) return;
+    slide(onlyMatches ? "Your match" : W.cards.length > 1 ? `Everyone on card ${ci + 1}` : "Everyone you played", from => {
       const golf = byWeight(c.opponents.filter(x => !x.played)), mp = byWeight(c.opponents.filter(x => x.played));
       const kinds = golf.length ? golf[0].games.map(g => g.b) : [];
       const split = kinds.length > 1, cols = split ? kinds.length : 1;

@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and the one place every standings table is computed.
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal } from "../ui.js";
-import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
+import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
   matchpts: "Matchplay (Stableford)", soccer: "Football table (stroke)", soccerpts: "Football table (Stableford)",
@@ -66,7 +66,7 @@ ${all ? `<b>w</b> what each game counts: ${weights}<br>
 <b>R</b> 1 for a win, ½ for a draw, 0 for a loss<br>
 <b>E</b> how likely you were to win, from both ratings<br>
 <b>N</b> how many players you played</p>
-<p>${all ? `Stableford and the net match use the handicap; stroke play and the gross match do not. A match play round counts as one match, worth ${+(ELO_WEIGHTS.netmatch + ELO_WEIGHTS.match).toFixed(2)}.` : ELO_GAME[kind]} Everyone starts on 0 and nobody goes below it.</p>
+<p>${all ? `Stableford and the net match use the handicap; stroke play and the gross match do not. A match play round counts as one match, worth ${ELO_MATCH_ROUND}, against the players in your match only.` : ELO_GAME[kind]} Everyone starts on 0 and nobody goes below it.</p>
 <p><button type="button" class="btn small" data-act="elo-demo" data-kind="${kind}">See it worked out ›</button></p>`;
 }
 

@@ -1693,6 +1693,8 @@ export const eloK = played => (ELO.ramp.find(([n]) => played < n) || [0, ELO.k])
 // The combined table: Stableford 0.5 and stroke play 0.3, the net and the gross match 0.1 each; the handicap counts in
 // Stableford and the net match, so it helps without deciding everything.
 export const ELO_WEIGHTS = { points: 0.5, gross: 0.3, netmatch: 0.1, match: 0.1 };
+// A match play round in the combined table: one way of comparing two golfers, so a little under a round's four.
+export const ELO_MATCH_ROUND = 0.75;
 
 /**
  * One pair's verdict in one currency: `s` is 1, ½ or 0 for `pa`, `d` the margin in strokes, points or holes
@@ -1782,8 +1784,7 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
         }
       }
       // a match is the one game it was, on the holes it was won by; only the tables built for match play read it.
-      // In the combined table it weighs what a card's two matches weigh together, so a match play day moves a rating far less.
-      const mw = basis === "all" ? ELO_WEIGHTS.netmatch + ELO_WEIGHTS.match : 1;
+      const mw = basis === "all" ? ELO_MATCH_ROUND : 1;
       for (const g of basis === "all" || basis === "match" ? matchGames(M, members) : []) {
         const n = (g.match.holes || []).length || 18;
         duel(g.a, g.b, [{ s: g.s, d: g.up, n, w: mw, b: "played", margin: g.match.margin }]);
