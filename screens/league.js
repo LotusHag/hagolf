@@ -30,8 +30,8 @@ export function runsIt(g) {
 export async function inviteSheet(g) {
   if (!A.signedIn()) return toast("Sign in to invite people");
   const friends = F.held().friends;
-  const runs = runsIt(g);
-  const v = await sheet({ title: `Invite people to ${g.name}`, lead: "Friends get it in their inbox. A link works for anyone: paste it in the group chat.",
+  const runs = runsIt(g), listed = !!rosterOf(g);
+  const v = await sheet({ title: `Invite people to ${g.name}`, lead: `Friends get it in their inbox. A link works for ${listed ? "anyone on the members list" : "anyone"}: paste it in the group chat.`,
     body: friends.length ? `<div class="list">${friends.map(f => `<label style="margin:0;font:inherit"><span class="lead">${avatar(f.name, "", f.look)}<div><div class="name">${esc(f.name)}</div></div></span><input type="checkbox" name="fr" value="${esc(f.id)}"></label>`).join("")}</div>` : "",
     actions: [...(friends.length ? [{ label: "Invite ticked friends", value: "friends", kind: "primary" }] : []),
       { label: runs ? "Share a link for the group" : "Share an invite link", value: "link", kind: friends.length ? "" : "primary" },
@@ -48,7 +48,7 @@ export async function inviteSheet(g) {
     try {
       const r = await F.inviteLink(g.id, runs);
       if (v === "link") await shareLink(r.url, `Join ${g.name} on Hagolf`, `Join ${g.name} on Hagolf`);
-      else await sheet({ title: g.name, lead: runs ? "Anyone who scans this joins. It works for 30 days; reset it under Settings." : "This link works once, for the person who scans it.", body: `${qrHtml(r.url)}<div class="linkbox">${esc(r.url)}</div>`, actions: [{ label: "Done", value: "ok", kind: "primary" }] });
+      else await sheet({ title: g.name, lead: runs ? `${listed ? "Anyone on the members list" : "Anyone"} who scans this joins. It works for 30 days; reset it under Settings.` : "This link works once, for the person who scans it.", body: `${qrHtml(r.url)}<div class="linkbox">${esc(r.url)}</div>`, actions: [{ label: "Done", value: "ok", kind: "primary" }] });
     } catch (e) { toast(e.message, 5000); }
   }
 }
@@ -90,8 +90,8 @@ const personHash = id => (S.state.players.find(x => x.id === id && !x.deleted) ?
 // club first, loop second: "18 holes" alone does not say where the day was
 const dayWhere = c => (c.course && (c.course.unlisted ? c.course.loop || c.course.name : courseTitle(c.course))) || c.name || "";
 
-/** Invite (not where a roster decides who is in), share and, for whoever runs it, the settings, as icons in the header. */
-const headActions = (g, runs) => (rosterOf(g) ? "" : iconBtn("invite", "friend", "Invite people")) + iconBtn("share-board", "share", "Share and images") + (runs ? iconBtn("lgsettings", "settings", "Settings") : "");
+/** Invite, share and, for whoever runs it, the settings, as icons in the header. */
+const headActions = (g, runs) => iconBtn("invite", "friend", "Invite people") + iconBtn("share-board", "share", "Share and images") + (runs ? iconBtn("lgsettings", "settings", "Settings") : "");
 
 /** Board, Numbers, Head to head, Days and Members: one tap each. */
 const segs = (g, on) => `<div class="filter lsegs">${[["", "Board"], ["stats", "Numbers"], ["vs", "Head to&nbsp;head"], ["days", "Days"], ["members", "Members"]]
@@ -1223,12 +1223,15 @@ function membersView(C, fresh = false) {
     : R.error ? `<p class="muted small">${esc(R.error)}</p>`
     : `<div class="list">${R.members.map(memberRow).join("")}</div>
       ${mineM && mineM.claim === "none" && R.free.length ? `<button class="btn small" data-act="claim-me">Which player on the cards is me?</button>` : ""}`;
-  const joining = `${sect("Joining")}<p class="muted small says">${runs ? "Invite friends to their inbox, or send a link: one that works once, or one link for the whole group." : "Invite friends to their inbox, or send a link that works once."}</p>
-    <button class="btn wide" data-act="invite">${ICONS.friend} Invite people</button>
-    ${R && R.free && R.free.length ? `${sect("Not on Hagolf yet")}<div class="list">${R.free.map(c => `<div><span class="lead">${avatar(c.name)}<div><div class="name">${esc(c.name)}</div><div class="muted small">${esc(candidateSub(c, R.free))}</div></div></span><button class="btn small" data-act="send-name" data-pid="${esc(c.id)}" data-name="${esc(c.name)}">Send link</button></div>`).join("")}</div>` : ""}
-    ${runs && A.signedIn() ? `${sect("Invite links")}${!R || !R.invites ? `<p class="muted small">Loading…</p>` : R.invites.length
+  const inviteBtn = `<button class="btn wide" data-act="invite">${ICONS.friend} Invite people</button>`;
+  const links = runs && A.signedIn() ? `${sect("Invite links")}${!R || !R.invites ? `<p class="muted small">Loading…</p>` : R.invites.length
       ? `<div class="list">${R.invites.map(i => `<div><div><div class="name">${i.reusable ? "Group link" : i.personal ? "Personal invite" : "One-time link"}</div><div class="muted small">${i.uses || 0} used${i.expires ? ` · expires ${esc(shortDate(String(i.expires).slice(0, 10)))}` : ""}</div></div><button class="btn small" data-act="revoke" data-id="${esc(i.id)}">Revoke</button></div>`).join("")}</div>`
-      : `<p class="muted small">No links made yet. Invite people makes one.</p>`}` : ""}`;
+      : `<p class="muted small">No links made yet. Invite people makes one.</p>`}` : "";
+  const joining = roster ? `${rosterJoin(g, roster)}${inviteBtn}${links}`
+    : `${sect("Joining")}<p class="muted small says">${runs ? "Invite friends to their inbox, or send a link: one that works once, or one link for the whole group." : "Invite friends to their inbox, or send a link that works once."}</p>
+    ${inviteBtn}
+    ${R && R.free && R.free.length ? `${sect("Not on Hagolf yet")}<div class="list">${R.free.map(c => `<div><span class="lead">${avatar(c.name)}<div><div class="name">${esc(c.name)}</div><div class="muted small">${esc(candidateSub(c, R.free))}</div></div></span><button class="btn small" data-act="send-name" data-pid="${esc(c.id)}" data-name="${esc(c.name)}">Send link</button></div>`).join("")}</div>` : ""}
+    ${links}`;
   const leave = !S.myMembership(gid) && g.owner !== me ? "" : g.owner === me
     ? (R && R.members && R.members.length > 1 ? `<p class="muted small center lfoot">To leave, first hand the society to another member: Edit beside their name.</p>` : "")
     : roster ? rosterLeave(roster) : `<div class="center lfoot"><button class="btn ghost quietdanger" data-act="leave">Leave this society</button></div>`;
@@ -1237,7 +1240,7 @@ function membersView(C, fresh = false) {
     <p class="muted small says">${esc(says)}</p>
     ${sect("Members", R && R.members ? `<span class="muted small">${R.members.length}</span>` : "")}${list}
     ${others.length ? `${sect("Others on the cards")}<div class="list">${others.map(otherRow).join("")}</div>` : ""}
-    ${roster ? rosterJoin(g, roster) : joining}
+    ${joining}
     ${runs && C.members.length > 1 ? `<details class="card fold"><summary>Two spellings of one person?</summary>
       <p class="muted small">Merge them: every round, score and course handicap moves to the kept name, and the old spelling becomes an alias.</p>
       <div class="merge"><select id="mkeep">${C.members.map(m => `<option value="${m}">${esc(saidIn(C, m))}</option>`).join("")}</select><span>←</span><select id="mdrop">${C.members.map((m, i) => `<option value="${m}" ${i === 1 ? "selected" : ""}>${esc(saidIn(C, m))}</option>`).join("")}</select></div>
