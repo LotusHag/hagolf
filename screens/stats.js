@@ -3,7 +3,7 @@ import * as S from "../store.js";
 import { esc, plural, firstName, ordinal, fmtDate, shortDate, courseBy, h2tip as tipHead, infoBtn, safeCompute, ui, switched, ICONS, TROPHIES } from "../ui.js";
 import { computeLeaving, computeNine, leagueStats, achievements, rivals, SCORE_BUCKETS, fmtToPar, fmtSigned, fix, strokesGained, leagueCards, statReadings, statSummary, fmtPct, RATE_MIN, NO_SCORE, isTeamFormat, isMatchFormat, TABLE_KEYS, majorsStandings, scoreBucket } from "../model.js";
 import { sgWords } from "./extras.js";
-import { H2H_BASES, basisUnit, basisWord, seasonRounds, shownSeason, ELO_BASIS, standingsFor, rankedDay, dayWhere, placeOrdinal } from "./formats.js";
+import { H2H_BASES, basisUnit, basisWord, seasonRounds, shownSeason, ELO_BASIS, standingsFor, rankedDay, dayWhere, placeOrdinal, majorName } from "./formats.js";
 import { nineName } from "./play.js";
 import { shotsBody, barRows, markKey, lead, leads } from "./shots.js";
 import { trendsBody } from "./trends.js";
@@ -859,7 +859,7 @@ export function majorsStatsBody(g, Ms, members) {
   const byMajor = days.length < 2 ? "" : `${h2tip("Major by major", `<p>Newest first: how many played, what won each trophy and the field's average Stableford points, so it shows what it has taken to win.</p>`)}
     <table class="stand xtab"><thead><tr><th>Field</th><th>Stableford</th><th>Gross</th><th>Avg pts</th></tr></thead>
       ${[...days].reverse().map(d => { const ws = d.stbl.filter(p => p.place === 1), wg = d.gross.filter(p => p.place === 1);
-        return xbody(`${d.c.date ? shortDate(d.c.date) : d.c.name} · ${d.where}`, 4, `<td>${d.stbl.length}</td>
+        return xbody(`${majorName(d.c)}${d.c.date ? ` · ${shortDate(d.c.date)}` : ""}`, 4, `<td>${d.stbl.length}</td>
           <td>${ws.length ? `<b class="num">${ws[0].pts}</b><small class="tsub">${esc(andNames(ws))}</small>` : "&ndash;"}</td>
           <td>${wg.length ? `<b class="num">${wg[0].gross}</b><small class="tsub">${esc(andNames(wg))}</small>` : "&ndash;"}</td>
           <td>${d.stbl.length ? fix(mean(d.stbl.map(p => p.pts))) : "&ndash;"}</td>`); }).join("")}</table>`;
@@ -883,8 +883,8 @@ export function majorsPlayerBody(g, Ms, members, pid) {
       ${tile(s ? placeOrdinal(s) : "–", "best Stableford")}${tile(gr ? placeOrdinal(gr) : "–", "best gross")}</div></div>
     ${h2tip("Their majors", `<p>Newest first: where ${esc(firstName(r.name))} finished on each of the major's two boards, and the trophies won. Tap one for the whole day.</p>`)}
     <div class="rows">${[...days].reverse().map(d => { const x = d.stbl.find(q => q.id === pid), y = d.gross.find(q => q.id === pid), w = won(x, y);
-      return `<a class="hrow" href="#league/${esc(g.id)}/day/${d.href}"><span class="t"><b>${esc(d.c.date ? fmtDate(d.c.date) : d.c.name)}</b>
-        <span>${esc([d.where, line("Stableford", x, x && `${x.pts} pts`), line("gross", y, y && `${y.gross}`), w ? `won the ${w}` : ""].filter(Boolean).join(" · "))}</span></span>
+      return `<a class="hrow" href="#league/${esc(g.id)}/day/${d.href}"><span class="t"><b>${esc(majorName(d.c))}</b>
+        <span>${esc([d.c.date ? fmtDate(d.c.date) : "", d.where, line("Stableford", x, x && `${x.pts} pts`), line("gross", y, y && `${y.gross}`), w ? `won the ${w}` : ""].filter(Boolean).join(" · "))}</span></span>
         ${w ? `<span class="ricon">${ICONS.trophy}</span>` : `<span class="chev">›</span>`}</a>`; }).join("")}</div>
     ${p ? fieldRing({ field: { ...p, rounds: p.played } }, `Every hole ${esc(firstName(r.name))} has played in this society's majors: ${plural(p.holes, "hole")} over ${plural(p.played, "major")}.`) : ""}</div>`;
 }

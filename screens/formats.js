@@ -1,6 +1,6 @@
 // The ways a league is scored, in words, and the one place every standings table is computed.
 import * as S from "../store.js";
-import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle } from "../ui.js";
+import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle, fmtDate } from "../ui.js";
 import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, majorsStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder, memberSet } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
@@ -355,6 +355,11 @@ export function rankedDay(kind, card, Ms, members) {
 }
 // club first, loop second: "18 holes" alone does not say where the day was
 export const dayWhere = c => (c.course && (c.course.unlisted ? c.course.loop || c.course.name : courseTitle(c.course))) || c.name || "";
+/** What a major is called: the name on its first card (its event's, for a major set up as one), else its date. */
+export const majorName = c => {
+  const r = (c.rounds || []).map(M => S.getRound(M.id)).find(Boolean);
+  return (r && String(r.name || "").trim()) || (c.date ? fmtDate(c.date) : c.name || "");
+};
 /** A society scored by majors alone: a few days that matter, run by its organisers. One that keeps majors beside other tables stays an ordinary society. */
 export const isMajors = g => { const f = S.cleanFormats(g.formats); return f.length === 1 && f[0] === "majors"; };
 

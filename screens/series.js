@@ -75,12 +75,27 @@ function dropFlights(e, P, ids) {
 }
 
 // ---------------------------------------------------------------- making one
+// Dutch ordinals: 1ste, 2de ... 7de, 8ste, 9de ... 19de, 20ste and up
+const dutchOrdinal = n => `${n}${n === 1 || n === 8 || n >= 20 ? "ste" : "de"}`;
+/**
+ * A society of majors' next edition, named as its last one was with the number one up ("1ste Apeliotes Invitational"
+ * becomes "2de Apeliotes Invitational", "1e" becomes "2e"); with no such name, the society's name after the count.
+ */
+function nextEdition(g) {
+  const rs = S.leagueRoundIds(g.id).map(id => S.getRound(id)).filter(r => r && r.date);
+  const n = new Set(rs.map(r => r.date)).size + 1;
+  const last = rs.sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  const m = last && /^(\d+)(ste|de|e|st|nd|rd|th)\s+(.+)$/i.exec(String(last.name || "").trim());
+  if (!m) return `${ordinal(n)} ${g.name}`;
+  const k = Number(m[1]) + 1, suffix = m[2].toLowerCase();
+  return `${suffix === "e" ? `${k}e` : ["ste", "de"].includes(suffix) ? dutchOrdinal(k) : ordinal(k)} ${m[3]}`;
+}
+
 /** The first question: what it is called and when it starts. Rounds and flights are built on its page. */
 export async function newSeries(leagueId = null) {
   if (!A.signedIn()) { toast("Sign in to run an event"); return go("#home"); }
   const g = leagueId && S.getLeague(leagueId), major = !!g && isMajors(g);
-  // a major is the society's next edition: one more than the days it has played
-  const suggest = !g ? "" : major ? `${ordinal(new Set(S.leagueRoundIds(g.id).map(id => (S.getRound(id) || {}).date).filter(Boolean)).size + 1)} ${g.name}` : `${g.name} cup`;
+  const suggest = !g ? "" : major ? nextEdition(g) : `${g.name} cup`;
   const [v, f] = await formSheet({ title: major ? "New major" : "New event", lead: major ? "Then its course. The field, tee times and the draw go on its page; the players score their own group on the day." : "Then the course for the first round. Add rounds and flights on its page.", body: `
     <label>Name<input name="name" maxlength="80" value="${esc(suggest)}" placeholder="e.g. Club weekend" required></label>
     <label>${major ? "Date" : "First round"}<input name="date" type="date" value="${S.today()}"></label>`,

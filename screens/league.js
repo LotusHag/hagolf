@@ -7,10 +7,10 @@ import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import { brandField } from "./partner.js";
-import { page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, sectRaw, tip, h2tip, infoBtn, sheet, confirmSheet, shareLink, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, onDesk, courseBy } from "../ui.js";
+import { page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, sectRaw, tip, h2tip, infoBtn, sheet, confirmSheet, promptSheet, shareLink, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, onDesk, courseBy } from "../ui.js";
 import { headToHead, leagueCards, leagueStats, fix, fmtToPar, fmtIndex, memberSet, golfersOf, isMatchFormat, isTeamFormat, computeLeaving, roundRanking, dayCard, inSeatOrder } from "../model.js";
 import { ANIMALS, FIELDS, choices, crestOf, crestKey, swatchOf, isCrest } from "../avatar.js";
-import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, FORMAT_NOTES, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayWinners, nameHtml, numbered, rankedDay, isMajors, dayWhere } from "./formats.js";
+import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, FORMAT_NOTES, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayWinners, nameHtml, numbered, rankedDay, isMajors, dayWhere, majorName } from "./formats.js";
 import { leagueStatsBody, leaguePlayerBody, basisSheetBody, h2hParts, honourSheet, honoursPage, majorsStatsBody, majorsPlayerBody } from "./stats.js";
 import { claimSheet, candidateSub } from "./gate.js";
 import { sendTable, sendSeason, sendDay } from "../images.js";
@@ -85,6 +85,8 @@ function ctx(g) {
 }
 
 const cardKey = c => encodeURIComponent(c.key ?? c.id);
+/** A day as it is headed: a major by its name, any other day by its date. */
+const dayTitle = (g, c) => isMajors(g) ? majorName(c) : c.date ? fmtDate(c.date) : c.name;
 /** Where a league member's own page lives: a contact has one, an account that claimed them has another. */
 const personHash = id => (S.state.players.find(x => x.id === id && !x.deleted) ? `#player/${id}` : `#person/${id}`);
 
@@ -207,7 +209,7 @@ function lastDay(C, Sx, move, cards) {
     const e = elo && x.id !== null ? eloMoved(Sx, x.id, move.day) : { side: "", under: "" };
     return `<div><span class="p">${x.place ? placeText(x) : "–"}</span><span class="who">${nameHtml(x)}${e.under}</span><span class="v">${esc(D.value(x))}</span>${elo ? e.side || `<span class="dv"></span>` : ""}</div>`;
   };
-  return `<div class="panel lastout">${lastHead(`Last time out${shared.length > 1 ? " · shared" : ""}`, who, c)}
+  return `<div class="panel lastout">${lastHead(`${isMajors(C.g) ? esc(majorName(c)) : "Last time out"}${shared.length > 1 ? " · shared" : ""}`, who, c)}
     ${rows.length ? `<div class="board${elo ? " elo" : ""}">${rows.map(row).join("")}</div>` : ""}
     ${link(`${plural(board.length, "player")} · the whole day`)}</div>`;
 }
@@ -542,8 +544,8 @@ function daysView(C) {
     const matches = (c.matches || []).map(matchSentence);
     const teams = top ? [] : teamBoards(c);
     return `<a class="hrow" href="#league/${C.gid}/day/${cardKey(c)}">
-      <span class="t"><b>${esc(c.date ? fmtDate(c.date) : c.name)}</b>
-        <span>${esc([dayWhere(c), top ? winLine([D, board]) : "", C.kind === "majors" && top ? winLine(ranked("stroke", c)) : teams.length ? `${teamsWon(teams[0])} ${teams[0].rows[0].main}` : "", dayField(C, c) ? plural(dayField(C, c), "player") : teams.length ? teamCount(teams) : "", ...matches].filter(Boolean).join(" · "))}</span></span>
+      <span class="t"><b>${esc(dayTitle(C.g, c))}</b>
+        <span>${esc([isMajors(C.g) && c.date ? fmtDate(c.date) : "", dayWhere(c), top ? winLine([D, board]) : "", C.kind === "majors" && top ? winLine(ranked("stroke", c)) : teams.length ? `${teamsWon(teams[0])} ${teams[0].rows[0].main}` : "", dayField(C, c) ? plural(dayField(C, c), "player") : teams.length ? teamCount(teams) : "", ...matches].filter(Boolean).join(" · "))}</span></span>
       ${mine ? `<span class="v num">${esc(D.value(mine))}<small class="u">${esc(D.unit)}</small></span>` : `<span class="chev">›</span>`}</a>`;
   };
   const majors = isMajors(C.g);
@@ -586,7 +588,8 @@ function dayView(C, key) {
   // on an Elo table each player's change that day sits at the end of their row, and opens how it was worked out
   const SxE = C.kind in ELO_BASIS && c.date ? standingsFor(C.g, C.Ms, C.members, C.kind) : null;
   const moved = p => SxE && p.id ? eloMoved(SxE, p.id, String(c.date)) : { side: "", under: "" };
-  shell(C.g, c.date ? fmtDate(c.date) : c.name, `
+  const rename = C.runs && isMajors(C.g) ? `<div class="sendrow"><button class="sendlink" data-act="rename-major">Rename this major</button></div>` : "";
+  shell(C.g, dayTitle(C.g, c), `
     <section class="inplay"><div class="rule"></div>
       <div class="k">${esc(dayWhere(c) || "The day")}</div>
       <h1>${esc(board[0] ? firstName(board[0].name) : matches[0] && matches[0].leader ? matches[0].sides[matches[0].leader].map(firstName).join(" & ") : matches[0] ? "Halved" : teams[0] ? teamsWon(teams[0]) : "No scores")}</h1>
@@ -599,6 +602,7 @@ function dayView(C, key) {
         : p.id ? `<a class="${cls}" href="${href}">${inner}</a>` : `<div class="${cls}">${inner}</div>`; }).join("")}</div>` : "").join("")}
     ${leftLine(leftOut(sheets, C.members, C.kind, C.Ms))}
     ${board.length || matches.length ? `<div class="sendrow"><button class="sendlink" data-act="send-day">Send the day</button></div>` : ""}
+    ${rename}
     ${matches.length ? `${sect("Match play")}<div class="rows">${matches.map(m => `<a class="hrow" href="#review/${m.roundId}"><span class="t"><b>${esc(`${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}`)}</b><span>${esc(m.result || m.status)}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}
     ${teams.map(T => `${sect(teams.length > 1 || board.length ? `Scramble · ${T.M.name}` : "Scramble")}<div class="rows lboard">${T.rows.map(x => `<a class="hrow lrow" href="#review/${T.M.id}">
       <span class="lp num">${x.place ? placeText(x) : "–"}</span><span class="t"><b>${esc(x.name)}</b>${x.sub ? `<span>${esc(x.sub)}</span>` : ""}</span>
@@ -611,7 +615,24 @@ function dayView(C, key) {
   bind(async ev => {
     if (await common(C, ev)) return;
     if (ev.target.closest("[data-act=send-day]")) return sendDay(C.gid, dayImage(C, c, D, board, isLast ? move : null), sheets.map(M => M.id));
+    if (ev.target.closest("[data-act=rename-major]")) return renameMajor(C, c, key);
   });
+}
+
+/** A major renamed by whoever runs the society: every card of the day, and the event it was set up as, take the name. */
+async function renameMajor(C, c, key) {
+  const v = await promptSheet("Rename this major", "Every member sees the new name, here and on its card.", { value: majorName(c), label: "Rename" });
+  const name = String(v || "").trim().slice(0, 80);
+  if (!name || name === majorName(c)) return;
+  for (const M of c.rounds || []) {
+    const r = S.getRound(M.id);
+    if (!r) continue;
+    r.name = name; S.saveRound(r);
+    const e = r.eventId && S.getEvent(r.eventId);
+    if (e && e.name !== name) { e.name = name; S.saveEvent(e); }
+  }
+  toast(`Renamed ${name}`);
+  dayView(ctx(C.g), key);
 }
 
 /** The day as dayPoster draws it: the field as the screen ranks it, the matches, and what it did to the table. */
@@ -623,7 +644,7 @@ function dayImage(C, c, D, board, move) {
     .map(r => ({ name: r.name, from: move.was.get(r.id), to: r.place }));
   const top = board[0];
   return {
-    kind: C.kind, title: c.date ? fmtDate(c.date) : c.name, kicker: C.g.name,
+    kind: C.kind, title: dayTitle(C.g, c), kicker: C.g.name,
     sub: [dayWhere(c), board.length ? plural(board.length, "player") : ""].filter(Boolean).join("  ·  "),
     right: `${FORMAT_NAMES[C.kind]}\n${D.basis === "points" ? "Stableford points" : D.basis === "gross" ? "gross strokes against par" : "net strokes against par"}`,
     unit: D.unit === "pts" ? "Points" : D.unit === "net" ? "Net" : "Gross",
