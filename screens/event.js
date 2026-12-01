@@ -7,6 +7,7 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, toast, plural, firstName, ordinal, fmtDate, courseTitle, courseBy, noCourse, sheet, confirmSheet, formSheet, onDesk, ui, monthShort, roundName, parseHI, hiOk } from "../ui.js";
 import { runsIt } from "./league.js";
+import { isMajors } from "./formats.js";
 import { formatLabel, matchRound } from "./home.js";
 import { seatMe, liveSheet, askMyIndex, fillMySeat } from "./together.js";
 import { addSheet, inviteSheet, refreshTeam, dropRound, takeOff } from "./players.js";
@@ -41,9 +42,13 @@ export function writesSeat(r, e) {
   if (runsEventCard(r)) return true;
   if (!r.eventId) return r.status !== "done" || ownSeat(r, e);
   if (r.status === "done") return false;
+  // a major of a society scored by majors alone is filled in on its day, live, as the Worker holds to (index.js onTheDay)
+  if (majorCard(r) && r.date && r.date !== S.today()) return false;
   const mine = S.mySeat(r);
   return !!mine && !!e && S.groupOf(mine) === S.groupOf(e);
 }
+/** An event's card in a society scored by majors alone: its organisers set it up, its players score it on the day. */
+const majorCard = r => { const g = r.leagueId && S.getLeague(r.leagueId); return !!g && isMajors(g); };
 /** Whether this phone changes a seat's penalties, tee and index: as its scores, but on a finished card only whoever runs it. */
 export const setsSeat = (r, e) => writesSeat(r, e) && !lockedCard(r);
 

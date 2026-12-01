@@ -705,3 +705,30 @@
   [data-theme="goons"][data-nav] #app.vt-new, [data-theme="goons"][data-nav][data-nav="back"] .vt-old,
   [data-theme="goons"].arrive #app, [data-theme="goons"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: none; }
 }
+/* eastwind: how this theme moves. The screen change, a score landing, the theme being picked and its charts;
+   STYLEGUIDE.md and DESIGN-RULES.md (Motion) say what each may do. */
+/* East Wind: a pennant on the flagstaff. Things come in on the wind from the east, a short way and quickly, and
+   settle; nothing flaps. */
+
+/* 1. Screen change: the next page blown in a few percent from the east; going back, the old one leaves on the wind */
+[data-theme="eastwind"][data-nav] #app.vt-new { animation: ew-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+[data-theme="eastwind"][data-nav][data-nav="back"] #app.vt-new { animation: none; }
+[data-theme="eastwind"][data-nav][data-nav="back"] .vt-old { z-index: 3; animation: ew-out 180ms cubic-bezier(0.4, 0, 1, 1) both; }
+@keyframes ew-in { from { transform: translateX(3%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes ew-out { to { transform: translateX(-3%); opacity: 0; } }
+
+/* 2. A score lands: the square wiped on from the east edge; par needs no telling and does not move */
+[data-theme="eastwind"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: ew-wipe 110ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ew-wipe { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+
+/* 3. This theme is picked: the pennant run up, the whole page wiped on from the east once */
+[data-theme="eastwind"].arrive #app { animation: ew-run 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ew-run { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+
+/* 4. Charts, the first time they are seen: each bar grows from its baseline, quick and even */
+[data-theme="eastwind"] { --chart-dur: 340ms; --chart-ease: cubic-bezier(0.2, 0.8, 0.2, 1); --chart-sweep: 180ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="eastwind"][data-nav] #app.vt-new, [data-theme="eastwind"][data-nav][data-nav="back"] .vt-old,
+  [data-theme="eastwind"].arrive #app, [data-theme="eastwind"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: none; }
+}

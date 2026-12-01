@@ -1,16 +1,16 @@
 // What a pile of rounds says: the field, one player, their rivals, and the nines they walked.
 import * as S from "../store.js";
 import { esc, plural, firstName, ordinal, fmtDate, shortDate, courseBy, h2tip as tipHead, infoBtn, safeCompute, ui, switched, ICONS, TROPHIES } from "../ui.js";
-import { computeLeaving, computeNine, leagueStats, achievements, rivals, SCORE_BUCKETS, fmtToPar, fmtSigned, fix, strokesGained, leagueCards, statReadings, statSummary, fmtPct, RATE_MIN, NO_SCORE, isTeamFormat, isMatchFormat, TABLE_KEYS } from "../model.js";
+import { computeLeaving, computeNine, leagueStats, achievements, rivals, SCORE_BUCKETS, fmtToPar, fmtSigned, fix, strokesGained, leagueCards, statReadings, statSummary, fmtPct, RATE_MIN, NO_SCORE, isTeamFormat, isMatchFormat, TABLE_KEYS, majorsStandings, scoreBucket } from "../model.js";
 import { sgWords } from "./extras.js";
-import { H2H_BASES, basisUnit, basisWord, seasonRounds, shownSeason, ELO_BASIS, standingsFor } from "./formats.js";
+import { H2H_BASES, basisUnit, basisWord, seasonRounds, shownSeason, ELO_BASIS, standingsFor, rankedDay, dayWhere, placeOrdinal } from "./formats.js";
 import { nineName } from "./play.js";
 import { shotsBody, barRows, markKey, lead, leads } from "./shots.js";
 import { trendsBody } from "./trends.js";
 
 const BUCKET_KEY = SCORE_BUCKETS.map(b => b.key);
 // every stats heading carries its picture; a heading not named here goes without
-const HEAD_ICONS = { "Round by round": "chart", "Form and consistency": "rank", "Habits": "habits",
+const HEAD_ICONS = { "In figures": "chart", "Records": "trophy", "Golfers": "users", "Major by major": "flag", "Hole by hole": "golf", "Their majors": "flag", "Round by round": "chart", "Form and consistency": "rank", "Habits": "habits",
   "Hole breakdown": "holes", "Match play": "vs", "Who scores what": "scorecard",
   "Player by player": "users", "Head to head": "vs", "How the holes went": "golf", "Side by side": "vs", "The nines walked": "loop", "Nines walked": "loop", "Honours": "trophy", "Booby prizes": "spoon" };
 const h2tip = (title, text) => tipHead(title, text, HEAD_ICONS[title] || "");
@@ -289,24 +289,35 @@ function matchTable(St) {
       <tbody>${rows.map(m => `<tr><td class="l">${esc(m.name)}</td><td>${m.played}</td><td>${m.won}</td><td>${m.halved}</td><td>${m.lost}</td><td class="acc nw mpholes" style="${slots}"><span>${m.holesWon}</span>–<span>${m.holesHalved}</span>–<span>${m.holesLost}</span></td></tr>`).join("")}</tbody></table>`;
 }
 
+/** The ring of every hole `St` holds, against par; `said` says whose holes they are, for its info sheet. */
+function fieldRing(St, said) {
+  const F = St.field;
+  return `<div class="card statcard hasi">${infoBtn("How the holes went", donutTip(said), "corner")}
+      <div class="dwrap">${donut(F.counts, `${pct(parOrBetter(F), F.holes)}%`, "par or better")}${donutKey(F.counts, F.rounds, "round")}</div>
+      <p class="muted small" style="margin:10px 0 0">${plural(F.holes, "hole")} · ${fix(F.avgPts)} pts a round · ${fmtSigned(F.vspar, 2)} a hole against par</p></div>`;
+}
+
+/** One bar a player, best scores on the left: how often each is at par or better. */
+function whoScoresWhat(St, where = "in this society") {
+  const dist = [...St.players].sort((a, b) => pct(parOrBetter(b), b.holes) - pct(parOrBetter(a), a.holes) || a.name.localeCompare(b.name))
+    .map(p => `<div class="drow"><div class="dname">${esc(p.name)}<small class="muted">${pct(parOrBetter(p), p.holes)}% par or better</small></div>${distBar(p.counts)}</div>`).join("");
+  return `${h2tip("Who scores what", `One bar a player: every hole they have played ${where}, best scores on the left and worst on the right. The longer the left end, the more often they are at par or better.`)}
+    <div class="card dists">${inlineKey()}${dist}</div>`;
+}
+
 /** `who` is null for the whole society, or the chosen players' names, already escaped. */
 function fieldStats(St, nines = "", who = null) {
   const F = St.field;
   const recSub = r => `${firstName(r.player)} · ${shortDate(r.date)}`;
-  const dist = [...St.players].sort((a, b) => pct(parOrBetter(b), b.holes) - pct(parOrBetter(a), a.holes) || a.name.localeCompare(b.name))
-    .map(p => `<div class="drow"><div class="dname">${esc(p.name)}<small class="muted">${pct(parOrBetter(p), p.holes)}% par or better</small></div>${distBar(p.counts)}</div>`).join("");
   const over = `${plural(F.holes, "hole")} over ${plural(F.rounds, "round")} on ${plural(F.cards, "card")}`;
   return `
-    <div class="card statcard hasi">${infoBtn("How the holes went", donutTip(who ? `Every hole ${who} played in this society${St.players.length > 1 ? ", taken together" : ""}: ${over}.` : `Every hole this society has played: ${over}.`), "corner")}
-      <div class="dwrap">${donut(F.counts, `${pct(parOrBetter(F), F.holes)}%`, "par or better")}${donutKey(F.counts, F.rounds, "round")}</div>
-      <p class="muted small" style="margin:10px 0 0">${plural(F.holes, "hole")} · ${fix(F.avgPts)} pts a round · ${fmtSigned(F.vspar, 2)} a hole against par</p></div>
+    ${fieldRing(St, who ? `Every hole ${who} played in this society${St.players.length > 1 ? ", taken together" : ""}: ${over}.` : `Every hole this society has played: ${over}.`)}
     ${formTable(St)}
     ${F.statline.any ? shotsBody(F.statline, [], null, "", { perRound: false, bunkers: true }) : ""}
     ${holeKinds(F, !who ? "everyone in this society together" : St.players.length > 1 ? `${who} together` : who)}
     ${nines}
     ${matchTable(St)}
-    ${h2tip("Who scores what", `One bar a player: every hole they have played in this society, best scores on the left and worst on the right. The longer the left end, the more often they are at par or better.`)}
-    <div class="card dists">${inlineKey()}${dist}</div>
+    ${whoScoresWhat(St)}
     ${h2("Records", "trophy")}
     <div class="card"><div class="sleads grid">
       ${F.bestRound ? recFig(F.bestRound, F.bestRound.pts, "points, best round", recSub(F.bestRound)) : ""}
@@ -745,6 +756,134 @@ export function leagueStatsBody(g, Ms, members, chosen = null) {
   const said = names.length > 4 ? `${names.length} players, taken together` : names.length > 1 ? `${namesList(names.map(firstName))}, taken together` : "";
   return `${board}${picks}${said ? `<p class="muted small whosaid">${said}</p>` : ""}
     <div class="statsbody">${fieldStats(leagueStats(Ms, ids), ninesFieldBlock(g.id, leagueRounds(g.id), new Set(ids)), who)}</div>`;
+}
+
+// ---------------------------------------------------------------- a society of majors
+// A handful of days a year and a field that changes every time: the numbers are the majors themselves, who has won
+// what, the records and how the courses played, never a form line or a habit, and nothing that needs putts kept.
+const mean = xs => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+const andNames = ps => ps.map(p => firstName(p.name ?? p.player)).join(" & ");
+
+/** Every major, oldest first, with both its boards placed as the Majors tab places them, the society's golfers only. */
+function majorDays(Ms, members) {
+  return leagueCards(Ms).sort((a, b) => String(a.date || "").localeCompare(String(b.date || ""))).map(c => {
+    const golfers = k => rankedDay(k, c, Ms, members)[1].filter(p => p.id !== null);
+    return { c, href: encodeURIComponent(c.key ?? c.id), where: dayWhere(c), stbl: golfers("stableford"), gross: golfers("stroke") };
+  });
+}
+
+/** A golfer's best place on one of the boards (`side`) across the majors, with the score it came with; null with none. */
+const bestFinish = (days, id, side) => days.flatMap(d => d[side].filter(p => p.id === id && p.place)).sort((a, b) => a.place - b.place)[0] || null;
+
+/**
+ * One record row: its trophy, what it is, who holds it and the figure. A record nobody holds stays on screen in grey
+ * with a dash, as the house rules ask.
+ */
+function recRow(icon, title, value, unit, who, href) {
+  const open = value === null;
+  const inner = `<span class="ricon">${icon}</span><span class="t"><b>${esc(title)}</b><span>${open ? "Not set yet" : who}</span></span>
+    <span class="v num">${open ? "&#8211;" : `${esc(value)}${unit ? `<small class="u">${esc(unit)}</small>` : ""}`}</span>`;
+  return href && !open ? `<a class="hrow mrec" href="${href}">${inner}</a>` : `<div class="hrow mrec${open ? " open" : ""}">${inner}</div>`;
+}
+
+/**
+ * The best Stableford round and the lowest gross one, per length when nines and eighteens are both played, then the
+ * trophy counts. Level on a record, everyone on it holds it.
+ */
+function majorRecords(rounds, rows, n9and18, gid) {
+  const out = [];
+  for (const n of [...new Set(rounds.map(r => r.n))].sort((a, b) => b - a)) {
+    const rs = rounds.filter(r => r.n === n), len = n9and18 ? `, ${n} holes` : "";
+    const top = (key, low) => {
+      const v = rs.map(r => r[key]).filter(x => x !== null);
+      if (!v.length) return null;
+      const best = low ? Math.min(...v) : Math.max(...v);
+      return rs.filter(r => r[key] === best);
+    };
+    const said = hs => hs.length > 1 ? esc(andNames(hs)) : `${esc(hs[0].player)} · ${esc(shortDate(hs[0].date))}`;
+    const link = hs => hs.length === 1 ? `#review/${esc(hs[0].id)}` : "";
+    const stb = top("pts"), low = top("topar", true);
+    out.push(recRow(TROPHIES[n === 9 ? "stb9" : "stb18"], `Highest Stableford${len}`, stb ? String(stb[0].pts) : null, "pts", stb && said(stb), stb && link(stb)));
+    out.push(recRow(TROPHIES[n === 9 ? "low9" : "low18"], `Lowest gross${len}`, low ? String(low[0].gross) : null, low ? fmtToPar(low[0].topar) : "", low && said(low), low && link(low)));
+  }
+  for (const [key, title] of [["counted", "Most trophies"], ["stbl", "Most Stableford trophies"], ["gross", "Most gross trophies"]]) {
+    const most = Math.max(0, ...rows.map(r => r[key])), hs = rows.filter(r => r[key] === most);
+    out.push(recRow(ICONS.trophy, title, most ? String(most) : null, "", most ? esc(hs.length > 1 ? andNames(hs) : hs[0].name) : "", hs.length === 1 ? `#league/${esc(gid)}/p/${esc(hs[0].id)}` : ""));
+  }
+  return out.join("");
+}
+
+/** The holes of each course the majors were played on, hardest first, read over every major on it. */
+function holesByCourse(St, days) {
+  const whereOf = new Map(days.map(d => [d.c.key ?? d.c.id, d.where]));
+  const courses = new Map();
+  for (const h of St.holes) {
+    const where = whereOf.get(h.card) || h.where;
+    if (!courses.has(where)) courses.set(where, { where, majors: new Set(), holes: new Map() });
+    const C = courses.get(where), k = `${h.label}|${h.par}`;
+    C.majors.add(h.card);
+    if (!C.holes.has(k)) C.holes.set(k, { label: h.label, par: h.par, si: h.si, hs: [] });
+    C.holes.get(k).hs.push(h);
+  }
+  return [...courses.values()].sort((a, b) => b.majors.size - a.majors.size || a.where.localeCompare(b.where)).map(C => {
+    const holes = [...C.holes.values()].map(x => ({ ...x, vspar: mean(x.hs.map(h => h.delta)), pts: mean(x.hs.map(h => h.pts)),
+      counts: SCORE_BUCKETS.map((_, k) => x.hs.filter(h => scoreBucket(h.delta) === k).length) }))
+      .sort((a, b) => b.vspar - a.vspar || a.si - b.si);
+    return `<div class="card dists"><div class="caps muted mcourse">${esc(C.where)} · ${plural(C.majors.size, "major")}</div>${inlineKey()}
+      ${holes.map(x => `<div class="drow"><div class="dname">Hole ${esc(x.label)} · par ${x.par}<small class="muted">${fmtSigned(x.vspar, 2)} · ${fix(x.pts, 2)} pts · index ${x.si}</small></div>${distBar(x.counts)}</div>`).join("")}</div>`;
+  }).join("");
+}
+
+/** The numbers of a society scored by majors: the whole field, every major, no picker. */
+export function majorsStatsBody(g, Ms, members) {
+  const St = leagueStats(Ms, members);
+  if (!St.rounds.length) return `<p class="muted center" style="margin:30px 0">No major played yet. The numbers start with the first one.</p>`;
+  const days = majorDays(Ms, members), Mj = majorsStandings(Ms, members), F = St.field;
+  const n9and18 = new Set(St.rounds.map(r => r.n)).size > 1;
+  const sizes = days.map(d => d.stbl.length);
+  const figures = `${h2tip("In figures", `<p>Every major this society has played${shownSeason(g) ? " this season" : ""}, the society's golfers only: a guest on the day is in the major's own boards, never here.</p><p>Birdies, eagles and pars are on the gross score, one under par or better on the hole before any handicap stroke.</p>`)}
+    <div class="card"><div class="sleads grid">
+      ${lead(days.length, plural(days.length, "major").split(" ")[1])}${lead(Mj.rows.length, "golfers", `${fix(mean(sizes))} a major`)}
+      ${lead(F.counts[0] + F.counts[1], "birdies or better", F.counts[0] ? `${plural(F.counts[0], "eagle")} among them` : "")}
+      ${lead(F.counts[2], "pars", `${pct(parOrBetter(F), F.holes)}% of holes par or better`)}</div></div>`;
+  const records = `${h2tip("Records", `<p>The best rounds ever played in a major here, and the most trophies. ${n9and18 ? "Nines and eighteens are kept apart, since a nine cannot be compared with an eighteen. " : ""}Level on a record, everyone on it holds it. A grey one has not been set yet.</p><p>The lowest gross is the fewest strokes, with what that was against par beside it, from a round with every hole holed out.</p>`)}
+    <div class="rows mrecs">${majorRecords(St.rounds, Mj.rows, n9and18, g.id)}</div>`;
+  const fin = (p, v) => p ? `<b class="num">${placeOrdinal(p)}</b><small class="tsub">${esc(v)}</small>` : `<span class="muted">&ndash;</span>`;
+  const golfers = `${h2tip("Golfers", `<p>Every golfer who has played a major here, in the order of the table. <b>Best Stableford</b> and <b>best gross</b> are the highest each has finished on that board in any major, with the score it came with.</p>`)}
+    <table class="stand xtab"><thead><tr><th>Majors</th><th>Trophies</th><th>Best Stableford</th><th>Best gross</th></tr></thead>
+      ${Mj.rows.map(r => { const s = bestFinish(days, r.id, "stbl"), gr = bestFinish(days, r.id, "gross");
+        return xbody(r.name, 4, `<td>${r.played}</td><td class="acc">${r.counted}</td><td>${fin(s, s && `${s.pts} pts`)}</td><td>${fin(gr, gr && `${gr.gross} strokes`)}</td>`); }).join("")}</table>`;
+  const byMajor = days.length < 2 ? "" : `${h2tip("Major by major", `<p>Newest first: how many played, what won each trophy and the field's average Stableford points, so it shows what it has taken to win.</p>`)}
+    <table class="stand xtab"><thead><tr><th>Field</th><th>Stableford</th><th>Gross</th><th>Avg pts</th></tr></thead>
+      ${[...days].reverse().map(d => { const ws = d.stbl.filter(p => p.place === 1), wg = d.gross.filter(p => p.place === 1);
+        return xbody(`${d.c.date ? shortDate(d.c.date) : d.c.name} · ${d.where}`, 4, `<td>${d.stbl.length}</td>
+          <td>${ws.length ? `<b class="num">${ws[0].pts}</b><small class="tsub">${esc(andNames(ws))}</small>` : "&ndash;"}</td>
+          <td>${wg.length ? `<b class="num">${wg[0].gross}</b><small class="tsub">${esc(andNames(wg))}</small>` : "&ndash;"}</td>
+          <td>${d.stbl.length ? fix(mean(d.stbl.map(p => p.pts))) : "&ndash;"}</td>`); }).join("")}</table>`;
+  const holes = `${h2tip("Hole by hole", `<p>Every hole of every course a major was played on, the hardest first: how far over par it was played on average, before any handicap, then the Stableford points it paid and its stroke index. The bar is how the scores on it split, best on the left.</p>`)}${holesByCourse(St, days)}`;
+  return `<div class="statsbody">${figures}${records}${golfers}${byMajor}${holes}
+    ${fieldRing(St, `Every hole played in this society's majors: ${plural(F.holes, "hole")} over ${plural(F.rounds, "round")} in ${plural(days.length, "major")}.`)}
+    ${whoScoresWhat(St, "in this society's majors")}</div>`;
+}
+
+/** One golfer's majors: what they have won, how they finished in each, their best rounds and how their holes went. */
+export function majorsPlayerBody(g, Ms, members, pid) {
+  const St = leagueStats(Ms, members), p = St.players.find(x => x.id === pid);
+  const days = majorDays(Ms, members).filter(d => d.stbl.some(x => x.id === pid) || d.gross.some(x => x.id === pid));
+  const r = majorsStandings(Ms, members).rows.find(x => x.id === pid);
+  if (!days.length || !r) return "";
+  const s = bestFinish(days, pid, "stbl"), gr = bestFinish(days, pid, "gross");
+  const tile = (big, small) => `<div><b class="num">${big}</b><small>${small}</small></div>`;
+  const line = (side, x, v) => x ? `${side} ${placeOrdinal(x)}, ${v}` : `${side}: no return`;
+  const won = (x, y) => [x && x.place === 1 ? "Stableford trophy" : "", y && y.place === 1 ? "gross trophy" : ""].filter(Boolean).join(" and ");
+  return `<div class="statsbody"><div class="mecard"><div class="stats">${tile(r.played, plural(r.played, "major").split(" ")[1])}${tile(r.counted, r.counted === 1 ? "trophy" : "trophies")}
+      ${tile(s ? placeOrdinal(s) : "–", "best Stableford")}${tile(gr ? placeOrdinal(gr) : "–", "best gross")}</div></div>
+    ${h2tip("Their majors", `<p>Newest first: where ${esc(firstName(r.name))} finished on each of the major's two boards, and the trophies won. Tap one for the whole day.</p>`)}
+    <div class="rows">${[...days].reverse().map(d => { const x = d.stbl.find(q => q.id === pid), y = d.gross.find(q => q.id === pid), w = won(x, y);
+      return `<a class="hrow" href="#league/${esc(g.id)}/day/${d.href}"><span class="t"><b>${esc(d.c.date ? fmtDate(d.c.date) : d.c.name)}</b>
+        <span>${esc([d.where, line("Stableford", x, x && `${x.pts} pts`), line("gross", y, y && `${y.gross}`), w ? `won the ${w}` : ""].filter(Boolean).join(" · "))}</span></span>
+        ${w ? `<span class="ricon">${ICONS.trophy}</span>` : `<span class="chev">›</span>`}</a>`; }).join("")}</div>
+    ${p ? fieldRing({ field: { ...p, rounds: p.played } }, `Every hole ${esc(firstName(r.name))} has played in this society's majors: ${plural(p.holes, "hole")} over ${plural(p.played, "major")}.`) : ""}</div>`;
 }
 
 // ---------------------------------------------------------------- two players, over the days they shared

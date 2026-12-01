@@ -7,14 +7,14 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
 import * as Fl from "../flights.js";
-import { page, bind, esc, go, ui, toast, plural, firstName, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar, parseHI, hiOk } from "../ui.js";
+import { page, bind, esc, go, ui, toast, plural, firstName, ordinal, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar, parseHI, hiOk } from "../ui.js";
 import { fmtIndex, snake } from "../model.js";
 import { runsIt } from "./league.js";
 import { seatMe, askMyIndex, fillMySeat } from "./together.js";
 import { seatOnEvent, askTeams, teamTable, hasBye, fixtureEvent } from "./event.js";
 import { previewPage } from "./gate.js";
 import { sendEvent } from "../images.js";
-import { leftLine, nameHtml } from "./formats.js";
+import { leftLine, nameHtml, isMajors } from "./formats.js";
 
 const OPEN = { none: "Nobody: I fill every place", society: "Members of the society tap I'm in", link: "Anyone I send the link to" };
 const OPEN_SHORT = { none: "you fill every place", society: "members tap I'm in", link: "anyone with the link" };
@@ -78,14 +78,16 @@ function dropFlights(e, P, ids) {
 /** The first question: what it is called and when it starts. Rounds and flights are built on its page. */
 export async function newSeries(leagueId = null) {
   if (!A.signedIn()) { toast("Sign in to run an event"); return go("#home"); }
-  const g = leagueId && S.getLeague(leagueId);
-  const [v, f] = await formSheet({ title: "New event", lead: "Then the course for the first round. Add rounds and flights on its page.", body: `
-    <label>Name<input name="name" maxlength="80" value="${esc(g ? `${g.name} cup` : "")}" placeholder="e.g. Club weekend" required></label>
-    <label>First round<input name="date" type="date" value="${S.today()}"></label>`,
+  const g = leagueId && S.getLeague(leagueId), major = !!g && isMajors(g);
+  // a major is the society's next edition: one more than the days it has played
+  const suggest = !g ? "" : major ? `${ordinal(new Set(S.leagueRoundIds(g.id).map(id => (S.getRound(id) || {}).date).filter(Boolean)).size + 1)} ${g.name}` : `${g.name} cup`;
+  const [v, f] = await formSheet({ title: major ? "New major" : "New event", lead: major ? "Then its course. The field, tee times and the draw go on its page; the players score their own group on the day." : "Then the course for the first round. Add rounds and flights on its page.", body: `
+    <label>Name<input name="name" maxlength="80" value="${esc(suggest)}" placeholder="e.g. Club weekend" required></label>
+    <label>${major ? "Date" : "First round"}<input name="date" type="date" value="${S.today()}"></label>`,
     actions: [{ label: "Pick the course", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] });
   // opened from a link to #newevent, the step is left the way it was come to
   if (v !== "ok" || !f) { if (location.hash.startsWith("#newevent")) history.back(); return; }
-  const name = String(f.get("name") || "").trim() || (g ? `${g.name} cup` : "Event");
+  const name = String(f.get("name") || "").trim() || suggest || "Event";
   toCourses({ leagueId: leagueId || null, make: { name, date: f.get("date") || S.today() }, label: name });
 }
 

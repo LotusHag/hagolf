@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and the one place every standings table is computed.
 import * as S from "../store.js";
-import { esc, plural, safeCompute, ui, sheet, ordinal } from "../ui.js";
-import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, majorsStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder } from "../model.js";
+import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle } from "../ui.js";
+import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, majorsStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder, memberSet } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
   matchpts: "Matchplay (Stableford)", soccer: "Football table (stroke)", soccerpts: "Football table (Stableford)",
@@ -90,7 +90,7 @@ export const FORMAT_NOTES = {
   elopts: eloHow("elopts"),
   elostroke: eloHow("elostroke"),
   elomatch: eloHow("elomatch"),
-  majors: "<b>Stroke play.</b> Every day this society plays is a major with two trophies: the Stableford trophy for the most points, and the gross trophy for the fewest strokes taken, with no handicap. Equal scores are settled on countback; golfers level on all of it both take the trophy. The table counts trophies, then Stableford trophies, then majors played.",
+  majors: "<b>Stroke play.</b> Every day this society plays is a major with two trophies: the Stableford trophy for the most points, and the gross trophy for the fewest strokes taken, with no handicap. Equal scores are settled on countback; golfers level on all of it both take the trophy. The table counts trophies; golfers level on them share the place.",
 };
 
 const forKind = (Ms, kind) => readsMatches(kind) ? Ms : Ms.filter(M => !isMatchFormat(M.format));
@@ -279,7 +279,7 @@ export function boardLine(kind, r, g) {
 export const tieWords = kind => kind === "stroke" ? "Equal averages go to whoever has more rounds with a score, then the best round."
   : kind in MATCH_BASIS ? "Equal points go to more holes up, then more matches won."
   : kind in GP_BASIS ? "Equal points go to more wins, then the best day."
-  : kind === "majors" ? "Equal trophies go to more Stableford trophies, then more majors played."
+  : kind === "majors" ? "Golfers level on trophies share the place."
   : "Equal totals go to the higher average, then the best round.";
 
 /** The value a table is actually ordered on, so the screen can tell when two rows were split on countback. */
@@ -348,6 +348,15 @@ export const dayPlaces = (D, board) => {
 };
 /** Who won the day: everyone on the first place. */
 export const dayWinners = board => board.filter(p => p.place === 1);
+/** One day ranked on `kind` as the society sees it: [its board, the society's golfers and guests placed on it]. */
+export function rankedDay(kind, card, Ms, members) {
+  const D = dayBoard(kind, card), on = memberSet(members);
+  return [D, numbered(dayPlaces(D, D.rows.filter(p => p.id === null || on.has(p.id, card.date))), Ms)];
+}
+// club first, loop second: "18 holes" alone does not say where the day was
+export const dayWhere = c => (c.course && (c.course.unlisted ? c.course.loop || c.course.name : courseTitle(c.course))) || c.name || "";
+/** A society scored by majors alone: a few days that matter, run by its organisers. One that keeps majors beside other tables stays an ordinary society. */
+export const isMajors = g => { const f = S.cleanFormats(g.formats); return f.length === 1 && f[0] === "majors"; };
 
 /**
  * Which row is this phone's. A league collapses a claimed contact into the account that claimed it, so my
