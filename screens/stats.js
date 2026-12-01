@@ -813,7 +813,7 @@ function majorRecords(rounds, rows, n9and18, gid) {
   return out.join("");
 }
 
-/** The holes of each course the majors were played on, hardest first, read over every major on it. */
+/** The holes of each course the majors were played on, in the order of its card, each with where it ranks for difficulty. */
 function holesByCourse(St, days) {
   const whereOf = new Map(days.map(d => [d.c.key ?? d.c.id, d.where]));
   const courses = new Map();
@@ -822,15 +822,18 @@ function holesByCourse(St, days) {
     if (!courses.has(where)) courses.set(where, { where, majors: new Set(), holes: new Map() });
     const C = courses.get(where), k = `${h.label}|${h.par}`;
     C.majors.add(h.card);
-    if (!C.holes.has(k)) C.holes.set(k, { label: h.label, par: h.par, si: h.si, hs: [] });
+    if (!C.holes.has(k)) C.holes.set(k, { at: h.hole, label: h.label, par: h.par, si: h.si, hs: [] });
     C.holes.get(k).hs.push(h);
   }
   return [...courses.values()].sort((a, b) => b.majors.size - a.majors.size || a.where.localeCompare(b.where)).map(C => {
     const holes = [...C.holes.values()].map(x => ({ ...x, vspar: mean(x.hs.map(h => h.delta)), pts: mean(x.hs.map(h => h.pts)),
       counts: SCORE_BUCKETS.map((_, k) => x.hs.filter(h => scoreBucket(h.delta) === k).length) }))
-      .sort((a, b) => b.vspar - a.vspar || a.si - b.si);
+      .sort((a, b) => a.at - b.at);
+    // hardest is the furthest over par; level, the lower stroke index
+    const hard = [...holes].sort((a, b) => b.vspar - a.vspar || a.si - b.si);
+    const rank = x => { const i = hard.indexOf(x); return i === 0 ? "hardest" : i === hard.length - 1 ? "easiest" : `${ordinal(i + 1)} hardest`; };
     return `<div class="card dists"><div class="caps muted mcourse">${esc(C.where)} · ${plural(C.majors.size, "major")}</div>${inlineKey()}
-      ${holes.map(x => `<div class="drow"><div class="dname">Hole ${esc(x.label)} · par ${x.par}<small class="muted">${fmtSigned(x.vspar, 2)} · ${fix(x.pts, 2)} pts · index ${x.si}</small></div>${distBar(x.counts)}</div>`).join("")}</div>`;
+      ${holes.map(x => `<div class="drow"><div class="dname">Hole ${esc(x.label)} · par ${x.par}<small class="muted">${rank(x)} · ${fmtSigned(x.vspar, 2)} · ${fix(x.pts, 2)} pts · index ${x.si}</small></div>${distBar(x.counts)}</div>`).join("")}</div>`;
   }).join("");
 }
 
@@ -860,7 +863,7 @@ export function majorsStatsBody(g, Ms, members) {
           <td>${ws.length ? `<b class="num">${ws[0].pts}</b><small class="tsub">${esc(andNames(ws))}</small>` : "&ndash;"}</td>
           <td>${wg.length ? `<b class="num">${wg[0].gross}</b><small class="tsub">${esc(andNames(wg))}</small>` : "&ndash;"}</td>
           <td>${d.stbl.length ? fix(mean(d.stbl.map(p => p.pts))) : "&ndash;"}</td>`); }).join("")}</table>`;
-  const holes = `${h2tip("Hole by hole", `<p>Every hole of every course a major was played on, the hardest first: how far over par it was played on average, before any handicap, then the Stableford points it paid and its stroke index. The bar is how the scores on it split, best on the left.</p>`)}${holesByCourse(St, days)}`;
+  const holes = `${h2tip("Hole by hole", `<p>Every hole of every course a major was played on, in the order of the card: where it ranks for difficulty, how far over par it was played on average, before any handicap, then the Stableford points it paid and its stroke index. The bar is how the scores on it split, best on the left.</p>`)}${holesByCourse(St, days)}`;
   return `<div class="statsbody">${figures}${records}${golfers}${byMajor}${holes}
     ${fieldRing(St, `Every hole played in this society's majors: ${plural(F.holes, "hole")} over ${plural(F.rounds, "round")} in ${plural(days.length, "major")}.`)}
     ${whoScoresWhat(St, "in this society's majors")}</div>`;
