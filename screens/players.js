@@ -11,7 +11,8 @@ import { page, bind, esc, go, ui, toast, plural, firstName, courseTitle, courseB
 import { handicapFor, scratchFor, fmtHcp, fmtIndex } from "../model.js";
 import { brandField } from "./partner.js";
 import { formatLabel } from "./home.js";
-import { readsMatches } from "./formats.js";
+import { readsMatches, isMajors } from "./formats.js";
+import { runsIt } from "./league.js";
 import { runsCard, runsEventCard, fixtureCard, lockedCard } from "./event.js";
 
 /**
@@ -310,7 +311,8 @@ async function autoTeams(r, c) {
 
 // ---------------------------------------------------------------- the round's own options, in one sheet
 async function optionsSheet(r, c) {
-  const gs = S.leagues();
+  // a society of majors alone takes its rounds from its organisers, so nobody else is offered it, nor takes a round out of it
+  const gs = S.leagues().filter(g => !isMajors(g) || runsIt(g));
   const on = new Set(S.leaguesOfRound(r.id).map(g => g.id));
   const tile = Mo.kindOf(r.format);
   const v = await sheet({ title: "This round", body: `<form id="optf">

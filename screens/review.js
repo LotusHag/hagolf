@@ -8,7 +8,8 @@ import * as F from "../social.js";
 import { page, bind, esc, go, toast, plural, courseBy, noCourse, ui, sheet, confirmSheet, shareLink, avatar, firstName, fmtDate, iconBtn, ICONS , roundName, roundPlace} from "../ui.js";
 import { computeLeaving, halves, fmtToPar, fmtHcp, NO_SCORE, holesWithoutPar, roundRanking, isMatchFormat, onPoints, matchWith, cardTwins, inSeatOrder } from "../model.js";
 import { runsCard, writesSeat, setsSeat, fixtureCard, lockedCard } from "./event.js";
-import { leftLine, placeText } from "./formats.js";
+import { leftLine, placeText, isMajors } from "./formats.js";
+import { runsIt } from "./league.js";
 import { formatLabel } from "./home.js";
 import { sendRound, roundDoor } from "../images.js";
 import { statTap, statStep, statLine, seedStats } from "./extras.js";
@@ -356,7 +357,9 @@ export function attach(rid) {
   const r = S.getRound(rid);
   if (!r) return go("#home");
   const mine = new Set(S.leaguesOfRound(rid).map(g => g.id));
-  const list = S.leagues().map(g => `<label><input type="checkbox" data-act="toggle-league" data-gid="${g.id}" ${mine.has(g.id) ? "checked" : ""}> ${esc(g.name)}<span class="muted"> · ${plural(S.leagueRoundIds(g.id).length, "round")}</span></label>`).join("");
+  // a society of majors takes its rounds from whoever runs it; a player sees one this round is already in, and cannot change it
+  const fixed = g => isMajors(g) && !runsIt(g);
+  const list = S.leagues().filter(g => !fixed(g) || mine.has(g.id)).map(g => `<label><input type="checkbox" data-act="toggle-league" data-gid="${g.id}" ${mine.has(g.id) ? "checked" : ""}${fixed(g) ? " disabled" : ""}> ${esc(g.name)}<span class="muted"> · ${plural(S.leagueRoundIds(g.id).length, "round")}</span></label>`).join("");
   const backTo = `#review/${rid}`;
   page("Counts for", `
     <p class="muted small">${esc(roundName(r))}: tick the societies this round counts for. Every member sees the table update.</p>
@@ -366,7 +369,7 @@ export function attach(rid) {
   { back: backTo, bar: `<a class="btn primary" href="${backTo}">Done ›</a>` });
   bind(ev => {
     const b = ev.target.closest("[data-act=toggle-league]");
-    if (b) S.setLeagueRound(b.dataset.gid, rid, b.checked);
+    if (b && !b.disabled) S.setLeagueRound(b.dataset.gid, rid, b.checked);
   });
   document.getElementById("newg").addEventListener("submit", ev => {
     ev.preventDefault();

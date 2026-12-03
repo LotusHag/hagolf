@@ -1419,7 +1419,7 @@ function oneCard(key, Ms) {
   }
   const card = { ...(strokeMs[0] || Ms[0]), id: key, key, rounds: Ms, players, field: players.length, match: null,
     matches: Ms.flatMap(M => (M.matches || []).map(m => ({ ...m, roundId: M.id, date: M.date }))),
-    name: [...new Set(Ms.map(M => M.name))].join(" · ") };
+    name: [...new Set(Ms.map(M => M.name))].join(" · "), major: Ms.some(M => M.major), playoffs: (Ms.find(M => M.playoffs) || {}).playoffs ?? null };
   // a card of one round is that round's board again; several need the countback run over the lot. The
   // per-hole field figures (`holes`, and each player's `vsrest`) stay as the round computed them: nothing
   // a league reads goes through them, and every table below works off the players and the boards.
@@ -1686,10 +1686,46 @@ export function gpStandings(results, memberIds, bestN = 0, table = GP_POINTS, ba
   return { rows: out, rounds: cards, bestN, table, basis };
 }
 
+// Majors from this day settle a trophy tied on the total on extra holes; majors played before it keep the countback they were decided on
+export const PLAYOFFS_FROM = "2026-12-02";
+
+// M.playoffs is set on a major's day, and null off one or on a society site's fixture (its site confirms the champions); a play-off
+// set up for other golfers than `tied` (a score corrected since) is stale
+export function playoffRun(M, basis, tied) {
+  if (!M.playoffs || String(M.date || "") < PLAYOFFS_FROM || tied.length < 2) return null;
+  const ids = tied.map(p => String(p.id)), P = M.playoffs[basis];
+  const same = !!P && Array.isArray(P.players) && P.players.length === ids.length && ids.every(id => P.players.includes(id));
+  const holes = same && Array.isArray(P.holes) ? P.holes : [];
+  let alive = ids;
+  const out = [];
+  for (const h of holes) {
+    const s = alive.map(id => Number((h && h.strokes || {})[id]));
+    if (alive.length < 2 || s.some(x => !(x > 0))) break;
+    const best = Math.min(...s);
+    out.push(alive.filter((_, i) => s[i] > best));
+    alive = alive.filter((_, i) => s[i] === best);
+  }
+  return { basis, players: ids, holes: holes.slice(0, out.length), next: holes[out.length] || null, out, alive,
+    winner: alive.length === 1 ? alive[0] : null, stale: !!P && !same };
+}
+
+// still in (or the winner) share 1st with no countback; those out go last-out first, a drop shared by two split on countback
+export function titlePlaces(M, basis, rows, key, inTitle = () => true) {
+  const eligible = rows.filter(inTitle), top = eligible.length ? key(eligible[0])[0] : null;
+  const run = playoffRun(M, basis, eligible.filter(p => key(p)[0] === top));
+  if (!run) return sharedPlaces(rows, key);
+  const stage = p => { const i = run.out.findIndex(o => o.includes(String(p.id))); return i < 0 ? 0 : run.out.length - i; };
+  // a guest level at the top can never take the trophy, so goes after everyone in the play-off
+  const k = p => !run.players.includes(String(p.id)) ? key(p)[0] === top ? [top, run.out.length + 1, ...key(p).slice(1)] : key(p)
+    : stage(p) ? [top, stage(p), ...key(p).slice(1)] : [top, 0];
+  return Object.assign(sharedPlaces([...rows].sort((a, b) => cmpTuple(k(a), k(b))), k), { playoff: run });
+}
+
 /**
- * A society of majors: every day is a major with two trophies, the Stableford one on points and the gross one on
- * strokes taken (off `M.gross`, so a golfer without a handicap can still win it), each settled on countback; golfers
- * level on all of it both take it. The table counts trophies, then Stableford trophies, then majors played.
+ * The Majors table: every major (a card with `major` set) has two trophies, the Stableford one on points and the gross
+ * one on strokes taken (off `M.gross`, so a golfer without a handicap can still win it), each settled by titlePlaces;
+ * ordinary days count for nothing here. The table places on trophies alone, so golfers level on them share a place;
+ * Stableford trophies and then majors played only order the rows within it.
  */
 export function majorsStandings(results, memberIds) {
   const members = memberSet(memberIds);
@@ -1700,19 +1736,19 @@ export function majorsStandings(results, memberIds) {
     r.name = p.name;
     return r;
   };
-  const cards = leagueCards(results);
+  const cards = leagueCards(results).filter(M => M.major);
   const crown = (M, basis, field) => {
     const { order, nr, key } = gpBoard(M, members, basis);
     for (const p of [...order, ...nr]) row(p).days.add(M.key ?? M.id);
-    sharedPlaces(order, key).forEach((x, i) => { if (x.place === 1) row(order[i])[field] += 1; });
+    for (const x of titlePlaces(M, basis, order, key)) if (x.place === 1) row(x)[field] += 1;
     return order;
   };
   for (const M of cards) for (const p of crown(M, "points", "stbl")) row(p).pts.push(p.pts);
-  for (const M of leagueCards(results.map(M => M.gross ? { ...M.gross, id: M.id } : M))) crown(M, "gross", "gross");
+  for (const M of leagueCards(results.map(grossRound)).filter(M => M.major)) crown(M, "gross", "gross");
   const out = [...rows.values()].map(({ days, pts, ...r }) => ({ ...r, played: days.size, wins: r.stbl + r.gross,
     counted: r.stbl + r.gross, best: pts.length ? Math.max(...pts) : 0, avg: pts.length ? sum(pts) / pts.length : 0 }));
   out.sort((a, b) => b.counted - a.counted || b.stbl - a.stbl || b.played - a.played || a.name.localeCompare(b.name));
-  placeDown(out, r => [-r.counted, -r.stbl, -r.played]);
+  placeDown(out, r => -r.counted);
   return { rows: out, rounds: cards, bestN: 0 };
 }
 
@@ -1724,6 +1760,13 @@ export const ELO = { start: 0, k: 100, scale: 400 };
 export const ELO_WEIGHTS = { points: 0.5, gross: 0.3, netmatch: 0.1, match: 0.1 };
 // A match play round in the combined table: one way of comparing two golfers, so a little under a round's four.
 export const ELO_MATCH_ROUND = 0.75;
+// What a major counts for in a society's Elo, its organisers' setting: `weight` times an ordinary day, on the whole day
+// (`counts` "day": everyone's gains and losses) or on what whoever topped a game's board won in it ("won"). Weight 1 is no different.
+export const MAJOR_WEIGHTS = [1, 1.5, 2, 3];
+export const majorSetting = x => ({ weight: MAJOR_WEIGHTS.includes(Number(x && x.weight)) ? Number(x.weight) : 1, counts: x && x.counts === "won" ? "won" : "day" });
+
+/** A round as the tables that count no handicap read it (`M.gross`, golfers with no index played off scratch), its day's facts kept. */
+export const grossRound = M => M.gross ? { ...M.gross, id: M.id, major: M.major, playoffs: M.playoffs } : M;
 
 /**
  * One pair's verdict in one currency: `s` is 1, ½ or 0 for `pa`, `d` the margin in strokes, points or holes
@@ -1765,6 +1808,38 @@ export function eloMarginParts(d, basis = "points", holes = 18, lead = 0) {
 export const eloMargin = (...a) => eloMarginParts(...a).M;
 export const eloExpected = (ra, rb) => 1 / (1 + 10 ** ((rb - ra) / ELO.scale));
 
+const firsts = (rows, key) => {
+  const best = rows.length ? rows.map(key).reduce((a, b) => cmpTuple(a, b) <= 0 ? a : b) : null;
+  return new Set(rows.filter(r => cmpTuple(key(r), best) === 0).map(r => r.id));
+};
+
+/**
+ * Who topped each game's board on a major's card, as the game `b` asks: Stableford, gross or net on the day's board with
+ * its countback; a match (gross or net, each pair) or a match play round on matches won, then holes up. Level is shared.
+ */
+function majorWinners(M, members, duels) {
+  const tallied = rows => firsts(rows, r => [-r.won, -r.up]);
+  const pairs = b => tallied([...duels].map(([id, list]) => {
+    const gs = list.flatMap(x => x.games.filter(g => g.b === b));
+    return { id, won: gs.filter(g => g.s === 1).length, up: gs.reduce((t, g) => t + (g.d ?? 0), 0), n: gs.length };
+  }).filter(r => r.n));
+  const played = () => {
+    const rows = new Map();
+    for (const m of M.matches || []) for (const k of ["A", "B"]) for (const p of m.players[k]) {
+      if (!members.has(p.id, M.date)) continue;
+      if (!rows.has(p.id)) rows.set(p.id, { id: p.id, won: 0, up: 0 });
+      const r = rows.get(p.id), up = (k === "A" ? 1 : -1) * m.up;
+      r.won += up > 0 ? 1 : 0; r.up += up;
+    }
+    return tallied([...rows.values()]);
+  };
+  // a trophy's board goes to its play-off, as the day's page has it
+  const board = b => { const { order, key } = gpBoard(M, members, b);
+    return b === "points" || b === "gross" ? new Set(titlePlaces(M, b, order, key).filter(x => x.place === 1).map(x => x.id)) : firsts(order, key); };
+  const seen = {};
+  return b => seen[b] ??= b === "played" ? played() : b === "match" || b === "netmatch" ? pairs(b) : board(b);
+}
+
 /**
  * Elo over a league's days. Every pair of the league's players on a card played a game in each currency of
  * `basis` ("points", "gross", "net", "match", or "all" for ELO_WEIGHTS); winning is what decides the sign and the
@@ -1775,10 +1850,13 @@ export const eloExpected = (ra, rb) => 1 / (1 + 10 ** ((rb - ra) / ELO.scale));
  * The rating is what a player sees, as `score` in whole points: it starts at 0 and never goes below 0, so at 0
  * a loss costs nothing.
  *
+ * On a major (a card with `major` set), `majors` (majorSetting) says what it counts for: `weight` times everyone's day, or
+ * `weight` times what whoever topped a game's board (majorWinners) won in it, a game anyone lost counting as on any other day.
+ *
  * `trace` ({ id, date }) fills in that player's working for that day: `cards`, one per card they were on, each with
- * K, N and every opponent's E and games, then `before` and `after`. Nothing is recorded for anyone else.
+ * K, N, every opponent's E and games, and what a major added, then `before` and `after`. Nothing is recorded for anyone else.
  */
-export function eloStandings(results, memberIds, basis = "all", trace = null) {
+export function eloStandings(results, memberIds, basis = "all", trace = null, majors = null) {
   const members = memberSet(memberIds);
   const weights = basis === "all" ? ELO_WEIGHTS : { [basis]: 1 };
   const rows = new Map();
@@ -1819,6 +1897,8 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
         duel(g.a, g.b, [{ s: g.s, d: g.up, n, w: mw, b: "played", margin: g.match.margin }]);
         duel(g.b, g.a, [{ s: 1 - g.s, d: -g.up, n, w: mw, b: "played", margin: g.match.margin }]);
       }
+      const major = !!M.major && !!majors && majors.weight !== 1;
+      const crowned = major && majors.counts === "won" ? majorWinners(M, members, duels) : null;
       for (const [id, list] of duels) {
         const ra = rows.get(id);
         const k = ELO.k;
@@ -1827,6 +1907,7 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
         const split = parts.get(id);
         const seen = trace && id === trace.id && String(date) === trace.date ? { k, N: list.length, rating: ra.rating, opponents: [] } : null;
         let sum = 0;
+        const own = {};
         for (const { them, games, a, b } of list) {
           const E = eloExpected(ra.rating, rows.get(them).rating);
           const ws = games.reduce((t, x) => t + x.w, 0);
@@ -1838,7 +1919,7 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
             const P = eloMarginParts(x.d, x.b, x.n, x.s === 1 ? gap : x.s === 0 ? -gap : 0);
             const v = x.w * P.M * (x.s - E) / w;
             sum += v;
-            split[x.b] = (split[x.b] || 0) + k * v / list.length;
+            own[x.b] = (own[x.b] || 0) + v;
             if (seen) shown.push({ b: x.b, w: x.w / w, s: x.s, d: x.d, n: x.n, t: P.t, m: P.m, f: P.f, M: P.M, v, margin: x.margin ?? null });
           }
           if (seen) {
@@ -1852,8 +1933,12 @@ export function eloStandings(results, memberIds, basis = "all", trace = null) {
           const s = games.reduce((t, x) => t + x.w * x.s, 0) / ws;
           if (s > 0.5) ra.won++; else if (s < 0.5) ra.lost++; else ra.drawn++;
         }
-        if (seen) { seen.sum = sum; seen.delta = k * sum / list.length; (trace.cards ||= []).push(seen); }
-        delta.set(id, (delta.get(id) || 0) + k * sum / list.length);
+        const extra = {};
+        if (major) for (const [b, v] of Object.entries(own)) if (!crowned || (v > 0 && crowned(b).has(id))) extra[b] = v * (majors.weight - 1);
+        for (const [b, v] of Object.entries(own)) split[b] = (split[b] || 0) + k * (v + (extra[b] || 0)) / list.length;
+        const won = sum + Object.values(extra).reduce((t, v) => t + v, 0);
+        if (seen) { Object.assign(seen, { sum, major: major ? majors : null, extra, delta: k * won / list.length }); (trace.cards ||= []).push(seen); }
+        delta.set(id, (delta.get(id) || 0) + k * won / list.length);
       }
     }
     // applied after the whole day, so the second loop of a Sunday is not played against the first loop's ratings

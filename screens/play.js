@@ -179,7 +179,9 @@ function addMe(r, c, tees) {
 export function startRound(slug, { leagueId = ui.dayLeague || null, id = null } = {}) {
   const c = courseBy(slug);
   if (!c) return go("#new");
+  const major = !!ui.dayMajor;
   ui.dayLeague = null;
+  ui.dayMajor = false;
   if (ui.eventFor) return seriesCourse(slug);
   // a society's day is one card: every phone that starts it for this loop today lands on the same id, and an
   // event planned for it is that card
@@ -194,7 +196,7 @@ export function startRound(slug, { leagueId = ui.dayLeague || null, id = null } 
   const fmt = leagueId ? last : offeredFormat(last);
   const r = S.createRound({ course: slug, name: c.name, date: S.today(), defaultTee: tees.includes("yellow") ? "yellow" : tees[0],
     allowance: 100, brand: (brandForCourse(slug) || {}).id || null, format: fmt, leagueId, id });
-  if (leagueId) S.setLeagueRound(leagueId, r.id, true);
+  if (leagueId) S.setLeagueRound(leagueId, r.id, true, major || undefined);
   addMe(r, c, tees);
   S.save();
   ui.courseQ = "";

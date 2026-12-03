@@ -42,7 +42,7 @@ export async function board(token) {
   let P;
   try { P = await F.publicBoard(token); }
   catch (e) { return page("Board", `<div class="banner warn">${e.status === 404 ? "This board is private, or the link is not right." : esc(e.message)}</div>`, { back: "#home", brand: true, bell: false }); }
-  const g = { id: P.league.id, name: P.league.name, formats: S.cleanFormats(P.league.formats), bestN: P.league.bestN || 0, seasonStart: P.league.seasonStart || null, theme: P.league.theme || null };
+  const g = { id: P.league.id, name: P.league.name, formats: S.cleanFormats(P.league.formats), bestN: P.league.bestN || 0, seasonStart: P.league.seasonStart || null, theme: P.league.theme || null, layout: P.league.layout || null, majorElo: P.league.majorElo || null };
   const season = shownSeason(g), rounds = P.rounds.filter(r => inSeason(g, r.date, season));
   const Ms = [];
   for (const r of rounds) {
@@ -50,7 +50,10 @@ export async function board(token) {
     if (!course) continue;
     // a team is nobody's round in a society, as in the app's own tables, except a scramble match it won or lost
     const teams = String(r.format || "").startsWith("scramblematch");
-    try { Ms.push(buildRound(P, r, P.entries.filter(e => e.roundId === r.id && (teams || e.role !== "team")), P.scores.filter(s => s.roundId === r.id), course)); }
+    try {
+      const M = buildRound(P, r, P.entries.filter(e => e.roundId === r.id && (teams || e.role !== "team")), P.scores.filter(s => s.roundId === r.id), course);
+      Ms.push(Object.assign(M, { major: !!r.major, playoffs: r.playoffs || null }));   // as formats.js majorFacts
+    }
     catch (e) { console.warn("board: round left out", r.id, e.message); }
   }
   paint(themeNamed(g.theme) || appTheme());

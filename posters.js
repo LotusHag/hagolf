@@ -713,7 +713,8 @@ ${how}`;
     total = ["Trophies", r => String(r.counted)];
     pairs = r => [["majors", r.played], ["Stableford", r.stbl], ["gross", r.gross]];
     right = "A Stableford and a gross trophy each major";
-    tiles = [[rows.length, "players"], [rounds.length, "majors"], [rows.length ? rows[0].counted : 0, "the leader", T.ACCENT]];
+    const top = rows.filter(r => r.place === 1).length, most = rows.length ? rows[0].counted : 0;
+    tiles = [[rows.length, "players"], [rounds.length, "majors"], top > 1 ? [top, `leaders on ${most === 1 ? "1 trophy" : `${most} trophies`}`, T.ACCENT] : [most, "the leader", T.ACCENT]];
   } else if (kind === "gp" || kind === "gpstroke") {
     const maxPts = Math.max(1, ...rows.map(r => r.counted));
     const scaleMax = 25 * Math.ceil((maxPts + 1) / 25);

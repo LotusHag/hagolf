@@ -7,14 +7,14 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
 import * as Fl from "../flights.js";
-import { page, bind, esc, go, ui, toast, plural, firstName, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar, parseHI, hiOk } from "../ui.js";
+import { page, bind, esc, go, ui, toast, plural, firstName, ordinal, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar, parseHI, hiOk } from "../ui.js";
 import { fmtIndex, snake } from "../model.js";
 import { runsIt } from "./league.js";
 import { seatMe, askMyIndex, fillMySeat } from "./together.js";
 import { seatOnEvent, askTeams, teamTable, hasBye, fixtureEvent } from "./event.js";
 import { previewPage } from "./gate.js";
 import { sendEvent } from "../images.js";
-import { leftLine, nameHtml } from "./formats.js";
+import { leftLine, nameHtml, isMajors, marksMajors } from "./formats.js";
 
 const OPEN = { none: "Nobody: I fill every place", society: "Members of the society tap I'm in", link: "Anyone I send the link to" };
 const OPEN_SHORT = { none: "you fill every place", society: "members tap I'm in", link: "anyone with the link" };
@@ -47,7 +47,8 @@ export function savePlan(e, P) {
       r.eventId = e.id;
       r.event = { times: [], teams: P.teams, flight: f.id };
       S.saveRound(r);
-      if (e.leagueId) S.setLeagueRound(e.leagueId, r.id, true);
+      // made a major as it was set up, every card of it goes into the society as one
+      if (e.leagueId) S.setLeagueRound(e.leagueId, r.id, true, P.major || undefined);
       continue;
     }
     const want = { name: cardName(e, P, f), date: rd.date, format: f.format };
@@ -75,18 +76,39 @@ function dropFlights(e, P, ids) {
 }
 
 // ---------------------------------------------------------------- making one
-/** The first question: what it is called and when it starts. Rounds and flights are built on its page. */
-export async function newSeries(leagueId = null) {
+// Dutch ordinals: 1ste, 2de ... 7de, 8ste, 9de ... 19de, 20ste and up
+const dutchOrdinal = n => `${n}${n === 1 || n === 8 || n >= 20 ? "ste" : "de"}`;
+/**
+ * A society of majors' next edition, named as its last one was with the number one up ("1ste Apeliotes Invitational"
+ * becomes "2de Apeliotes Invitational", "1e" becomes "2e"); with no such name, the society's name after the count.
+ */
+function nextEdition(g) {
+  const rs = S.leagueRoundIds(g.id).filter(id => isMajors(g) || (S.leagueRoundRow(g.id, id) || {}).major).map(id => S.getRound(id)).filter(r => r && r.date);
+  const n = new Set(rs.map(r => r.date)).size + 1;
+  const last = rs.sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  const m = last && /^(\d+)(ste|de|e|st|nd|rd|th)\s+(.+)$/i.exec(String(last.name || "").trim());
+  if (!m) return `${ordinal(n)} ${g.name}`;
+  const k = Number(m[1]) + 1, suffix = m[2].toLowerCase();
+  return `${suffix === "e" ? `${k}e` : ["ste", "de"].includes(suffix) ? dutchOrdinal(k) : ordinal(k)} ${m[3]}`;
+}
+
+/**
+ * The first question: what it is called and when it starts, and for a society that keeps majors among its days, whether
+ * it is one (`asMajor` ticks it, as the Majors tab asks). Rounds and flights are built on its page.
+ */
+export async function newSeries(leagueId = null, asMajor = false) {
   if (!A.signedIn()) { toast("Sign in to run an event"); return go("#home"); }
-  const g = leagueId && S.getLeague(leagueId);
-  const [v, f] = await formSheet({ title: "New event", lead: "Then the course for the first round. Add rounds and flights on its page.", body: `
-    <label>Name<input name="name" maxlength="80" value="${esc(g ? `${g.name} cup` : "")}" placeholder="e.g. Club weekend" required></label>
-    <label>First round<input name="date" type="date" value="${S.today()}"></label>`,
+  const g = leagueId && S.getLeague(leagueId), major = !!g && isMajors(g), marks = !!g && marksMajors(g);
+  const suggest = !g ? "" : major || asMajor ? nextEdition(g) : `${g.name} cup`;
+  const [v, f] = await formSheet({ title: major ? "New major" : "New event", lead: major ? "Then its course. The field, tee times and the draw go on its page; the players score their own group on the day." : "Then the course for the first round. Add rounds and flights on its page.", body: `
+    <label>Name<input name="name" maxlength="80" value="${esc(suggest)}" placeholder="e.g. Club weekend" required></label>
+    <label>${major ? "Date" : "First round"}<input name="date" type="date" value="${S.today()}"></label>
+    ${marks ? `<label class="switch"><span>A major<small>A Stableford and a gross trophy, a tie for either goes to extra holes, and it counts in the Majors table</small></span><input type="checkbox" name="major" ${asMajor ? "checked" : ""}></label>` : ""}`,
     actions: [{ label: "Pick the course", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] });
   // opened from a link to #newevent, the step is left the way it was come to
   if (v !== "ok" || !f) { if (location.hash.startsWith("#newevent")) history.back(); return; }
-  const name = String(f.get("name") || "").trim() || (g ? `${g.name} cup` : "Event");
-  toCourses({ leagueId: leagueId || null, make: { name, date: f.get("date") || S.today() }, label: name });
+  const name = String(f.get("name") || "").trim() || suggest || "Event";
+  toCourses({ leagueId: leagueId || null, make: { name, date: f.get("date") || S.today(), major: marks && f.get("major") === "on" }, label: name });
 }
 
 function toCourses(ef) {
@@ -101,7 +123,7 @@ export function seriesCourse(slug) {
   if (ef.make) {
     const e = S.newEventRecord({ name: ef.make.name, leagueId: ef.leagueId });
     const rid = Fl.newId("r");
-    savePlan(e, { rounds: [{ id: rid, date: ef.make.date, course: slug }], flights: [newFlight(rid, "Everyone")], teams: [], squads: {}, through: {} });
+    savePlan(e, { rounds: [{ id: rid, date: ef.make.date, course: slug }], flights: [newFlight(rid, "Everyone")], teams: [], squads: {}, through: {}, ...ef.make.major && { major: true } });
     ui.seriesNew = e.id;
     return go(`#series/${e.id}`);
   }

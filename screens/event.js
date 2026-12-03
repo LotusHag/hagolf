@@ -7,6 +7,7 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, toast, plural, firstName, ordinal, fmtDate, courseTitle, courseBy, noCourse, sheet, confirmSheet, formSheet, onDesk, ui, monthShort, roundName, parseHI, hiOk } from "../ui.js";
 import { runsIt } from "./league.js";
+import { isMajors } from "./formats.js";
 import { formatLabel, matchRound } from "./home.js";
 import { seatMe, liveSheet, askMyIndex, fillMySeat } from "./together.js";
 import { addSheet, inviteSheet, refreshTeam, dropRound, takeOff } from "./players.js";
@@ -24,7 +25,7 @@ export const runsCard = r => {
  * A society fixture's card: the Worker makes its event, with no plan of flights, for a society. Postponing the fixture
  * is the way off it, never discarding the card; finished, it is still the fixture's result, so it stays the fixture's.
  */
-export const fixtureEvent = e => !!e && !!e.leagueId && !e.plan;
+export const fixtureEvent = S.fixtureEvent;
 export const fixtureCard = r => !!r.eventId && fixtureEvent(S.getEvent(r.eventId));
 
 /** Whoever runs an event's card (or a society fixture's): the card's runner, or the event's maker. */
@@ -41,9 +42,13 @@ export function writesSeat(r, e) {
   if (runsEventCard(r)) return true;
   if (!r.eventId) return r.status !== "done" || ownSeat(r, e);
   if (r.status === "done") return false;
+  // a major is filled in on its day, live, as the Worker holds to (index.js onTheDay)
+  if (majorCard(r) && r.date && r.date !== S.today()) return false;
   const mine = S.mySeat(r);
   return !!mine && !!e && S.groupOf(mine) === S.groupOf(e);
 }
+/** An event's card on one of its society's majors: its organisers set it up, its players score it on the day. */
+const majorCard = r => { const g = r.leagueId && S.getLeague(r.leagueId); return !!g && (isMajors(g) || !!(S.leagueRoundRow(g.id, r.id) || {}).major); };
 /** Whether this phone changes a seat's penalties, tee and index: as its scores, but on a finished card only whoever runs it. */
 export const setsSeat = (r, e) => writesSeat(r, e) && !lockedCard(r);
 
@@ -146,9 +151,9 @@ function matchesNow(r, c) {
 
 // ---------------------------------------------------------------- making one
 /** New event: a few questions, a course for each round, then its page. A society's event belongs to it from the start. */
-export async function newEvent(leagueId = null) {
+export async function newEvent(leagueId = null, asMajor = false) {
   const { newSeries } = await import("./series.js");
-  return newSeries(leagueId);
+  return newSeries(leagueId, asMajor);
 }
 
 // ---------------------------------------------------------------- the organiser's sheets
