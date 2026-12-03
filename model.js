@@ -1721,6 +1721,51 @@ export function titlePlaces(M, basis, rows, key, inTitle = () => true) {
   return Object.assign(sharedPlaces([...rows].sort((a, b) => cmpTuple(k(a), k(b))), k), { playoff: run });
 }
 
+// a team's members as the model works its handicap out from them; none at all when one of them is not on the board
+const seatsOf = (ids, entriesIn) => {
+  const seats = (ids || []).map(id => id && entriesIn.find(x => x.id === id));
+  return seats.length && seats.every(Boolean) ? seats.map(m => ({ hi: m.hi, tee: m.tee, gender: m.gender || "m", courseHandicap: m.courseHandicap })) : null;
+};
+
+export function buildRound(P, r, entriesIn, scoresIn, course, final = true) {
+  const n = course.n || (course.par || []).length;
+  const entries = entriesIn.map(e => {
+    const scores = new Array(n).fill(null);
+    for (const s of scoresIn) if (s.id === e.id && s.hole < n) scores[s.hole] = s.strokes;
+    return { id: e.id, name: e.name, hi: e.hi, tee: e.tee, gender: e.gender || "m", group: e.group || 1, courseHandicap: e.courseHandicap, scores, penalties: e.penalties || [], fromHole: e.fromHole || 1,
+      side: e.side || null, role: e.role || "player", members: e.members || [],
+      // a team's members by the ids the board gives them, so a scramble match counts for each of them
+      memberIds: e.role === "team" ? (e.memberIds || (e.members || []).map(n => (entriesIn.find(x => x.role === "member" && x.name === n) || {}).id)).filter(Boolean) : null,
+      memberSeats: e.role === "team" ? seatsOf(e.memberIds, entriesIn) : null };
+  });
+  // a scramble team scores and its members do not, the way the app reads its own cards
+  const M = Object.assign(computeLeaving(course, { format: r.format || "stableford", name: r.name, date: r.date, defaultTee: r.defaultTee, allowance: r.allowance || 100, final,
+    entries: entries.filter(e => e.role !== "member") }), { id: r.id });
+  // a board that keeps handicaps off sends no index, so the server says why it could not give a course handicap
+  for (const x of M.left) { const e = entriesIn.find(y => y.id === x.id && y.noHandicap); if (e) x.why = `${x.name}: ${e.noHandicap}`; }
+  return M;
+}
+
+/**
+ * A society's board (the public board's payload, and a society site's) as its tables count it: a team plays only a scramble
+ * match it won or lost, a member only through a team, and each round keeps whether its day is a major there and its
+ * play-offs (formats.js majorFacts on a phone). A round whose course is unknown, or that cannot be scored, is left out.
+ * `courseOf(slug)` finds a course; by default the payload's own.
+ */
+export function boardRounds(P, courseOf = slug => { const k = (P.courses || []).find(x => x.slug === slug); return k && k.data ? { ...k.data, slug } : null; }) {
+  const Ms = [];
+  for (const r of P.rounds) {
+    const course = courseOf(r.course);
+    if (!course) continue;
+    const teams = String(r.format || "").startsWith("scramblematch");
+    try {
+      const M = buildRound(P, r, P.entries.filter(e => e.roundId === r.id && (teams || e.role !== "team")), P.scores.filter(s => s.roundId === r.id), course);
+      Ms.push(Object.assign(M, { major: !!r.major, playoffs: r.playoffs || null }));
+    } catch (e) { console.warn("board: round left out", r.id, e.message); }
+  }
+  return Ms;
+}
+
 /**
  * The Majors table: every major (a card with `major` set) has two trophies, the Stableford one on points and the gross
  * one on strokes taken (off `M.gross`, so a golfer without a handicap can still win it), each settled by titlePlaces;
@@ -1760,6 +1805,10 @@ export const ELO = { start: 0, k: 100, scale: 400 };
 export const ELO_WEIGHTS = { points: 0.5, gross: 0.3, netmatch: 0.1, match: 0.1 };
 // A match play round in the combined table: one way of comparing two golfers, so a little under a round's four.
 export const ELO_MATCH_ROUND = 0.75;
+// The tables a match play round registers in (screens/formats.js, and a society's site); every other table never sees one.
+export const MATCH_TABLES = ["match", "matchpts", "soccer", "soccerpts", "elo", "elomatch"];
+export const readsMatches = kind => MATCH_TABLES.includes(kind);
+
 // What a major counts for in a society's Elo, its organisers' setting: `weight` times an ordinary day, on the whole day
 // (`counts` "day": everyone's gains and losses) or on what whoever topped a game's board won in it ("won"). Weight 1 is no different.
 export const MAJOR_WEIGHTS = [1, 1.5, 2, 3];

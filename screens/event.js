@@ -7,7 +7,7 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, toast, plural, firstName, ordinal, fmtDate, courseTitle, courseBy, noCourse, sheet, confirmSheet, formSheet, onDesk, ui, monthShort, roundName, parseHI, hiOk } from "../ui.js";
 import { runsIt } from "./league.js";
-import { isMajors } from "./formats.js";
+import { isMajors, dayIs } from "./formats.js";
 import { formatLabel, matchRound } from "./home.js";
 import { seatMe, liveSheet, askMyIndex, fillMySeat } from "./together.js";
 import { addSheet, inviteSheet, refreshTeam, dropRound, takeOff } from "./players.js";
@@ -420,7 +420,7 @@ export function event(rid) {
       ${row("live", "Live board", r.live ? "on: anyone with the link follows it" : "a link for the clubhouse screen and home")}
       ${r.status !== "setup" && !fixture ? row("close", "Close the day", "every card counts as it stands") : ""}
     </div>${fixture ? `<p class="muted small">The field, the groups, the times and the format are the fixture's: change them on ${lg ? esc(lg.name) : "the society"}'s site. The day ends when every group has handed in.</p>` : ""}${r.status === "setup" && !fixture ? `<p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : ""}` : "";
-  const sub = [fmtDate(r.date), courseTitle(c), eventLabel(r.format), lg ? lg.name : ""].filter(Boolean).join(" · ");
+  const sub = [fmtDate(r.date), courseTitle(c), dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format), lg ? lg.name : ""].filter(Boolean).join(" · ");
   const desk = onDesk() && run;
   page(roundName(r), desk ? `<div class="evgrid"><div>${me}${teams}${sheetHead}${field}</div><div>${run}</div></div>` : `${me}${teams}${sheetHead}${field}${run}`,
     { back: ev ? `#series/${ev.id}` : lg ? `#league/${lg.id}/days` : "#home", sub: ev ? `${ev.name} · ${sub}` : sub, bell: false, wide: !!desk });
@@ -481,5 +481,5 @@ export function eventRow(r) {
   const when = sl && sl.t ? `you're off ${sl.t}` : mine ? "you're in" : placed && !n ? "you have a place; the field is not out yet" : n ? plural(n, "player") : "the field is not out yet";
   const ev = r.eventId && S.getEvent(r.eventId);
   return `<a class="hrow lead" href="${ev ? `#series/${esc(ev.id)}` : `#event/${esc(r.id)}`}"><span class="dblock"><b>${isNaN(t) ? "–" : t.getDate()}</b><small>${isNaN(t) ? "" : monthShort(t)}</small></span>
-    <span class="t"><b>${esc(ev ? ev.name : r.name)}</b><span>${esc([c ? courseTitle(c) : r.course, eventLabel(r.format), P.teams.length ? P.teams.join(" v ") : "", when].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
+    <span class="t"><b>${esc(ev ? ev.name : r.name)}</b><span>${esc([c ? courseTitle(c) : r.course, dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format), P.teams.length ? P.teams.join(" v ") : "", when].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
 }

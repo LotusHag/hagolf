@@ -7,7 +7,7 @@ import * as N from "../notify.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, ui, plural, firstName, ordinal, courseTitle, courseBy, roundStatus, resumeHash, panel, leagueBadge, sheet, toast, atDoor, ICONS, shortDate, monthShort, roundName, roundPlace } from "../ui.js";
 import { handicapFor, soFar, computeLeaving, netBoard, fmtIndex, FORMATS_ROUND, PLAY_GROUPS, PLAY_KINDS, kindOf, isMatchFormat, matchesOf, cardTwins, inSeatOrder } from "../model.js";
-import { leagueResults, standingsFor } from "./formats.js";
+import { leagueResults, standingsFor, dayIs } from "./formats.js";
 import { noteLine } from "./updates.js";
 import { comingUp, eventRow, newEvent } from "./event.js";
 import { pchOf } from "./players.js";
@@ -231,7 +231,7 @@ export function home() {
     ${waiting.length ? panel("friend", "Waiting on you", `<div class="rows">${waiting.join("")}</div>`) : ""}
     ${days.length ? panel("leagues", "Today in your society", `<div class="rows">${days.map(r => {
       const g = S.getLeague(r.leagueId), seated = !!S.mySeat(r);
-      return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc(courseTitle(courseBy(r.course) || { name: r.course }))} · ${plural(r.entries.filter(e => e.role !== "team").length, "player")}</span></span>
+      return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc([courseTitle(courseBy(r.course) || { name: r.course }), dayIs(r), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(" · "))}</span></span>
         ${seated ? `<a class="btn small" href="${resumeHash(r)}">Open</a>` : `<button class="btn small primary" data-act="dayjoin" data-rid="${esc(r.id)}">I'm playing</button>`}</div>`;
     }).join("")}</div>`) : ""}
     <p class="center quietlinks">${!rounds.length && !events.length && !days.length && !waiting.length ? `New here? Ask whoever kept your card for its link, or tap Play to start a round.<br>` : ""}<button class="linkish" data-act="have-link">Have a link or a code?</button>${atDoor() ? ` · <a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,

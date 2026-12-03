@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and the one place every standings table is computed.
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle, fmtDate } from "../ui.js";
-import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, majorsStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, majorSetting, grossRound, dayCard, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, titlePlaces, cmpTuple, inSeatOrder, memberSet } from "../model.js";
+import { MATCH_TABLES, readsMatches, computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, majorsStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, majorSetting, grossRound, dayCard, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, titlePlaces, cmpTuple, inSeatOrder, memberSet } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
   matchpts: "Matchplay (Stableford)", soccer: "Football table (stroke)", soccerpts: "Football table (Stableford)",
@@ -39,8 +39,7 @@ export const FORMAT_BLURB = {
   majors: "Every day is a major with two trophies, the most Stableford points and the fewest strokes; the table counts trophies",
 };
 // The tables a match play round registers in. Every other table, and a society with none of these, never sees one.
-export const MATCH_TABLES = ["match", "matchpts", "soccer", "soccerpts", "elo", "elomatch"];
-export const readsMatches = kind => MATCH_TABLES.includes(kind);
+export { MATCH_TABLES, readsMatches };
 
 // What settles each game in the one-game Elo tables.
 const ELO_GAME = {
@@ -366,6 +365,18 @@ export const isMajors = g => layoutOf(g) === "majors";
 export const marksMajors = g => !isMajors(g);
 /** Whether a day is one of a society's majors. */
 export const isMajorDay = (g, c) => isMajors(g) || !!c.major;
+/**
+ * What a society's round is, said before it is played: "Major · Stableford and gross trophies · counts twice in the Elo",
+ * or the tables an ordinary day counts for. `short` says just "Major" or the table it opens on. Null off a society.
+ */
+export function dayIs(r, short = false) {
+  const g = r.leagueId && S.getLeague(r.leagueId);
+  if (!g) return null;
+  const fs = S.cleanFormats(g.formats), m = majorSetting(g.majorElo);
+  if (isMajors(g) || (S.leagueRoundRow(g.id, r.id) || {}).major) return short ? "Major" : ["Major", "Stableford and gross trophies",
+    !isMajors(g) && m.weight !== 1 && fs.some(f => f in ELO_BASIS) ? `counts ${majorTimes(m.weight)} in the Elo` : ""].filter(Boolean).join(" · ");
+  return short ? FORMAT_NAMES[fs[0]] : fs.map(f => FORMAT_NAMES[f]).join(", ");
+}
 /** A major's Elo weight in words: "twice", "one and a half times". */
 export const majorTimes = w => ({ 1: "once", 1.5: "one and a half times", 2: "twice", 3: "three times" })[w] || `${w} times`;
 /**

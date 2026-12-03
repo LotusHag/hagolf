@@ -8,3 +8,8 @@
   Strict-Transport-Security: max-age=31536000
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()
+
+# The scoring model, for the pages that read a society's board from elsewhere (hagolf.app/apeliotesinvitational): the same
+# maths as the app, never a copy of it. It imports nothing, so this one file is all such a page loads.
+/model.js
+  Access-Control-Allow-Origin: *
