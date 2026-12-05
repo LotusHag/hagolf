@@ -124,6 +124,7 @@ export const myEmails = () => A.api("/auth/emails");
 export const addEmail = email => A.api("/auth/email/add", { email });
 export const confirmEmail = token => A.api("/auth/email/confirm", { token });
 export const setVisibility = (leagueId, body) => A.api(`/league/${encodeURIComponent(leagueId)}/visibility`, body);
+export const setLayout = (leagueId, layout) => A.api(`/league/${encodeURIComponent(leagueId)}/layout`, { layout });
 
 // ---------------------------------------------------------------- what a link says before anybody signs in
 async function open(path) {

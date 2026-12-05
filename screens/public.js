@@ -4,35 +4,10 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, ui, plural, courseBy, subtabs, tip, paint, themeNamed, appTheme, fmtDate } from "../ui.js";
-import { computeLeaving, fmtToPar, fmtHcp, outcome, NO_SCORE, isMatchFormat, tableMembers } from "../model.js";
+import { buildRound, boardRounds, fmtToPar, fmtHcp, outcome, NO_SCORE, isMatchFormat, tableMembers } from "../model.js";
 import { FORMAT_NAMES, FORMAT_NOTES, standingsFor, standingsTable, readsMatches, shownSeason, inSeason, seasonName, seasonBar, pickSeason, leftOut, leftLine } from "./formats.js";
 
 export const courseOf = (slug, list) => courseBy(slug) || (() => { const k = (list || []).find(x => x.slug === slug); return k && k.data ? { ...k.data, slug } : null; })();
-
-// a team's members as the model works its handicap out from them; none at all when one of them is not on the board
-const seatsOf = (ids, entriesIn) => {
-  const seats = (ids || []).map(id => id && entriesIn.find(x => x.id === id));
-  return seats.length && seats.every(Boolean) ? seats.map(m => ({ hi: m.hi, tee: m.tee, gender: m.gender || "m", courseHandicap: m.courseHandicap })) : null;
-};
-
-export function buildRound(P, r, entriesIn, scoresIn, course, final = true) {
-  const n = course.n || (course.par || []).length;
-  const entries = entriesIn.map(e => {
-    const scores = new Array(n).fill(null);
-    for (const s of scoresIn) if (s.id === e.id && s.hole < n) scores[s.hole] = s.strokes;
-    return { id: e.id, name: e.name, hi: e.hi, tee: e.tee, gender: e.gender || "m", group: e.group || 1, courseHandicap: e.courseHandicap, scores, penalties: e.penalties || [], fromHole: e.fromHole || 1,
-      side: e.side || null, role: e.role || "player", members: e.members || [],
-      // a team's members by the ids the board gives them, so a scramble match counts for each of them
-      memberIds: e.role === "team" ? (e.memberIds || (e.members || []).map(n => (entriesIn.find(x => x.role === "member" && x.name === n) || {}).id)).filter(Boolean) : null,
-      memberSeats: e.role === "team" ? seatsOf(e.memberIds, entriesIn) : null };
-  });
-  // a scramble team scores and its members do not, the way the app reads its own cards
-  const M = Object.assign(computeLeaving(course, { format: r.format || "stableford", name: r.name, date: r.date, defaultTee: r.defaultTee, allowance: r.allowance || 100, final,
-    entries: entries.filter(e => e.role !== "member") }), { id: r.id });
-  // a board that keeps handicaps off sends no index, so the server says why it could not give a course handicap
-  for (const x of M.left) { const e = entriesIn.find(y => y.id === x.id && y.noHandicap); if (e) x.why = `${x.name}: ${e.noHandicap}`; }
-  return M;
-}
 
 const signInLine = () => A.signedIn() ? "" : ` <a href="#welcome">Sign in</a> to keep rounds and societies of your own.`;
 
@@ -42,17 +17,9 @@ export async function board(token) {
   let P;
   try { P = await F.publicBoard(token); }
   catch (e) { return page("Board", `<div class="banner warn">${e.status === 404 ? "This board is private, or the link is not right." : esc(e.message)}</div>`, { back: "#home", brand: true, bell: false }); }
-  const g = { id: P.league.id, name: P.league.name, formats: S.cleanFormats(P.league.formats), bestN: P.league.bestN || 0, seasonStart: P.league.seasonStart || null, theme: P.league.theme || null };
+  const g = { id: P.league.id, name: P.league.name, formats: S.cleanFormats(P.league.formats), bestN: P.league.bestN || 0, seasonStart: P.league.seasonStart || null, theme: P.league.theme || null, layout: P.league.layout || null, majorElo: P.league.majorElo || null };
   const season = shownSeason(g), rounds = P.rounds.filter(r => inSeason(g, r.date, season));
-  const Ms = [];
-  for (const r of rounds) {
-    const course = courseOf(r.course, P.courses);
-    if (!course) continue;
-    // a team is nobody's round in a society, as in the app's own tables, except a scramble match it won or lost
-    const teams = String(r.format || "").startsWith("scramblematch");
-    try { Ms.push(buildRound(P, r, P.entries.filter(e => e.roundId === r.id && (teams || e.role !== "team")), P.scores.filter(s => s.roundId === r.id), course)); }
-    catch (e) { console.warn("board: round left out", r.id, e.message); }
-  }
+  const Ms = boardRounds({ ...P, rounds }, slug => courseOf(slug, P.courses));
   paint(themeNamed(g.theme) || appTheme());
   // as leagueResults: a society with no table for match play never sees a match, and a match's golfers are its players
   if (!g.formats.some(readsMatches)) Ms.splice(0, Ms.length, ...Ms.filter(M => !isMatchFormat(M.format)));

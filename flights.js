@@ -3,42 +3,21 @@
 // up the scores they bring from earlier flights. Nothing here draws or writes: the event page and the poster read it.
 import * as S from "./store.js";
 import * as Mo from "./model.js";
+import { isMatch, onNet, flightsIn, flightById, fromField, flightTitle, carried } from "./plan.js";
+export * from "./plan.js";
 import { courseBy, plural, firstName } from "./ui.js";
 import { liveBoard, matchRound } from "./screens/home.js";
-
-export const FLIGHT_FORMATS = {
-  stableford: ["Stableford", "points added up"],
-  stroke: ["Stroke play", "net strokes added up"],
-  match: ["Match play", "hole by hole on strokes, no handicap"],
-  matchpts: ["Match play on points", "hole by hole on Stableford points, no handicap"],
-  scramble: ["Scramble", "teams, one ball, net strokes"],
-  scramblematch: ["Scramble match", "two teams, one ball each, hole by hole"],
-};
-export const PAIRINGS = {
-  seeded: ["Best against worst", "1st against last, 2nd against second-last"],
-  order: ["As the draw runs", "1 against 2, 3 against 4: winners meet winners"],
-  draw: ["Drawn at random", ""],
-};
-export const isMatch = f => Mo.isMatchFormat(f.format);
-/** A scramble flight's card is scored by teams, not golfers: nothing carries from it and nobody goes on from it. */
-export const isTeam = f => Mo.isTeamFormat(f.format);
-/** What a flight's board adds up: points, net strokes, or neither (a match, a scramble). Only like carries over to like. */
-export const basisOf = f => isMatch(f) || isTeam(f) ? null : f.format === "stroke" ? "net" : "pts";
-/** A flight players can be sent on from: anything but a scramble's teams. */
-export const sends = f => !isTeam(f);
-/** A board that ranks on net strokes: stroke play, and a scramble's team ball. */
-export const onNet = f => f.format === "stroke" || f.format === "scramble";
 
 /** The tee a seat plays: the one asked for when it has a rating for the golfer, else the first that has. */
 export function teeFor(c, gender, want) {
   const rated = t => !!(c.tees[t] && c.tees[t].ratings && c.tees[t].ratings[gender === "f" ? "f" : "m"]);
   return rated(want) ? want : Object.keys(c.tees).find(rated) || want;
 }
-export const newId = p => `${p}${Math.random().toString(36).slice(2, 9)}`;
 
 export function planOf(e) {
   const p = e.plan;
-  if (p && Array.isArray(p.rounds) && p.rounds.length) return { teams: [], squads: {}, through: {}, ...p };
+  // a plan of days alone is a major set up before its stages: still its plan, not an event made before flights
+  if (p && Array.isArray(p.rounds) && (p.rounds.length || (p.days || []).length)) return { teams: [], squads: {}, through: {}, ...p };
   // an event made before flights: a round a card, everyone in it, the board running on
   const cards = S.eventRounds(e.id);
   return {
@@ -48,10 +27,6 @@ export function planOf(e) {
   };
 }
 
-export const roundIndex = (P, rid) => P.rounds.findIndex(x => x.id === rid);
-export const flightsIn = (P, rid) => P.flights.filter(f => f.round === rid);
-export const flightById = (P, id) => P.flights.find(f => f.id === id) || null;
-export const fromField = f => f.from.some(s => s.field);
 /** A flight's card: the one that says so, or for an event made before flights the card the flight is named after. */
 export const cardOf = (e, f) => S.eventRounds(e.id).find(r => (r.event && r.event.flight) === f.id) || S.getRound(f.id);
 const people = r => r ? r.entries.filter(x => x.role !== "team") : [];
@@ -67,31 +42,14 @@ export function takenOut(e, seat) {
   return theirs.length > 0 && theirs.every(s => s.deleted || s.erased);
 }
 
-/** "Round 2", or "Round 2 · Gold flight" when the round has more than one. */
-export function flightTitle(P, f, short = false) {
-  const k = roundIndex(P, f.round) + 1, many = flightsIn(P, f.round).length > 1;
-  if (short) return many ? f.name : `Round ${k}`;
-  return P.rounds.length > 1 && many ? `Round ${k} · ${f.name}` : many ? f.name : `Round ${k}`;
-}
-
 /** What a flight's board is called: a board that adds on earlier rounds is the event's overall one, not its last round's. */
 export function boardTitle(P, f) {
   if (!carried(P, f).length) return flightTitle(P, f);
   return flightsIn(P, f.round).length > 1 ? `Overall · ${f.name}` : "Overall";
 }
 
-/** The flights whose scores a flight adds on: the ones it names, and the ones those name, each once. */
-export function carried(P, f) {
-  if (!basisOf(f)) return [];
-  const out = new Map(), todo = [...(f.carry || [])];
-  while (todo.length) {
-    const x = flightById(P, todo.pop());
-    if (!x || out.has(x.id) || x.id === f.id || basisOf(x) !== basisOf(f)) continue;
-    out.set(x.id, x);
-    todo.push(...(x.carry || []));
-  }
-  return [...out.values()];
-}
+/** A board on match points: match play in groups, or a site Major's scramble, every team against every other (Rule M2.15). */
+export const onMatchPts = (P, f) => f.format === "groupmatch" || (!!P.fixture && f.format === "scramble");
 
 /**
  * Each player on a flight's own card, by who they are: points, net to par and holes so far; and whoever the card
@@ -104,7 +62,7 @@ function own(e, f) {
   const seatOf = id => r.entries.find(s => s.playerId === id);
   L.rows.forEach((x, rank) => {
     const seat = seatOf(x.id);
-    if (seat) out.set(S.seatIdentity(seat), { key: S.seatIdentity(seat), name: x.name, twin: x.twin, pts: x.pts, net: x.netToPar, holes: x.holes, rank, cardPlace: x.place ?? rank + 1, seat });
+    if (seat) out.set(S.seatIdentity(seat), { key: S.seatIdentity(seat), name: x.name, twin: x.twin, pts: x.pts, mp: x.mp, net: x.netToPar, holes: x.holes, rank, cardPlace: x.place ?? rank + 1, seat });
   });
   for (const x of L.left) { const seat = seatOf(x.id); left.push({ ...x, key: seat ? S.seatIdentity(seat) : x.id, card: r.id }); }
   return { out, left };
@@ -126,11 +84,12 @@ function boardOf(e, f, P, here) {
  * A Stableford or stroke flight's board: its own card plus whatever its players carry in, from every one of those
  * cards. `here` marks who has a seat on the flight's own card. Nobody with a score yet sorts last. A board of one
  * finished card goes in that card's order, its countback, and only golfers the countback cannot split share a place;
- * on any other board level golfers share a `place` (`tied`), however many holes each has left.
+ * on any other board level golfers share a `place` (`tied`), however many holes each has left. Match play in groups
+ * goes in its card's order, by group then match points, as it stands.
  */
 export function standing(e, f, P = planOf(e), { carry = true } = {}) {
   const rows = new Map(), here = new Set(), from = [f, ...(carry ? carried(P, f) : [])];
-  const decided = from.length === 1 && (cardOf(e, f) || {}).status === "done";
+  const decided = from.length === 1 && ((cardOf(e, f) || {}).status === "done" || onMatchPts(P, f));
   for (const [i, c] of from.entries()) for (const y of own(e, c).out.values()) {
     if (!i) here.add(y.key);
     const x = rows.get(y.key);
@@ -186,21 +145,6 @@ export function outcomes(e, f, P = planOf(e)) {
     losers.push(...mine.filter(x => x.side && x.side !== won));
   }
   return { winners, losers, halved, pending, unplaced, matches: ms };
-}
-
-const ordinalOf = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
-/** "top 2 of Group A", "Group B from 3rd down", "winners of Champions", "the field". */
-export function sourceText(P, f) {
-  if (fromField(f)) return flightsIn(P, f.round).filter(fromField).length > 1 ? "part of the field" : "the field";
-  return f.from.map(s => {
-    const x = flightById(P, s.flight);
-    if (!x) return "";
-    const of = flightTitle(P, x, true);
-    if (s.take === "winners") return `winners of ${of}`;
-    if (s.take === "losers") return `losers of ${of}`;
-    const a = s.a || 1, b = s.b || null;
-    return a === 1 && !b ? `all of ${of}` : a === 1 ? `top ${b} of ${of}` : b === a ? `${ordinalOf(a)} of ${of}` : b ? `${ordinalOf(a)}–${ordinalOf(b)} of ${of}` : `${of} from ${ordinalOf(a)} down`;
-  }).filter(Boolean).join(", ");
 }
 
 /**
@@ -436,29 +380,6 @@ export function loneTeams(e, f) {
   return teams.some(t => (t.members || []).length > 1) ? teams.filter(t => (t.members || []).length === 1) : [];
 }
 
-/**
- * The matches a seeded list makes, as indexes into it: [a, b], or [a] for a bye. An odd one out is the top seed's
- * bye when seeded, the last one's otherwise.
- */
-export function pairUp(n, how, rand = Math.random) {
-  let idx = [...Array(n).keys()];
-  if (how === "draw") for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
-  const out = [];
-  if (how === "seeded") {
-    if (n % 2) { out.push([idx[0]]); idx = idx.slice(1); }
-    for (let i = 0; i < idx.length / 2; i++) out.push([idx[i], idx[idx.length - 1 - i]]);
-    return out;
-  }
-  for (let i = 0; i < idx.length; i += 2) out.push(idx.slice(i, i + 2));
-  return out;
-}
-
-/** The flights nothing goes on from: the ones whose boards end the event. */
-export function finals(P) {
-  const used = new Set(P.flights.flatMap(f => [...f.from.map(s => s.flight), ...carried(P, f).map(x => x.id)]).filter(Boolean));
-  return P.flights.filter(f => !used.has(f.id));
-}
-
 /** Team points across every match in the event. */
 export function eventTeams(e, P = planOf(e)) {
   if (!P.teams.length) return null;
@@ -488,6 +409,6 @@ export function flightState(e, f, P = planOf(e)) {
   }
   const rows = standing(e, f, P), top = rows[0];
   if (!top || !top.holes) return seated(n);
-  const v = onNet(f) ? `${top.net === 0 ? "E" : top.net > 0 ? `+${top.net}` : top.net} net` : `${top.pts} pts`;
+  const v = onMatchPts(P, f) ? `${top.mp} match pts` : onNet(f) ? `${top.net === 0 ? "E" : top.net > 0 ? `+${top.net}` : top.net} net` : `${top.pts} pts`;
   return `${r.status === "done" ? "won by" : "led by"} ${top.name}, ${v}${top.rounds > 1 ? ` over ${top.rounds} rounds` : ""}`;
 }

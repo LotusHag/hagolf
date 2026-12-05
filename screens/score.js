@@ -11,7 +11,7 @@ import { scoreStepper, extrasRows, ptsSoFar, mark } from "../pad.js";
 import { statTap, statStep, seedStats } from "./extras.js";
 import { dropRound, inviteSheet, pchOf, statsPick } from "./players.js";
 import { formatLabel, liveBoard, pointsHidden } from "./home.js";
-import { nameHtml } from "./formats.js";
+import { nameHtml, dayIs } from "./formats.js";
 import { writesSeat, setsSeat, runsEventCard, runsCard, hasBye, fixtureCard, lockedCard } from "./event.js";
 
 const groupOf = rid => ui.groupFilter[rid] || 0;
@@ -272,7 +272,7 @@ export function score(rid, hArg) {
   ui.lastScore = here;
   const before = again ? SEEN.get(here) : null, now = Object.fromEntries(r.entries.map(e => [e.playerId, e.scores[h]]));
   SEEN.set(here, now);
-  page(roundName(r), body, { back: "#home", bar, sub: [formatLabel(r.format), roundPlace(r, c)].filter(Boolean).join(" · "), bell: false, keepScroll: again,
+  page(roundName(r), body, { back: "#home", bar, sub: [dayIs(r, true), dayIs(r, true) && formatLabel(r.format) === formatLabel("stableford") ? "" : formatLabel(r.format), roundPlace(r, c)].filter(Boolean).join(" · "), bell: false, keepScroll: again,
     actions: `<button class="iconbtn" data-act="bag" aria-label="My bag">${ICONS.bag}</button><button class="iconbtn" data-act="board" aria-label="The board">${ICONS.table}</button><button class="iconbtn" data-act="menu" aria-label="More">${ICONS.more}</button>` });
 
   const remark = () => {

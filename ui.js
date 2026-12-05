@@ -630,11 +630,12 @@ export async function promptSheet(title, lead, { placeholder = "", value = "", l
   return v === "ok" ? text : null;
 }
 /** A sheet holding a form: resolves with the button picked and the form as it was then. */
-export async function formSheet({ title = "", lead = "", body = "", actions = [] }) {
+export async function formSheet({ title = "", lead = "", body = "", actions = [], onOpen = null }) {
   let fd = null;
   const v = await sheet({ title, lead, body: `<form id="formsheet">${body}</form>`, actions, onOpen: el => {
     const f = el.querySelector("#formsheet"), keep = () => { fd = new FormData(f); };
     f.addEventListener("input", keep); f.addEventListener("change", keep); f.addEventListener("submit", ev => ev.preventDefault()); keep();
+    if (onOpen) onOpen(el);
   } });
   return [v, fd];
 }

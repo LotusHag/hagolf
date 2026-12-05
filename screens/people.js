@@ -8,7 +8,8 @@ import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName,
 import { computeLeaving, fmtIndex, fmtToPar, fix, halves, statSummary, isMatchFormat, isTeamFormat, apartRemoved, inSeatOrder } from "../model.js";
 import { statLine, statHolesOf } from "./extras.js";
 import { playerRounds, ninesPlayerBlock, gameOf, gameBody } from "./stats.js";
-import { buildRound, courseOf } from "./public.js";
+import { courseOf } from "./public.js";
+import { buildRound } from "../model.js";
 import { shotsBody } from "./shots.js";
 import { leagueResults, standingsFor, standingValue, MATCH_BASIS, ELO_BASIS, placeOrdinal, REMOVED } from "./formats.js";
 import { myCard } from "./review.js";

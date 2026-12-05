@@ -6,8 +6,8 @@ import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, ui, plural, firstName, ordinal, courseTitle, courseBy, roundStatus, resumeHash, panel, leagueBadge, sheet, toast, atDoor, ICONS, shortDate, monthShort, roundName, roundPlace } from "../ui.js";
-import { handicapFor, soFar, computeLeaving, netBoard, fmtIndex, FORMATS_ROUND, PLAY_GROUPS, PLAY_KINDS, kindOf, isMatchFormat, matchesOf, cardTwins, inSeatOrder } from "../model.js";
-import { leagueResults, standingsFor } from "./formats.js";
+import { handicapFor, soFar, computeLeaving, netBoard, groupRanking, fmtIndex, FORMATS_ROUND, PLAY_GROUPS, PLAY_KINDS, kindOf, isMatchFormat, matchesOf, cardTwins, inSeatOrder } from "../model.js";
+import { leagueResults, standingsFor, dayIs } from "./formats.js";
 import { noteLine } from "./updates.js";
 import { comingUp, eventRow, newEvent } from "./event.js";
 import { pchOf } from "./players.js";
@@ -21,14 +21,19 @@ export const offeredFormat = k => k !== "stroke" && FORMATS_ROUND.some(f => f.ke
 /** This phone hides Stableford points while scoring; a match settled on points always shows them. */
 export const pointsHidden = r => !!S.state.settings.hidePoints && !isMatchFormat(r.format);
 
-/** The board while a round is in play: points, strokes or net to par, over the holes each card has played. `net` forces net; `strokes` is points hidden. */
+/**
+ * The board while a round is in play: points, strokes or net to par, over the holes each card has played, or match points
+ * by group on match play in groups (`mp`). `net` forces net; `strokes` is points hidden.
+ */
 export function liveBoard(r, course = null, { net = false, strokes = false } = {}) {
   const c = course || courseBy(r.course);
   if (!c) return null;
   const rows = [], left = [];
   let through = 0;
-  // a stroke card (a society's stroke day) goes on strokes taken; a scramble's team ball goes on net
-  const by = net ? "net" : r.format === "stroke" ? "gross" : strokes || r.format === "scramble" ? "net" : "pts";
+  // a stroke card (a society's stroke day) goes on strokes taken; a scramble's team ball goes on net, except in a society
+  // site's Major, where every team plays every other for match points, as its site ranks it (Golf Goons Rule M2.15)
+  const teamsMatch = r.format === "scramble" && S.fixtureCard(r);
+  const by = r.format === "groupmatch" || teamsMatch ? "match" : net ? "net" : r.format === "stroke" ? "gross" : strokes || r.format === "scramble" ? "net" : "pts";
   for (const e of S.scoringSeats(r)) {
     let info;
     const seat = { ...e, courseHandicap: pchOf(r, e), memberSeats: S.memberSeats(r, e) };
@@ -42,18 +47,28 @@ export function liveBoard(r, course = null, { net = false, strokes = false } = {
     through = Math.max(through, t.holes);
     rows.push({ id: e.playerId, name: e.name, group: e.group || 1, pts: t.pts, holes: t.holes, gross: t.gross, toPar: t.gross - t.par, netToPar: t.gross - t.par - t.shots });
   }
-  const key = { pts: x => -x.pts, net: x => x.netToPar, gross: x => x.toPar }[by];
+  const G = by === "match" ? groupPlaces(r, c, teamsMatch ? 0 : undefined) : null;
+  if (G) for (const x of rows) Object.assign(x, G.get(x.id) || { mp: 0, rank: Infinity });
+  const key = { pts: x => -x.pts, net: x => x.netToPar, gross: x => x.toPar, match: x => x.rank }[by];
   // a finished card is ranked as its results are, countback and all; while it is played, level golfers share a place
   // whatever holes each has left: a hole still to play is no loss, so nobody sits below for it
-  const final = r.status === "done" ? finalOrder(r, c, by) : null, at = x => final.has(x.id) ? final.get(x.id) : Infinity;
+  const final = r.status === "done" && !G ? finalOrder(r, c, by) : null, at = x => final.has(x.id) ? final.get(x.id) : Infinity;
   rows.sort((a, b) => (!!b.holes - !!a.holes) || (final ? at(a) - at(b) : 0) || key(a) - key(b) || String(a.name).localeCompare(String(b.name)));
   const fmtTo = v => v === 0 ? "E" : v > 0 ? `+${v}` : `${v}`;
-  placed(rows, (x, y) => final ? at(x) === at(y) && at(x) !== Infinity : !!y.holes === !!x.holes && key(y) === key(x));
+  placed(rows, (x, y) => G ? x.cardPlace !== undefined && x.cardPlace === y.cardPlace : final ? at(x) === at(y) && at(x) !== Infinity : !!y.holes === !!x.holes && key(y) === key(x));
   // the public live board passes its course, and its seats come in the server's order already: a phone puts its own in it
   const seats = S.scoringSeats(r), twins = cardTwins((course ? seats : inSeatOrder(seats)).map(e => ({ id: e.playerId, name: e.name })));
   for (const x of rows) if (twins.has(x.id)) x.twin = twins.get(x.id);
-  rows.forEach(x => { if (!x.holes) x.place = null; x.main = !x.holes ? "–" : by === "pts" ? `${x.pts} pts` : by === "net" ? `${fmtTo(x.netToPar)} net` : fmtTo(x.toPar); x.sub = x.holes ? `thru ${x.holes}` : "not started"; });
+  rows.forEach(x => { if (!x.holes) x.place = null; x.main = !x.holes ? "–" : G ? `${x.mp} match pts` : by === "pts" ? `${x.pts} pts` : by === "net" ? `${fmtTo(x.netToPar)} net` : fmtTo(x.toPar); x.sub = x.holes ? `thru ${x.holes}` : "not started"; });
   return { rows, through, by, left };
+}
+
+/** Each seat's match points on a match play in groups card (or a site Major's scramble, `size` 0: one group), its place among them and its rank (Rule M2.10). */
+function groupPlaces(r, c, size) {
+  try {
+    const m = S.toModelRound(r);
+    return new Map(groupRanking(computeLeaving(c, { ...m, final: true }), size ?? m.size, r.status === "done").map((x, i) => [x.id, { mp: x.pts, cardPlace: x.place, rank: i }]));
+  } catch (err) { return new Map(); }
 }
 
 /** A finished card's order, as its results rank it: each seat's place on the board for `by`, countback and all. */
@@ -87,7 +102,7 @@ export function liveLine(r) {
     } catch (e) { return ""; }
   }
   const L = liveBoard(r, null, { strokes: pointsHidden(r) });
-  const v = x => x.main.replace(/ (pts|net)$/, "");
+  const v = x => x.main.replace(/ (match pts|pts|net)$/, "");
   // a golfer who has not started has no place yet
   const on = L ? L.rows.filter(x => x.place) : [];
   return on.length && L.through ? `<div class="live">through ${L.through} · ${on.slice(0, 3).map(x => `${x.tied ? "T" : ""}${x.place}. ${esc(firstName(x.name))}${x.twin ? ` (${x.twin})` : ""} <b>${v(x)}</b>`).join(" · ")}</div>` : "";
@@ -231,7 +246,7 @@ export function home() {
     ${waiting.length ? panel("friend", "Waiting on you", `<div class="rows">${waiting.join("")}</div>`) : ""}
     ${days.length ? panel("leagues", "Today in your society", `<div class="rows">${days.map(r => {
       const g = S.getLeague(r.leagueId), seated = !!S.mySeat(r);
-      return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc(courseTitle(courseBy(r.course) || { name: r.course }))} · ${plural(r.entries.filter(e => e.role !== "team").length, "player")}</span></span>
+      return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc([courseTitle(courseBy(r.course) || { name: r.course }), dayIs(r), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(" · "))}</span></span>
         ${seated ? `<a class="btn small" href="${resumeHash(r)}">Open</a>` : `<button class="btn small primary" data-act="dayjoin" data-rid="${esc(r.id)}">I'm playing</button>`}</div>`;
     }).join("")}</div>`) : ""}
     <p class="center quietlinks">${!rounds.length && !events.length && !days.length && !waiting.length ? `New here? Ask whoever kept your card for its link, or tap Play to start a round.<br>` : ""}<button class="linkish" data-act="have-link">Have a link or a code?</button>${atDoor() ? ` · <a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,

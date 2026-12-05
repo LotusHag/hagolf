@@ -2,12 +2,13 @@
 // player's total, everyone else, then the day. Each slide fills its numbers in, then the next one comes.
 import { esc, sheet, firstName, fmtDate } from "../ui.js";
 import { ELO } from "../model.js";
-import { eloWorking, eloDelta } from "./formats.js";
+import { eloWorking, eloDelta, majorTimes } from "./formats.js";
 
 const STEP_MS = 800, ENTER_MS = 900, LINGER_MS = 1800;
 const NAMES = { points: "Stableford", gross: "Stroke play", netmatch: "Net match", match: "Gross match", net: "Net score", played: "Match play" };
 const UNITS = { points: "points", gross: "strokes", net: "strokes", netmatch: "holes", match: "holes", played: "holes" };
 const SHORT = { points: "Stbl", gross: "Strokes", netmatch: "Net", match: "Gross", net: "Net", played: "Match" };
+const BOARDS = { points: "the Stableford board", gross: "the gross board", net: "the net board", netmatch: "the net matches", match: "the gross matches", played: "the match play" };
 
 const frac = x => ({ 0.25: "¼", 0.5: "½", 0.75: "¾", 1.5: "1½" })[x] ?? String(+x.toFixed(2));
 const sgn = (x, dp) => `${x < 0 ? "−" : "+"}${Math.abs(x).toFixed(dp)}`;
@@ -119,15 +120,17 @@ function slides(W, me, nameOf) {
 
   slide("The day", () => {
     const blocks = W.cards.map((c, ci) => {
-      const sS = step(), kS = step(), nS = step(), fS = step(), pS = step();
-      const golf = c.opponents.filter(x => !x.played).length, mp = c.opponents.length - golf;
+      const sS = step(), kS = step(), nS = step(), fS = step(), pS = step(), won = Object.keys(c.extra || {}), xS = won.length ? step() : 0;
+      const golf = c.opponents.filter(x => !x.played).length, mp = c.opponents.length - golf, base = c.k * c.sum / c.N;
       return `${W.cards.length > 1 ? `<p class="es-lead">Card ${ci + 1}</p>` : ""}
         <div class="es-lets">
           <div>Everything added up = ${sl(sS, "", sgn(c.sum, 3))}</div>
           <div><b>K</b> = ${sl(kS, "K", c.k)} <small>a day, every day</small></div>
           <div><b>N</b> = ${sl(nS, "N", c.N)} <small>${plural(golf, "player")}${mp ? ` and ${plural(mp, "match play round")}` : ""}</small></div>
         </div>
-        <p class="elof">K × total ÷ N = ${sl(fS, "K", c.k)} × ${sl(fS, "total", sgn(c.sum, 3))} ÷ ${sl(fS, "N", c.N)} = ${sl(pS, "", sgn(c.delta, 2), " sl-ans")}</p>`;
+        <p class="elof">K × total ÷ N = ${sl(fS, "K", c.k)} × ${sl(fS, "total", sgn(c.sum, 3))} ÷ ${sl(fS, "N", c.N)} = ${sl(pS, "", sgn(base, 2), won.length ? "" : " sl-ans")}</p>
+        ${won.length ? `<div class="eln">${sl(xS, "", `${c.major.counts === "won" ? `A major, and ${me} topped ${won.map(b => BOARDS[b]).join(" and ")}: what was won there counts ${majorTimes(c.major.weight)}`
+          : `A major: the whole day counts ${majorTimes(c.major.weight)}`}, ${sgn(c.delta - base, 2)}, so <b>${sgn(c.delta, 2)}</b>`, " es-txt")}</div>` : ""}`;
     }).join("");
     const fromS = step(), toS = step(), floored = W.before + W.delta < 0;
     return `${blocks}
@@ -186,7 +189,7 @@ function play(root) {
 
 /** Opens the slideshow for one row of a society's Elo table on one day. `rows` names opponents as the table does. */
 export async function eloCalcSheet(C, kind, row, day, rows, title = null) {
-  const W = eloWorking(C.Ms, C.members, kind, row.id, day);
+  const W = eloWorking(C.g, C.Ms, C.members, kind, row.id, day);
   if (!W || !W.cards) return;
   const named = new Map(rows.map(r => [r.id, r.name]));
   const nameOf = o => esc(firstName(named.get(o.id) || o.name));
@@ -209,5 +212,5 @@ export async function eloDemoSheet(kind = "elo") {
   const Sx = standingsFor(L.g, Ms, L.members, kind);
   const row = Sx.rows.find(r => r.name.startsWith("Isabel")) || Sx.rows[0];
   const h = row && row.history.at(-1);
-  if (h) await eloCalcSheet({ Ms, members: L.members }, kind, row, h.date, Sx.rows, `An example: ${firstName(row.name)}'s day`);
+  if (h) await eloCalcSheet({ g: L.g, Ms, members: L.members }, kind, row, h.date, Sx.rows, `An example: ${firstName(row.name)}'s day`);
 }

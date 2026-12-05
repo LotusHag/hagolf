@@ -7,7 +7,8 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import { page, bind, toast, esc, go, ui, parseHI, hiOk, sheet, firstName, avatar, plural, takeIntent, peekIntent, rememberIntent, appBase, qrHtml, atDoor, installRoute, isAndroid, shortDate, courseBy, courseTitle, redraw } from "../ui.js";
 import { fmtIndex } from "../model.js";
-import { buildRound, courseOf } from "./public.js";
+import { courseOf } from "./public.js";
+import { buildRound } from "../model.js";
 import { isNative, plugin } from "../native.js";
 
 /** Where a link asked to go, if it is a screen worth going on to after signing in. */

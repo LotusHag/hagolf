@@ -7,7 +7,7 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, toast, plural, firstName, ordinal, fmtDate, courseTitle, courseBy, noCourse, sheet, confirmSheet, formSheet, onDesk, ui, monthShort, roundName, parseHI, hiOk } from "../ui.js";
 import { runsIt } from "./league.js";
-import { isMajors } from "./formats.js";
+import { isMajors, dayIs } from "./formats.js";
 import { formatLabel, matchRound } from "./home.js";
 import { seatMe, liveSheet, askMyIndex, fillMySeat } from "./together.js";
 import { addSheet, inviteSheet, refreshTeam, dropRound, takeOff } from "./players.js";
@@ -22,10 +22,10 @@ export const runsCard = r => {
 };
 
 /**
- * A society fixture's card: the Worker makes its event, with no plan of flights, for a society. Postponing the fixture
+ * A society fixture's card: the Worker makes its event, and on a site's major each stage's card, for a society. Postponing the fixture
  * is the way off it, never discarding the card; finished, it is still the fixture's result, so it stays the fixture's.
  */
-export const fixtureEvent = e => !!e && !!e.leagueId && !e.plan;
+export const fixtureEvent = S.fixtureEvent;
 export const fixtureCard = r => !!r.eventId && fixtureEvent(S.getEvent(r.eventId));
 
 /** Whoever runs an event's card (or a society fixture's): the card's runner, or the event's maker. */
@@ -42,13 +42,13 @@ export function writesSeat(r, e) {
   if (runsEventCard(r)) return true;
   if (!r.eventId) return r.status !== "done" || ownSeat(r, e);
   if (r.status === "done") return false;
-  // a major of a society scored by majors alone is filled in on its day, live, as the Worker holds to (index.js onTheDay)
+  // a major is filled in on its day, live, as the Worker holds to (index.js onTheDay)
   if (majorCard(r) && r.date && r.date !== S.today()) return false;
   const mine = S.mySeat(r);
   return !!mine && !!e && S.groupOf(mine) === S.groupOf(e);
 }
-/** An event's card in a society scored by majors alone: its organisers set it up, its players score it on the day. */
-const majorCard = r => { const g = r.leagueId && S.getLeague(r.leagueId); return !!g && isMajors(g); };
+/** An event's card on one of its society's majors: its organisers set it up, its players score it on the day. */
+const majorCard = r => { const g = r.leagueId && S.getLeague(r.leagueId); return !!g && (isMajors(g) || !!(S.leagueRoundRow(g.id, r.id) || {}).major); };
 /** Whether this phone changes a seat's penalties, tee and index: as its scores, but on a finished card only whoever runs it. */
 export const setsSeat = (r, e) => writesSeat(r, e) && !lockedCard(r);
 
@@ -151,9 +151,9 @@ function matchesNow(r, c) {
 
 // ---------------------------------------------------------------- making one
 /** New event: a few questions, a course for each round, then its page. A society's event belongs to it from the start. */
-export async function newEvent(leagueId = null) {
+export async function newEvent(leagueId = null, asMajor = false) {
   const { newSeries } = await import("./series.js");
-  return newSeries(leagueId);
+  return newSeries(leagueId, asMajor);
 }
 
 // ---------------------------------------------------------------- the organiser's sheets
@@ -222,11 +222,11 @@ export async function askTeams(current) {
   const names = k => Array.from({ length: k }, (_, i) => current[i] || ["Red", "Blue", "Gold", "Green", "White", "Black"][i] || `Team ${i + 1}`);
   const [v, f] = await formSheet({ title: "Teams", lead: "Every match is two teams. A win is a point for the winner's team, a halved match half each.", body: `
     <label>How many teams<select name="k">${[0, 2, 3, 4, 5, 6].map(k => `<option value="${k}" ${k === n ? "selected" : ""}>${k ? k : "No teams"}</option>`).join("")}</select></label>
-    ${names(6).map((x, i) => `<label class="teamname" ${i >= Math.max(n, 2) ? "hidden" : ""}>Team ${i + 1}<input name="t${i}" value="${esc(x)}"></label>`).join("")}`,
+    ${names(6).map((x, i) => `<label class="teamname" ${i >= Math.max(n, 2) ? "hidden" : ""}>Team ${i + 1}<input name="t${i}" maxlength="60" value="${esc(x)}"></label>`).join("")}`,
     actions: [{ label: "Split the field evenly", value: "split", kind: "primary" }, { label: "Keep who is in which", value: "keep" }, { label: "Cancel", value: "no" }] });
   if (!["split", "keep"].includes(v) || !f) return [null, current];
   const k = Number(f.get("k")) || 0;
-  return [v, Array.from({ length: k }, (_, i) => String(f.get(`t${i}`) || "").trim() || `Team ${i + 1}`)];
+  return [v, Array.from({ length: k }, (_, i) => String(f.get(`t${i}`) || "").trim().slice(0, 60) || `Team ${i + 1}`)];
 }
 
 async function teamsSheet(r) {
@@ -420,7 +420,7 @@ export function event(rid) {
       ${row("live", "Live board", r.live ? "on: anyone with the link follows it" : "a link for the clubhouse screen and home")}
       ${r.status !== "setup" && !fixture ? row("close", "Close the day", "every card counts as it stands") : ""}
     </div>${fixture ? `<p class="muted small">The field, the groups, the times and the format are the fixture's: change them on ${lg ? esc(lg.name) : "the society"}'s site. The day ends when every group has handed in.</p>` : ""}${r.status === "setup" && !fixture ? `<p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : ""}` : "";
-  const sub = [fmtDate(r.date), courseTitle(c), eventLabel(r.format), lg ? lg.name : ""].filter(Boolean).join(" · ");
+  const sub = [fmtDate(r.date), courseTitle(c), dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format), lg ? lg.name : ""].filter(Boolean).join(" · ");
   const desk = onDesk() && run;
   page(roundName(r), desk ? `<div class="evgrid"><div>${me}${teams}${sheetHead}${field}</div><div>${run}</div></div>` : `${me}${teams}${sheetHead}${field}${run}`,
     { back: ev ? `#series/${ev.id}` : lg ? `#league/${lg.id}/days` : "#home", sub: ev ? `${ev.name} · ${sub}` : sub, bell: false, wide: !!desk });
@@ -481,5 +481,5 @@ export function eventRow(r) {
   const when = sl && sl.t ? `you're off ${sl.t}` : mine ? "you're in" : placed && !n ? "you have a place; the field is not out yet" : n ? plural(n, "player") : "the field is not out yet";
   const ev = r.eventId && S.getEvent(r.eventId);
   return `<a class="hrow lead" href="${ev ? `#series/${esc(ev.id)}` : `#event/${esc(r.id)}`}"><span class="dblock"><b>${isNaN(t) ? "–" : t.getDate()}</b><small>${isNaN(t) ? "" : monthShort(t)}</small></span>
-    <span class="t"><b>${esc(ev ? ev.name : r.name)}</b><span>${esc([c ? courseTitle(c) : r.course, eventLabel(r.format), P.teams.length ? P.teams.join(" v ") : "", when].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
+    <span class="t"><b>${esc(ev ? ev.name : r.name)}</b><span>${esc([c ? courseTitle(c) : r.course, dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format), P.teams.length ? P.teams.join(" v ") : "", when].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
 }

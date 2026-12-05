@@ -8,13 +8,13 @@ import * as F from "../social.js";
 import * as Y from "../sync.js";
 import * as Fl from "../flights.js";
 import { page, bind, esc, go, ui, toast, plural, firstName, ordinal, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar, parseHI, hiOk } from "../ui.js";
-import { fmtIndex, snake } from "../model.js";
+import { fmtIndex, snake, fillFromBottom, MAJOR_DECIDES, MAJOR_LEAD } from "../model.js";
 import { runsIt } from "./league.js";
 import { seatMe, askMyIndex, fillMySeat } from "./together.js";
 import { seatOnEvent, askTeams, teamTable, hasBye, fixtureEvent } from "./event.js";
 import { previewPage } from "./gate.js";
 import { sendEvent } from "../images.js";
-import { leftLine, nameHtml, isMajors } from "./formats.js";
+import { leftLine, nameHtml, isMajors, marksMajors } from "./formats.js";
 
 const OPEN = { none: "Nobody: I fill every place", society: "Members of the society tap I'm in", link: "Anyone I send the link to" };
 const OPEN_SHORT = { none: "you fill every place", society: "members tap I'm in", link: "anyone with the link" };
@@ -22,10 +22,16 @@ const SPLITS = { hcp: ["By handicap", "the lowest in the first flight"], even: [
 
 /** Whoever runs an event: its maker, or an organiser of its society. */
 export const runsSeries = e => !!e && (!e.owner || e.owner === S.myAccount() || (!!e.leagueId && !!S.getLeague(e.leagueId) && runsIt(S.getLeague(e.leagueId))));
+/** Whoever seats an event and keeps its field: not on a society site's major (its Worker does) nor on a day played before it was one. */
+const runsField = e => runsSeries(e) && !fixtureEvent(e) && !S.playedEvent(e);
+/** Whoever changes an event's stages: on a society site's major only the society's organisers, on a played day nobody. */
+const plansSeries = e => fixtureEvent(e) ? !!e.plan && !!S.getLeague(e.leagueId) && runsIt(S.getLeague(e.leagueId)) : runsSeries(e) && !S.playedEvent(e);
 const addDays = (d, n) => { const t = new Date(`${d}T12:00:00`); t.setDate(t.getDate() + n); return t.toISOString().slice(0, 10); };
 const courseName = slug => courseTitle(courseBy(slug) || { name: slug });
 const played = r => !!r && r.entries.some(x => x.scores.some(v => v !== null));
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// a society's site takes a major of 1 to 6 stages (its Worker's MOST_STAGES, society/stages.js)
+const FIXTURE_STAGES = 6;
 const newFlight = (rid, name) => ({ id: Fl.newId("f"), round: rid, name, format: "stableford", from: [{ field: true }], carry: [], pair: "seeded" });
 
 // ---------------------------------------------------------------- the plan and its cards
@@ -33,10 +39,12 @@ const cardName = (e, P, f) => `${e.name}${P.rounds.length > 1 ? `, round ${Fl.ro
 
 /** The plan saved, and every flight's card made or brought into line with it: name, date, course, format, teams. */
 export function savePlan(e, P) {
-  // a society fixture's event has no plan: its card follows the fixture's flights, and a plan would make it an event of its own
-  if (fixtureEvent(e) && S.eventRounds(e.id).length) return;
+  // an older society fixture's event has no plan: its card follows the fixture's flights, and a plan would make it an event of its own
+  if (fixtureEvent(e) && !e.plan && S.eventRounds(e.id).length) return;
   e.plan = P;
   S.saveEvent(e);
+  // a site's major has its cards made and marked by the Worker once the plan is up; a played day's cards are as they were played
+  if (P.fixture || S.playedEvent(e)) return;
   for (const f of P.flights) {
     const rd = P.rounds.find(x => x.id === f.round), c = rd && courseBy(rd.course);
     if (!c) continue;
@@ -47,10 +55,14 @@ export function savePlan(e, P) {
       r.eventId = e.id;
       r.event = { times: [], teams: P.teams, flight: f.id };
       S.saveRound(r);
-      if (e.leagueId) S.setLeagueRound(e.leagueId, r.id, true);
+      if (e.leagueId) S.setLeagueRound(e.leagueId, r.id, true, majorMark(e, P, f));
       continue;
     }
-    const want = { name: cardName(e, P, f), date: rd.date, format: f.format };
+    // a card somebody has scored on keeps its mark: its trophies and its Elo are the past
+    const mark = majorMark(e, P, f), row = e.leagueId && !played(r) && S.leagueRoundRow(e.leagueId, r.id);
+    if (row && mark !== undefined && Number(row.major || 0) !== mark) S.setLeagueRound(e.leagueId, r.id, true, mark);
+    // a card with scores keeps the day and the format it was played on, as it keeps its course
+    const want = { name: cardName(e, P, f), ...!played(r) && { date: rd.date, format: f.format } };
     let changed = Object.keys(want).some(k => r[k] !== want[k]);
     Object.assign(r, want);
     // a course changes only before anybody has a score on it; every seat goes on the new course's tee
@@ -63,9 +75,29 @@ export function savePlan(e, P) {
   }
 }
 
+/**
+ * What a flight's card is in its society: on a major, a card that decides it or a stage leading on to one (a seeding or
+ * qualifying round, which hands out no trophies); undefined off a major, so a mark an organiser set stays.
+ */
+function majorMark(e, P, f) {
+  const g = e.leagueId && S.getLeague(e.leagueId);
+  if (!g || !(P.major || isMajors(g))) return undefined;
+  return Fl.deciding(P).some(x => x.id === f.id) ? MAJOR_DECIDES : MAJOR_LEAD;
+}
+
+/**
+ * What a card of an event is on a major by the event's plan: the card that decides it, or a stage leading on to it.
+ * Undefined when the event has no plan of its own (a day played before it was a major) or the card is in no flight.
+ */
+export function planMark(e, id) {
+  if (!e || !e.plan || S.playedEvent(e)) return undefined;
+  const P = Fl.planOf(e), f = P.flights.find(x => (Fl.cardOf(e, x) || {}).id === id);
+  return f ? Fl.deciding(P).some(x => x.id === f.id) ? MAJOR_DECIDES : MAJOR_LEAD : undefined;
+}
+
 /** Flights gone from the plan, their cards with them, and every other flight's link to them. */
 function dropFlights(e, P, ids) {
-  for (const f of P.flights.filter(x => ids.includes(x.id))) { const r = Fl.cardOf(e, f); if (r) S.deleteRound(r.id); }
+  if (!P.fixture) for (const f of P.flights.filter(x => ids.includes(x.id))) { const r = Fl.cardOf(e, f); if (r) S.deleteRound(r.id); }
   P.flights = P.flights.filter(x => !ids.includes(x.id));
   for (const f of P.flights) {
     f.from = f.from.filter(s => !ids.includes(s.flight));
@@ -82,7 +114,7 @@ const dutchOrdinal = n => `${n}${n === 1 || n === 8 || n >= 20 ? "ste" : "de"}`;
  * becomes "2de Apeliotes Invitational", "1e" becomes "2e"); with no such name, the society's name after the count.
  */
 function nextEdition(g) {
-  const rs = S.leagueRoundIds(g.id).map(id => S.getRound(id)).filter(r => r && r.date);
+  const rs = S.leagueRoundIds(g.id).filter(id => isMajors(g) || (S.leagueRoundRow(g.id, id) || {}).major).map(id => S.getRound(id)).filter(r => r && r.date);
   const n = new Set(rs.map(r => r.date)).size + 1;
   const last = rs.sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
   const m = last && /^(\d+)(ste|de|e|st|nd|rd|th)\s+(.+)$/i.exec(String(last.name || "").trim());
@@ -91,19 +123,65 @@ function nextEdition(g) {
   return `${suffix === "e" ? `${k}e` : ["ste", "de"].includes(suffix) ? dutchOrdinal(k) : ordinal(k)} ${m[3]}`;
 }
 
-/** The first question: what it is called and when it starts. Rounds and flights are built on its page. */
-export async function newSeries(leagueId = null) {
+/**
+ * The first question: what it is called and when it starts, and for a society that keeps majors among its days, whether
+ * it is one (`asMajor` ticks it, as the Majors tab asks). Rounds and flights are built on its page.
+ */
+export async function newSeries(leagueId = null, asMajor = false) {
   if (!A.signedIn()) { toast("Sign in to run an event"); return go("#home"); }
-  const g = leagueId && S.getLeague(leagueId), major = !!g && isMajors(g);
-  const suggest = !g ? "" : major ? nextEdition(g) : `${g.name} cup`;
-  const [v, f] = await formSheet({ title: major ? "New major" : "New event", lead: major ? "Then its course. The field, tee times and the draw go on its page; the players score their own group on the day." : "Then the course for the first round. Add rounds and flights on its page.", body: `
+  const g = leagueId && S.getLeague(leagueId), major = !!g && isMajors(g), marks = !!g && marksMajors(g);
+  const suggest = !g ? "" : major || asMajor ? nextEdition(g) : `${g.name} cup`;
+  // the title and the lead follow the switch: a major is set up from its days, an event from its first course
+  const words = on => on ? ["New major", "Its stages, the field and the tee times go on its page; the players score their own group on the day."]
+    : ["New event", "Then the course for the first round. Add rounds and flights on its page."];
+  const [title, lead] = words(major || asMajor);
+  const [v, f] = await formSheet({ title, lead, body: `<div class="${major ? "" : "newevent"}">
     <label>Name<input name="name" maxlength="80" value="${esc(suggest)}" placeholder="e.g. Club weekend" required></label>
-    <label>${major ? "Date" : "First round"}<input name="date" type="date" value="${S.today()}"></label>`,
-    actions: [{ label: "Pick the course", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] });
+    <div class="two"><label>${major || marks ? "First day" : "First round"}<input name="date" type="date" value="${S.today()}"></label>
+      ${major || marks ? `<label class="lastday">Last day<input name="last" type="date" placeholder="the same day"></label>` : ""}</div>
+    ${marks ? `<label class="switch"><span>A major<small>A Stableford and a gross trophy, a tie for either goes to extra holes, and it counts in the Majors table</small></span><input type="checkbox" name="major" ${asMajor ? "checked" : ""}></label>` : ""}</div>`,
+    actions: [{ label: "Next", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }],
+    onOpen: el => { const sw = el.querySelector("input[name=major]");
+      if (sw) sw.addEventListener("change", () => { const [t, l] = words(sw.checked); el.querySelector("h3").textContent = t; el.querySelector(".lead").textContent = l; }); } });
   // opened from a link to #newevent, the step is left the way it was come to
   if (v !== "ok" || !f) { if (location.hash.startsWith("#newevent")) history.back(); return; }
-  const name = String(f.get("name") || "").trim() || suggest || "Event";
-  toCourses({ leagueId: leagueId || null, make: { name, date: f.get("date") || S.today() }, label: name });
+  const name = String(f.get("name") || "").trim() || suggest || "Event", date = f.get("date") || S.today();
+  // a major is made from its days alone: its stages are stacked on its page, tee times and players come later
+  if (major || (marks && f.get("major") === "on")) return newMajor(leagueId, name, date, f.get("last"));
+  toCourses({ leagueId: leagueId || null, make: { name, date }, label: name });
+}
+
+/** The days from the first to the last (the first alone when the last is not after it), at most two weeks of them. */
+function daysFrom(first, last) {
+  const out = [{ date: first }];
+  while (last && last > out[out.length - 1].date && out.length < Fl.PLAN_MOST.days) out.push({ date: addDays(out[out.length - 1].date, 1) });
+  return out;
+}
+
+/**
+ * A day already played, made a major: an event of its cards as they are, so its page shows the day's boards. The groups
+ * that played one course on one day are one round, each group's card a flight beside the others (all of them deciding,
+ * not stacked stages where only the last would). No card is changed: the plan names them by their ids.
+ */
+export function playedMajor(leagueId, name, cards) {
+  const holes = r => { const n = holesOf(r.course); return Fl.HOLES.includes(n) ? { holes: n } : {}; };
+  const e = S.newEventRecord({ name, leagueId }), rounds = [], flights = [];
+  for (const r of [...cards].sort((a, b) => a.date.localeCompare(b.date))) {
+    let rd = rounds.find(x => x.date === r.date && x.course === r.course);
+    if (!rd) rounds.push(rd = { id: r.id, date: r.date, course: r.course, ...holes(r) });
+    flights.push({ ...newFlight(rd.id, "Everyone"), id: r.id, format: Fl.FLIGHT_FORMATS[r.format] ? r.format : "stableford" });
+  }
+  for (const rd of rounds) { const fs = flights.filter(f => f.round === rd.id); if (fs.length > 1) fs.forEach((f, i) => { f.name = `Group ${i + 1}`; }); }
+  e.plan = { days: [...new Set(cards.map(r => r.date))].sort().map(date => ({ date })), rounds, flights, teams: [], squads: {}, through: {}, major: true };
+  S.saveEvent(e);
+  return e;
+}
+
+function newMajor(leagueId, name, first, last) {
+  const e = S.newEventRecord({ name, leagueId });
+  savePlan(e, { days: daysFrom(first, last), rounds: [], flights: [], teams: [], squads: {}, through: {}, major: true });
+  ui.seriesTab = { ...(ui.seriesTab || {}), [e.id]: "format" };
+  go(`#series/${e.id}`);
 }
 
 function toCourses(ef) {
@@ -125,10 +203,114 @@ export function seriesCourse(slug) {
   const e = S.getEvent(ef.eventId);
   if (!e) return go("#home");
   const P = Fl.planOf(e);
-  if (ef.round) { const rd = P.rounds.find(x => x.id === ef.round); if (rd) rd.course = slug; }
+  if (ef.round) { const rd = P.rounds.find(x => x.id === ef.round); if (rd) Object.assign(rd, { course: slug }, rd.holes && { holes: holesOf(slug) || rd.holes }); }
   else addRound(P, slug);
   savePlan(e, P);
   go(`#series/${e.id}`);
+}
+
+// ---------------------------------------------------------------- a major's stages, stacked
+const holesOf = slug => { const c = courseBy(slug); return c ? (c.par || []).length : 0; };
+const nineOf = c => (c.nines || []).length === 1;
+/**
+ * The course a new stage most likely plays, from the one before it: the same 18 again; the first nine of an 18; on the
+ * same day after a nine, the club's next nine, as the club pairs them; after a nine, the club's own 18 with it in it, the
+ * first the course list has. Null when there is no telling, and the organiser picks it.
+ */
+function nextCourse(prev, holes, sameDay) {
+  const c = prev && courseBy(prev);
+  if (!c) return null;
+  const club = S.courses().filter(x => x.name === c.name);
+  if (holes === 18) return holesOf(c.slug) === 18 ? c.slug : (club.find(x => (x.nines || []).length === 2 && x.nines.includes(c.slug)) || {}).slug || null;
+  if (!nineOf(c)) return (c.nines || [])[0] || null;
+  if (!sameDay) return c.slug;
+  const pair = club.find(x => (x.nines || []).length === 2 && x.nines[0] === c.slug);
+  return pair ? pair.nines[1] : c.slug;
+}
+
+/** The plan's stages as stacked blocks, or null when it has flights the stacker cannot show (the flow edits those). */
+const stacked = P => Fl.stagesOf(P);
+const keepOf = P => ({ teams: P.teams, squads: P.squads, through: P.through, ...P.at && { at: P.at }, ...P.major && { major: true }, ...P.fixture && { fixture: P.fixture } });
+
+/**
+ * A stage on top of the others, or (`at`) one of them changed: its day, how it is played, its holes, and, after the first,
+ * what it takes from the stage before. How many go on and who meets whom show only when they apply (app.css,
+ * .stagesheet). Once there is more than one stage, the major's overview heads the sheet, this stage in it as it is set
+ * now, so the whole is seen before it is saved.
+ */
+async function stageSheet(e, P, at = null) {
+  const stages = stacked(P) || [], days = Fl.daysOf(P), i = at === null ? stages.length : at, was = stages[i] || null;
+  const prev = stages[i - 1], next = stages[i + 1], prevF = prev && Fl.flightById(P, prev.flight);
+  const radio = (name, val, [b, sub], on, off = "") => `<label class="radiorow"><input type="radio" name="${name}" value="${val}" ${on ? "checked" : ""}${off}><span><b>${esc(b)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></label>`;
+  // a stage is on the day of the one before it or later, and not after the one it sends players on to
+  const day = was ? was.date : prev ? prev.date : days[0].date, open = days.map((d, k) => ({ ...d, k })).filter(d => (!prev || d.date >= prev.date) && (!next || d.date <= next.date));
+  const links = prevF ? Fl.linksAfter(prevF) : [];
+  const fmt = was ? was.format : prev ? prev.format : "stableford", holes0 = (was && was.holes) || (prev && prev.holes) || 18, size0 = was && was.size !== undefined ? was.size : 4;
+  const link0 = was ? (links.includes(was.link) ? was.link : "field") : links[1], card = was && Fl.cardOf(e, Fl.flightById(P, was.flight));
+  const many = stages.length + (was ? 0 : 1) > 1;
+  // a stage whose card has scores keeps its day, its format and its holes: the form shows them, greyed, and reads them as they were
+  const locked = played(card), off = locked ? " disabled" : "";
+  // the stages as they would be with this one as the form says
+  const read = fd => {
+    const holes = locked ? was.holes : Number(fd.get("holes")) || 18, date = locked ? was.date : open.some(d => d.date === fd.get("date")) ? fd.get("date") : day;
+    // a stage changed keeps its course unless its holes or its day change; else it follows the stage before, as a new one does
+    const course = was && was.holes === holes && was.date === date ? was.course : prev ? nextCourse(prev.course, holes, prev.date === date) : was ? nextCourse(was.course, holes, false) : null;
+    const s = { ...was || {}, date, format: locked ? was.format : fd.get("fmt"), holes, link: fd.get("link") || "field", top: fd.get("top"), pair: fd.get("pair") || "seeded", size: Number(fd.get("size")), course };
+    return was ? stages.map((x, k) => k === i ? s : x) : [...stages, s];
+  };
+  const lines = list => Fl.planLines(Fl.planFromStages(list, P.days || days, keepOf(P))).map((x, k) => `<li${k === i ? ` class="this"` : ""}>${esc(x)}</li>`).join("");
+  const drop = !!was && !played(card);
+  const [v, fd] = await formSheet({ title: `Stage ${i + 1}`, lead: many ? "" : "A major of one round is this one stage.", body: `<div class="stagesheet">
+    ${many ? `<ol class="planlines">${lines(was ? stages : [...stages, { date: day, format: fmt, holes: holes0, link: link0 || "field", pair: "seeded", size: size0 }])}</ol>` : ""}
+    ${locked ? `<p class="muted small">Its card has scores, so its day, how it is played and its holes stay as they are.</p>` : ""}
+    ${open.length > 1 ? `<label>Day<select name="date"${off}>${open.map(d => `<option value="${d.date}" ${d.date === day ? "selected" : ""}>Day ${d.k + 1} · ${esc(fmtDate(d.date))}</option>`).join("")}</select></label>` : `<input type="hidden" name="date" value="${day}">`}
+    <p class="pickline">How it is played</p><div class="card radios">${Object.entries(Fl.FLIGHT_FORMATS).map(([k, t]) => radio("fmt", k, t, k === fmt, off)).join("")}</div>
+    <div class="insize"><p class="pickline">Players in a group</p><div class="segpick">${[[0, "Everyone"], [2, "2"], [3, "3"], [4, "4"]].map(([k, t]) => `<label><input type="radio" name="size" value="${k}" ${k === size0 ? "checked" : ""}><span>${t}</span></label>`).join("")}</div></div>
+    <p class="pickline">Holes</p><div class="segpick">${Fl.HOLES.map(h => `<label><input type="radio" name="holes" value="${h}" ${h === holes0 ? "checked" : ""}${off}><span>${h} holes</span></label>`).join("")}</div>
+    ${links.length > 1 ? `<p class="pickline">Who plays it</p><div class="card radios">${links.map(k => radio("link", k, Fl.LINKS[k], k === link0)).join("")}</div>
+      <label class="ontop">How many go on<input name="top" inputmode="numeric" placeholder="all of them" value="${esc(was && was.top ? String(was.top) : "")}"></label>
+      <div class="pairs"><p class="pickline">In match play, who meets whom</p><div class="card radios">${Object.entries(Fl.PAIRINGS).map(([k, t]) => radio("pair", k, t, k === ((was && was.pair) || "seeded"))).join("")}</div></div>` : ""}
+    </div>`,
+    actions: [{ label: was ? "Done" : "Add the stage", value: "ok", kind: "primary" }, ...card ? [{ label: "Its tee sheet", value: "card" }] : [],
+      ...drop ? [{ label: "Remove the stage", value: "drop", kind: "danger" }] : was ? [] : [{ label: "Cancel", value: "no" }]],
+    // the overview follows the form as it is filled in
+    onOpen: el => { const ol = el.querySelector(".planlines"), f = el.querySelector("#formsheet");
+      if (ol) for (const k of ["change", "input"]) f.addEventListener(k, () => { ol.innerHTML = lines(read(new FormData(f))); }); } });
+  if (v === "card") return card && go(`#event/${card.id}`);
+  if (v === "drop") {
+    if (!await confirmSheet(`Remove stage ${i + 1}?`, `${card ? "Its card goes with it. " : ""}${next ? "The stage after it takes from the one before instead." : ""}`.trim() || "It goes from the plan.", { label: "Remove", danger: true })) return;
+    if (card && !P.fixture) S.deleteRound(card.id);
+    return savePlan(e, Fl.planFromStages(stages.filter((x, k) => k !== i), P.days || days, keepOf(P)));
+  }
+  if (v !== "ok" || !fd) return;
+  const Q = Fl.planFromStages(read(fd), P.days || days, keepOf(P));
+  savePlan(e, Q);
+  const rd = !Q.fixture && Q.rounds.find(x => !x.course);
+  if (rd) toCourses({ eventId: e.id, round: rd.id, label: `${e.name} · stage ${Fl.roundIndex(Q, rd.id) + 1}` });
+}
+
+/** A day of the event: when play starts that day, or the day taken out when nothing is played on it. */
+async function daySheet(e, P, date) {
+  // a site's major starts on its fixture's date: its first day stays
+  const days = Fl.daysOf(P), k = Fl.dayIndex(P, date), d = days[k], used = P.rounds.some(rd => rd.date === date) || (!!P.fixture && k === 0);
+  const [v, fd] = await formSheet({ title: `Day ${k + 1}`, lead: fmtDate(date), body: `<label>Play starts<input name="start" type="time" value="${esc(d.start || "")}"></label>
+    <p class="muted small">When everyone is due at the course. Tee times go on each stage's tee sheet.</p>`,
+    actions: [{ label: "Done", value: "ok", kind: "primary" }, ...(used || days.length < 2 ? [] : [{ label: "Take the day out", value: "drop", kind: "danger" }])] });
+  if (v === "drop") { P.days = days.filter(x => x.date !== date); return savePlan(e, P); }
+  if (v !== "ok" || !fd) return;
+  const start = String(fd.get("start") || "");
+  P.days = days.map(x => x.date === date ? { date, ...(/^\d{2}:\d{2}$/.test(start) && { start }) } : x);
+  savePlan(e, P);
+}
+
+/** One more day after the last, while the event has fewer than two weeks of them; not on a site's major. */
+function addDay(e, P) {
+  const days = Fl.daysOf(P);
+  // a site's major has the days its fixture was sent with, as many as the society's rules allow
+  if (P.fixture) return;
+  if (days.length >= Fl.PLAN_MOST.days) return toast("Two weeks is the most an event runs");
+  P.days = [...days, { date: addDays(days[days.length - 1].date, 1) }];
+  savePlan(e, P);
 }
 
 /** A round after the last: the day after it, one flight going on the way the last one went. */
@@ -227,7 +409,7 @@ function seatField(e, P, rid, split = "even", known = {}) {
  * cannot rank them until they have one. True to seat them anyway.
  */
 async function noIndexOk(e, P, rid, known) {
-  if (!Fl.flightsIn(P, rid).some(f => Fl.fromField(f) && Fl.basisOf(f))) return true;
+  if (!Fl.flightsIn(P, rid).some(f => Fl.fromField(f) && (Fl.basisOf(f) || f.format === "groupmatch"))) return true;
   const none = playing(e.id).filter(s => playsOff(s, known).hi === null);
   if (!none.length) return true;
   const names = none.map(s => s.name).join(", ");
@@ -236,7 +418,8 @@ async function noIndexOk(e, P, rid, known) {
 
 /**
  * The players a flight gets from earlier flights, on its card in order: a match flight paired as the organiser chose,
- * anything else in fours with the leaders out last.
+ * match play in groups filled from the bottom (Rule M2.7), group 1 the first tee group; anything else in fours with the
+ * leaders out last.
  */
 function seatThrough(e, P, f, known = {}) {
   const r = Fl.cardOf(e, f), c = r && courseBy(r.course), E = Fl.entrants(e, f, P);
@@ -245,6 +428,7 @@ function seatThrough(e, P, f, known = {}) {
   const put = (s, group, side) => { s.group = group; s.side = side; S.saveEntry(r, s); };
   // a bye has nobody to play: its card is in from the start, so the round does not wait on it
   if (Fl.isMatch(f)) Fl.pairUp(seats.length, f.pair || "seeded").forEach(([a, b], i) => { if (b === undefined) seats[a].signed = true; put(seats[a], i + 1, "A"); if (b !== undefined) put(seats[b], i + 1, "B"); });
+  else if (f.format === "groupmatch" && f.size) fillFromBottom(seats, f.size).forEach((g, i) => g.forEach(s => put(s, i + 1, null)));
   else piles([...seats].reverse(), Math.ceil(seats.length / 4)).forEach((pile, i) => pile.forEach(s => put(s, i + 1, null)));
   // what the boards said when it was seated: Run it tells only of what changes after this
   Fl.noteSeen(e, P, f);
@@ -291,7 +475,7 @@ function toSeat(e, P) {
     if (cards.every(r => r && r.status === "done")) continue;
     const k = Fl.roundIndex(P, rd.id) + 1;
     if (fs.some(Fl.fromField) && playing(e.id).some(s => !cards.some(r => r && onCard(r, s))))
-      out.push({ act: "seatfield", id: rd.id, title: `Put the field on round ${k}`, sub: fs.filter(Fl.fromField).length > 1 ? "shared between its flights, ready to draw" : "everybody in the field, ready to draw" });
+      out.push({ act: "seatfield", id: rd.id, title: `Put the field on ${P.days ? "stage" : "round"} ${k}`, sub: fs.filter(Fl.fromField).length > 1 ? "shared between its flights, ready to draw" : "everybody in the field, ready to draw" });
     for (const f of fs.filter(x => !Fl.fromField(x))) {
       const r = Fl.cardOf(e, f);
       if (!r || r.entries.length) continue;
@@ -324,10 +508,12 @@ function myNext(e, P) {
 
 // ---------------------------------------------------------------- the boards
 const toPar = v => v === 0 ? "E" : v > 0 ? `+${v}` : `${v}`;
-function ranking(rows, net, sub) {
+// match points as a card says them: 2½, ½
+const mpText = v => `${Math.floor(v) || (v % 1 ? "" : "0")}${v % 1 ? "½" : ""}`;
+function ranking(rows, net, sub, value = null) {
   if (!rows.length) return `<p class="muted">Nobody has a score yet.</p>`;
   return `<div class="ranking">${rows.map(x => `<div class="rankrow"><span class="pos">${x.tied ? "T" : ""}${x.place}</span>
-    <span class="t"><b>${nameHtml(x)}</b><small>${esc(sub(x))}</small></span><span class="v num">${net ? toPar(x.net) : x.pts}</span></div>`).join("")}</div>`;
+    <span class="t"><b>${nameHtml(x)}</b><small>${esc(sub(x))}</small></span><span class="v num">${value ? value(x) : net ? toPar(x.net) : x.pts}</span></div>`).join("")}</div>`;
 }
 const matchRows = ms => ms.length ? `<div class="rows">${ms.map(m => `<div class="hrow"><span class="t"><b>${esc(m.sides.A.join(" & "))} <i class="vsmark">v</i> ${esc(m.sides.B.join(" & "))}</b>
   <span>${esc(m.result || m.status)}</span></span></div>`).join("")}</div>` : `<p class="muted">No matches drawn yet.</p>`;
@@ -337,27 +523,47 @@ function board(e, P, f, carry = true) {
   if (Fl.isMatch(f)) return matchRows(Fl.matchesOf(e, f));
   const carries = carry && Fl.carried(P, f).length > 0, left = Fl.leftOf(e, f, P, { carry });
   // whoever runs it can give an index on the tee sheet of the card that left them out
-  const fix = left.length && runsSeries(e) ? ` <a class="linkish" href="#event/${esc(left[0].card)}">Set ${left.length === 1 ? "it" : "them"} on the tee sheet ›</a>` : "";
-  return ranking(Fl.standing(e, f, P, { carry }).filter(x => x.holes), Fl.onNet(f), x => carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `thru ${x.holes}`) + leftLine(left, fix);
+  const fix = left.length && runsField(e) ? ` <a class="linkish" href="#event/${esc(left[0].card)}">Set ${left.length === 1 ? "it" : "them"} on the tee sheet ›</a>` : "";
+  // match play in groups (and a site Major's scramble) ranks on match points, as its card does, not on the points or net under them
+  const gm = Fl.onMatchPts(P, f);
+  return ranking(Fl.standing(e, f, P, { carry }).filter(x => x.holes), !gm && Fl.onNet(f), x => carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `thru ${x.holes}${gm ? " · match pts" : ""}`, gm ? x => mpText(x.mp || 0) : null) + leftLine(left, fix);
 }
 
 // ---------------------------------------------------------------- the flow
-function flightBox(e, P, f) {
+// a site's major has a stage's card once its Worker makes it
+const stateOf = (e, P, f) => Fl.flightState(e, f, P) || (P.fixture && !Fl.cardOf(e, f) ? "waiting for its card" : "");
+function flightBox(e, P, f, stage = false) {
   const from = f.from.map(s => s.flight).filter(Boolean), carry = (f.carry || []).filter(id => !from.includes(id));
-  const st = Fl.flightState(e, f, P), pairs = Fl.isMatch(f) && !Fl.fromField(f);
+  let st = stateOf(e, P, f);
+  const pairs = Fl.isMatch(f) && !Fl.fromField(f), k = Fl.roundIndex(P, f.round);
+  const how = `${Fl.FLIGHT_FORMATS[f.format][0]}${f.format === "groupmatch" ? f.size ? ` of ${f.size}` : ", as one group" : ""}${pairs ? ` · ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}`;
+  // a stage under the one before: who plays it as the stacker says it; the first stage is everyone, said by nothing
+  const who = !stage ? `${cap(Fl.sourceText(P, f))}${Fl.carried(P, f).length ? ", scores carried" : ""}`
+    : S.playedEvent(e) ? "" : Fl.fromField(f) ? (f.carry || []).length ? "Everyone, scores added on" : k ? "Everyone again" : "" : `${cap(Fl.sourceText(P, f))}${Fl.carried(P, f).length ? ", scores added on" : ""}`;
+  const named = !stage || f.name !== "Everyone";
+  // a stage waiting on the one before says so already in who plays it
+  if (stage && /^after /.test(st)) st = "";
   return `<button class="flight" data-act="flight" data-flight="${esc(f.id)}" data-from="${esc(from.join(" "))}" data-carry="${esc(carry.join(" "))}">
-    <b>${esc(f.name)}</b><span>${esc(Fl.FLIGHT_FORMATS[f.format][0])}${pairs ? ` · ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}</span>
-    <small>${esc(cap(Fl.sourceText(P, f)))}${Fl.carried(P, f).length ? ", scores carried" : ""}</small>${st ? `<small class="state">${esc(st)}</small>` : ""}</button>`;
+    <b>${esc(named ? f.name : how)}</b>${named ? `<span>${esc(how)}</span>` : ""}
+    ${who ? `<small>${esc(who)}</small>` : ""}${st ? `<small class="state">${esc(st)}</small>` : ""}</button>`;
 }
 
 /** The plan as it runs, round under round, a line from each flight to the ones it sends players on to. */
 function flow(e, P, edit) {
-  return `<div class="flow">${P.rounds.map((rd, k) => `<section class="flowround">
-      <div class="flowtop"><${edit ? `button data-act="round" data-round="${esc(rd.id)}"` : "div"} class="flowhead"><b>Round ${k + 1}</b><span>${esc(`${fmtDate(rd.date)} · ${courseName(rd.course)}`)}</span></${edit ? "button" : "div"}>
-        ${edit ? `<button class="btn small flowadd" data-act="addflight" data-round="${esc(rd.id)}">Add a flight</button>` : ""}</div>
-      <div class="flowrow">${Fl.flightsIn(P, rd.id).map(f => flightBox(e, P, f)).join("")}</div></section>`).join("")}
-    <svg class="flowlines" aria-hidden="true"></svg></div>
-    ${edit ? `<button class="btn wide" data-act="addround">Add a round</button>` : ""}`;
+  // only a plan set up by its days (a major) is stacked as stages; an event made from a course adds rounds
+  // a major's stages are stacked whole: splitting one into flights is for events built from a course, and groups are a format
+  const days = Fl.daysOf(P), many = days.length > 1, stages = !!P.days && stacked(P);
+  // under its days, a stage says its day and course (whose name says its holes); a round says its date
+  const where = rd => [P.days ? many ? `Day ${Fl.dayIndex(P, rd.date) + 1}` : "" : fmtDate(rd.date), rd.course ? courseName(rd.course) : `course to pick · ${rd.holes || 18} holes`].filter(Boolean).join(" · ");
+  // a major set up as stages: its days, each when play starts, then its stages stacked, and one button for the next
+  const dayRows = P.days ? `<div class="rows">${days.map((d, i) => `<${edit ? `button data-act="day" data-date="${esc(d.date)}"` : "div"} class="hrow"><span class="t"><b>${many ? `Day ${i + 1} · ` : ""}${esc(fmtDate(d.date))}</b><span>${esc(d.start ? `play starts ${d.start}` : edit ? "set when play starts" : "")}</span></span>${edit ? `<span class="chev">›</span>` : ""}</${edit ? "button" : "div"}>`).join("")}</div>
+    ${edit && !P.fixture ? `<div class="btnrow"><button class="btn small" data-act="addday">Add a day</button></div>` : ""}` : "";
+  return `${dayRows}${P.rounds.length ? `<div class="flow">${P.rounds.map((rd, k) => `<section class="flowround">
+      <div class="flowtop"><${edit ? `button data-act="round" data-round="${esc(rd.id)}"` : "div"} class="flowhead"><b>${P.days ? "Stage" : "Round"} ${k + 1}</b><span>${esc(where(rd))}</span></${edit ? "button" : "div"}>
+        ${edit && !P.fixture && !stages ? `<button class="btn small flowadd" data-act="addflight" data-round="${esc(rd.id)}">Add a flight</button>` : ""}</div>
+      <div class="flowrow">${Fl.flightsIn(P, rd.id).map(f => flightBox(e, P, f, !!stages)).join("")}</div></section>`).join("")}
+    <svg class="flowlines" aria-hidden="true"></svg></div>` : `<p class="muted">No stages yet.</p>`}
+    ${edit ? stages ? P.fixture && P.rounds.length >= FIXTURE_STAGES ? "" : `<button class="btn wide${P.rounds.length ? "" : " primary"}" data-act="addstage">Add a stage</button>` : `<button class="btn wide" data-act="addround">Add a round</button>` : ""}`;
 }
 
 // the lines are drawn once the boxes have their places, and again whenever the flow changes size
@@ -425,14 +631,17 @@ async function flightSheet(e, P, f, rid) {
     return savePlan(e, P);
   }
   if (v !== "ok" || !fd) return;
-  const num = x => Math.max(0, Math.floor(Number(x) || 0));
+  const num = x => Math.min(999, Math.max(0, Math.floor(Number(x) || 0)));
   f.name = String(fd.get("name") || "").trim() || f.name;
   f.format = Fl.FLIGHT_FORMATS[fd.get("fmt")] ? fd.get("fmt") : f.format;
   f.pair = Fl.PAIRINGS[fd.get("pair")] ? fd.get("pair") : f.pair || "seeded";
   // only like adds on to like: a match or a scramble carries nothing
   f.carry = Fl.basisOf(f) ? fd.getAll("carry").filter(id => { const x = Fl.flightById(P, id); return x && Fl.basisOf(x) === Fl.basisOf(f); }) : [];
   if (fd.get("who") === "flights") {
-    const from = earlier.map(x => { const t = fd.get(`take_${x.id}`); return !t ? null : t === "places" ? { flight: x.id, take: t, a: num(fd.get(`a_${x.id}`)) || 1, b: num(fd.get(`b_${x.id}`)) || null } : { flight: x.id, take: t }; }).filter(Boolean);
+    const from = earlier.map(x => { const t = fd.get(`take_${x.id}`); if (!t) return null;
+      if (t !== "places") return { flight: x.id, take: t };
+      const a = num(fd.get(`a_${x.id}`)) || 1, b = num(fd.get(`b_${x.id}`)) || null;
+      return { flight: x.id, take: t, a, b: b && Math.max(a, b) }; }).filter(Boolean);
     if (from.length) f.from = from; else { f.from = [{ field: true }]; toast("No earlier flight sends anybody on: it takes the field", 4000); }
   } else f.from = [{ field: true }];
   if (fresh) P.flights.push(f); else Object.assign(Fl.flightById(P, f.id), f);
@@ -441,20 +650,29 @@ async function flightSheet(e, P, f, rid) {
 
 /** A round: its date, its course, or taking it out. */
 async function roundSheet(e, P, rd) {
-  const k = Fl.roundIndex(P, rd.id) + 1, fs = Fl.flightsIn(P, rd.id), busy = fs.some(f => played(Fl.cardOf(e, f)));
-  const [v, fd] = await formSheet({ title: `Round ${k}`, lead: courseName(rd.course), body: `<label>Date<input name="date" type="date" value="${esc(rd.date)}"></label>`,
-    actions: [{ label: "Done", value: "ok", kind: "primary" }, ...(busy ? [] : [{ label: "Change the course", value: "course" }]),
-      ...(busy || P.rounds.length < 2 ? [] : [{ label: "Remove the round", value: "drop", kind: "danger" }])] });
-  if (v === "course") return toCourses({ eventId: e.id, round: rd.id, label: `${e.name} · round ${k}` });
+  const k = Fl.roundIndex(P, rd.id) + 1, fs = Fl.flightsIn(P, rd.id), busy = fs.some(f => played(Fl.cardOf(e, f))), w = P.days ? "stage" : "round";
+  // a card with scores keeps its date; a site's major plays on its days, and its first stays on the fixture's date
+  const days = Fl.daysOf(P), pick = P.fixture && !busy && days.length > 1;
+  const date = busy ? `<label>Date<input name="date" type="date" value="${esc(rd.date)}" disabled></label><p class="muted small">Its card has scores, so its date stays.</p>`
+    : pick ? `<label>Day<select name="date">${days.map((d, i) => `<option value="${d.date}" ${d.date === rd.date ? "selected" : ""}>Day ${i + 1} · ${esc(fmtDate(d.date))}</option>`).join("")}</select></label>`
+    : P.fixture ? `<input type="hidden" name="date" value="${esc(rd.date)}">` : `<label>Date<input name="date" type="date" value="${esc(rd.date)}"></label>`;
+  const [v, fd] = await formSheet({ title: `${cap(w)} ${k}`, lead: courseName(rd.course), body: date,
+    actions: [{ label: "Done", value: "ok", kind: "primary" }, ...(busy || P.fixture ? [] : [{ label: "Change the course", value: "course" }]),
+      ...(busy || P.rounds.length < 2 ? [] : [{ label: `Remove the ${w}`, value: "drop", kind: "danger" }])] });
+  if (v === "course") return toCourses({ eventId: e.id, round: rd.id, label: `${e.name} · ${w} ${k}` });
   if (v === "drop") {
-    if (!await confirmSheet(`Remove round ${k}?`, "Its flights and their cards go with it.", { label: "Remove", danger: true })) return;
+    if (!await confirmSheet(`Remove ${w} ${k}?`, `Its ${P.days ? "card goes" : "flights and their cards go"} with it.`, { label: "Remove", danger: true })) return;
     dropFlights(e, P, fs.map(f => f.id));
     P.rounds = P.rounds.filter(x => x.id !== rd.id);
     return savePlan(e, P);
   }
   if (v !== "ok" || !fd) return;
-  rd.date = fd.get("date") || rd.date;
+  if (busy) return;
+  const was = rd.date, order = [...P.rounds], sound = !Fl.planProblem(P);
+  rd.date = P.fixture && !days.some(d => d.date === fd.get("date")) ? rd.date : fd.get("date") || rd.date;
   P.rounds.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  // a round never goes before one it takes players or scores from, nor after one that takes from it
+  if (sound && Fl.planProblem(P)) { rd.date = was; P.rounds.splice(0, P.rounds.length, ...order); return toast("That date puts it before a round it takes players or scores from, or after one that takes from it", 4500); }
   savePlan(e, P);
 }
 
@@ -677,10 +895,11 @@ export function series(id, tab = null) {
   const e = S.getEvent(id);
   // drawn again after a sync took it away: say so where the page was, rather than send the phone elsewhere
   if (!e) return page("An event", `<p class="muted">This event is not here any more: whoever ran it may have cancelled it.</p><a class="btn" href="#home">Back to Play</a>`, { back: "#home", bell: false });
-  // a society fixture's field, rounds and format are its flights on the society's site: nothing here changes them
-  const P = Fl.planOf(e), field = S.fieldOf(id), taking = playing(id).length, fixture = fixtureEvent(e), runs = runsSeries(e) && !fixture, place = S.myPlace(id);
+  // a society fixture's field, cards and seating are the society site's: its organisers change a major's stages, nothing else
+  const P = Fl.planOf(e), field = S.fieldOf(id), taking = playing(id).length, fixture = fixtureEvent(e), past = S.playedEvent(e), runs = runsField(e), place = S.myPlace(id);
   const g = e.leagueId ? S.getLeague(e.leagueId) : null;
-  const cards = S.eventRounds(id), left = cards.filter(r => r.status !== "done");
+  // a played day made a major keeps its cards as they are: the event names them, they do not name it
+  const own = S.eventRounds(id), cards = own.length ? own : P.flights.map(f => Fl.cardOf(e, f)).filter(Boolean), left = cards.filter(r => r.status !== "done");
   left.forEach(fillMySeat);
   const live = cards.filter(played), anyLive = live.length > 0;
   const now = cards.find(r => r.status === "scoring") || live[live.length - 1] || left[0] || cards[0];
@@ -688,7 +907,9 @@ export function series(id, tab = null) {
   const show = (ui.seriesTab && ui.seriesTab[id]) || tab || (anyLive ? "overall" : "format");
 
   const N = myNext(e, P), nr = N.r;
-  const me = !cards.length ? `<p class="muted">This event has no rounds left.</p>`
+  // a major being set up has no cards until a stage has its course (a site's, until its Worker makes them): still to be built, not over
+  const building = !cards.length && !!P.days && (plansSeries(e) || fixture), editing = plansSeries(e) && (left.length > 0 || building);
+  const me = building ? "" : !cards.length ? `<p class="muted">This event has no rounds left.</p>`
     : !left.length ? `<a class="btn primary wide" href="#review/${esc(cards[cards.length - 1].id)}">The last round's results</a>`
     : (place || N.seated) && nr ? `<div class="card todaycard"><div><div class="k caps">${nr.date === S.today() ? "Today" : esc(fmtDate(nr.date))}</div>
         <div class="name">${hasBye(nr, S.mySeat(nr)) ? "You have a bye: you go through" : "You're in"}</div><div class="muted small">${esc(N.wait ? N.wait : [flightOfCard(e, P, nr) ? Fl.flightTitle(P, flightOfCard(e, P, nr)) : "", courseName(nr.course)].filter(Boolean).join(" · "))}</div></div>
@@ -710,25 +931,25 @@ export function series(id, tab = null) {
     const walk = x => { if (shown.has(x.id)) return; shown.add(x.id); if (!waits(x)) return deciding.push(x); feeders(x).forEach(walk); waiting.push(x); };
     walk(f);
     return `${deciding.map(x => `<h2>${esc(Fl.boardTitle(P, x))}</h2>${board(e, P, x)}`).join("")}
-      ${waiting.map(x => `<p class="muted">${esc(`${Fl.flightTitle(P, x)}: ${Fl.flightState(e, x, P) || "no matches drawn yet"}`)}</p>`).join("")}`;
+      ${waiting.map(x => `<p class="muted">${esc(`${Fl.flightTitle(P, x)}: ${stateOf(e, P, x) || "no matches drawn yet"}`)}</p>`).join("")}`;
   };
   const overall = `${teams ? `<h2>Teams</h2>${teamTable(teams)}` : ""}${fins.map(finalBoard).join("")}`;
   const roundFlights = nowRound ? Fl.flightsIn(P, nowRound.round) : [];
   const roundBody = roundFlights.map(f => { const r = Fl.cardOf(e, f); return `${roundFlights.length > 1 ? `<h2>${esc(f.name)}</h2>` : ""}${board(e, P, f, false)}
     ${r ? `<div class="btnrow"><a class="btn" href="#review/${esc(r.id)}">Everybody's cards</a><a class="btn" href="#event/${esc(r.id)}">Tee sheet</a></div>` : ""}`; }).join("");
-  const tabs = subtabs([["overall", "Overall"], ["round", nowRound ? `Round ${Fl.roundIndex(P, nowRound.round) + 1}` : "Round"], ["format", "Format"], ["field", `Field ${taking}${e.spots ? `/${e.spots}` : ""}`]]
+  const tabs = subtabs([["overall", "Overall"], ["round", `${P.days ? "Stage" : "Round"}${nowRound ? ` ${Fl.roundIndex(P, nowRound.round) + 1}` : ""}`], ["format", "Format"], ...past ? [] : [["field", `Field ${taking}${e.spots ? `/${e.spots}` : ""}`]]]
     .map(([k, t]) => `<button class="${show === k ? "on" : ""}" data-act="tab" data-tab="${k}">${esc(t)}</button>`).join(""), true);
   const open = e.spots ? Math.max(0, e.spots - taking) : 0;
   const teamOf = s => P.teams[(P.squads[s.spot] || 0) - 1];
   // taken out: the rounds after are not on this phone any more, so its boards would stand still with me on them
-  const gone = !runs && !place && P.flights.some(f => !Fl.cardOf(e, f));
+  const gone = !runs && !place && !fixture && !past && P.flights.some(f => !Fl.cardOf(e, f));
   const mineDone = cards.filter(r => S.mySeat(r));
   const goneNote = `<p class="muted">You are not in this event's field any more, so its boards are not on your phone.${mineDone.length ? " The cards you played stay yours:" : ""}</p>
     ${mineDone.length ? `<div class="btnrow">${mineDone.map(r => { const f = flightOfCard(e, P, r); return `<a class="btn" href="#review/${esc(r.id)}">${esc(f ? Fl.flightTitle(P, f) : r.name)}</a>`; }).join("")}</div>` : ""}`;
   const body = gone && (show === "overall" || show === "round") ? goneNote
     : show === "overall" ? overall
     : show === "round" ? roundBody || `<p class="muted">Nobody has a score yet.</p>`
-    : show === "format" ? flow(e, P, runs && left.length > 0)
+    : show === "format" ? flow(e, P, editing)
     : `<div class="list">${field.map(s => `<div><span class="lead">${avatar(s.name, "", s.account && F.lookOf(s.account))}<div><div class="name">${esc(s.name)}</div><div class="muted small">${esc([s.erased ? "account removed; their place is free again" : s.account ? (s.account === S.myAccount() ? "you" : "on Hagolf") : s.invited ? "invited" : "a name, not on Hagolf yet", runs && !s.account && !s.erased && playsOff(s).hi === null ? "no index" : "", teamOf(s)].filter(Boolean).join(" · "))}</div></div></span>${runs ? `<button class="btn small" data-act="out" data-spot="${esc(s.spot)}" data-name="${esc(s.name)}">Out</button>` : ""}</div>`).join("")}
         ${open ? `<div><div><div class="name muted">${plural(open, "open place")}</div><div class="muted small">${esc(e.openTo === "none" ? "for you to fill" : OPEN[e.openTo])}</div></div></div>` : ""}</div>
         ${!field.length && !open ? `<p class="muted">Nobody yet.</p>` : ""}`;
@@ -740,7 +961,8 @@ export function series(id, tab = null) {
   // a late golfer with no match holds the next round up until they are placed or taken out
   const loose = P.flights.filter(Fl.isMatch).flatMap(f => Fl.outcomes(e, f, P).unplaced.map(x => ({ f, x })));
   const alone = P.flights.filter(Fl.isTeam).flatMap(f => Fl.loneTeams(e, f).map(t => ({ f, t })));
-  const run = runs && left.length ? `<h2>Run it</h2><div class="rows">
+  const run = editing && fixture ? `<p class="muted small">The host sets the field and the tee times on ${esc(g ? g.name : "the society")}'s site.</p>`
+    : editing && runs ? `<h2>Run it</h2><div class="rows">
       ${loose.map(({ f, x }) => row("place", `${x.name} has no match`, `${Fl.flightTitle(P, f)}: place ${x.gender === "f" ? "her" : "him"} or take ${x.gender === "f" ? "her" : "him"} out`, (Fl.cardOf(e, f) || {}).id)).join("")}
       ${alone.map(({ f, t }) => row("place", `${t.name} is a team on their own`, `${Fl.flightTitle(P, f)}: move them into a team on the tee sheet, or take them out`, (Fl.cardOf(e, f) || {}).id)).join("")}
       ${halves.map(({ f, h }) => row("through", "Who went through?", h.picked ? `${h.match.sides[h.picked].join(" & ")} went through the halved match: change it` : `${h.match.sides.A.join(" & ")} v ${h.match.sides.B.join(" & ")}, halved`, `${f.id}:${h.group}`)).join("")}
@@ -754,9 +976,9 @@ export function series(id, tab = null) {
     </div><p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : "";
   const images = anyLive || P.flights.length > 1 ? `<div class="btnrow"><button class="btn" data-act="images">Send the format${anyLive ? " and the boards" : ""}</button></div>` : "";
 
-  const span = P.rounds.length ? `${fmtDate(P.rounds[0].date)}${P.rounds.length > 1 ? ` – ${fmtDate(P.rounds[P.rounds.length - 1].date)}` : ""}` : "";
+  const days = Fl.daysOf(P), span = days.length ? `${fmtDate(days[0].date)}${days.length > 1 ? ` – ${fmtDate(days[days.length - 1].date)}` : ""}` : "";
   page(e.name, `${me}${tabs}${body}${images}${run}`,
-    { back: g ? `#league/${g.id}/days` : "#home", sub: [span, plural(P.rounds.length, "round"), g ? g.name : ""].filter(Boolean).join(" · "), bell: false });
+    { back: g ? `#league/${g.id}/days` : "#home", sub: [span, P.rounds.length || !P.days ? plural(P.rounds.length, P.days ? "stage" : "round") : "", g ? g.name : ""].filter(Boolean).join(" · "), bell: false });
   watchFlow();
   if (ui.seriesNew === id) { ui.seriesNew = null; fieldSheet(e).then(() => series(id)); }
   bind(async ev => {
@@ -767,11 +989,15 @@ export function series(id, tab = null) {
     if (act === "teeoff") return teeOff(S.getRound(b.dataset.rid));
     if (act === "flight") {
       const f = Fl.flightById(Pn, b.dataset.flight);
-      if (!runs || !left.length) { const r = f && Fl.cardOf(e, f); return r && go(`#event/${r.id}`); }
-      await flightSheet(e, Pn, f);
+      if (!editing) { const r = f && Fl.cardOf(e, f); return r && go(`#event/${r.id}`); }
+      const st = Pn.days && stacked(Pn), at = st && f ? st.findIndex(x => x.flight === f.id) : -1;
+      if (at >= 0) await stageSheet(e, Pn, at); else await flightSheet(e, Pn, f);
     }
     if (act === "addflight") await flightSheet(e, Pn, null, b.dataset.round);
     if (act === "round") await roundSheet(e, Pn, Pn.rounds.find(x => x.id === b.dataset.round));
+    if (act === "addstage") await stageSheet(e, Pn);
+    if (act === "day") await daySheet(e, Pn, b.dataset.date);
+    if (act === "addday") addDay(e, Pn);
     if (act === "addround") return toCourses({ eventId: id, label: `${e.name} · round ${Pn.rounds.length + 1}` });
     if (act === "seatfield") {
       const split = await splitSheet(e, Pn, b.dataset.id);
@@ -779,7 +1005,7 @@ export function series(id, tab = null) {
       const known = await fieldIndexes(id);
       if (!await noIndexOk(e, Pn, b.dataset.id, known)) return;
       const { n, alone } = seatField(e, Pn, b.dataset.id, split, known);
-      toast(!n ? "Everybody in the field is on it already" : `${plural(n, "player")} put on round ${Fl.roundIndex(Pn, b.dataset.id) + 1}${alone ? `; ${alone} with no match yet, each in a group of their own to place by hand` : ""}`, alone ? 6000 : 2600);
+      toast(!n ? "Everybody in the field is on it already" : `${plural(n, "player")} put on ${Pn.days ? "stage" : "round"} ${Fl.roundIndex(Pn, b.dataset.id) + 1}${alone ? `; ${alone} with no match yet, each in a group of their own to place by hand` : ""}`, alone ? 6000 : 2600);
     }
     if (act === "seatrest") { const f = Fl.flightById(Pn, b.dataset.id), n = f ? seatRest(e, Pn, f, await fieldIndexes(id)) : 0; toast(`${plural(n, "player")} on ${f ? f.name : "the flight"}`); }
     if (act === "moved") { const m = Fl.movedSince(e, Pn).find(x => x.to.id === b.dataset.id); if (m && await movedSheet(e, Pn, m)) return; }

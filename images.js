@@ -122,7 +122,7 @@ function eventFormat(e, P) {
   const finals = new Set(Fl.finals(P).map(f => f.id));
   const lines = f => Fl.isMatch(f)
     ? Fl.matchesOf(e, f).slice(0, 4).map(m => [`${m.sides.A.map(firstName).join(" & ")} v ${m.sides.B.map(firstName).join(" & ")}`, m.result ? m.margin : m.thru ? m.status.replace(/ thru \d+$/, "") : ""])
-    : Fl.standing(e, f, P).filter(x => x.holes).slice(0, 3).map((x, i) => [`${i + 1}  ${x.name}${x.twin ? ` (${x.twin})` : ""}`, f.format === "stroke" ? fmtToPar(x.net) : `${x.pts}`]);
+    : Fl.standing(e, f, P).filter(x => x.holes).slice(0, 3).map((x, i) => [`${i + 1}  ${x.name}${x.twin ? ` (${x.twin})` : ""}`, f.format === "stroke" ? fmtToPar(x.net) : `${x.mp ?? x.pts}`]);
   return {
     title: e.name, kicker: "The format",
     sub: P.rounds.length ? `${fmtDate(P.rounds[0].date)}${P.rounds.length > 1 ? ` – ${fmtDate(P.rounds[P.rounds.length - 1].date)}` : ""}` : "",
@@ -137,12 +137,12 @@ function eventFormat(e, P) {
 
 /** A flight's board as a sheet: its places with what they carried in, or its matches. */
 function flightBoard(e, P, f) {
-  const rd = P.rounds.find(x => x.id === f.round), match = Fl.isMatch(f), net = Fl.onNet(f), carried = Fl.carried(P, f), carries = carried.length > 0;
+  const rd = P.rounds.find(x => x.id === f.round), match = Fl.isMatch(f), mp = Fl.onMatchPts(P, f), net = !mp && Fl.onNet(f), carried = Fl.carried(P, f), carries = carried.length > 0;
   // a board that adds on earlier rounds is the event's overall one, not the last round's
   const first = carries ? P.rounds.find(x => carried.some(c => c.round === x.id)) : null;
   return { title: Fl.boardTitle(P, f), kicker: e.name, sub: first && first.date !== rd.date ? `${fmtDate(first.date)} to ${fmtDate(rd.date)}` : `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
-    right: Fl.FLIGHT_FORMATS[f.format][0], unit: net ? "Net" : "Points",
-    rows: match ? [] : Fl.standing(e, f, P).filter(x => x.holes).map(x => ({ place: x.place, tied: x.tied, name: x.name, twin: x.twin, value: net ? fmtToPar(x.net) : String(x.pts),
+    right: Fl.FLIGHT_FORMATS[f.format][0], unit: net ? "Net" : mp ? "Match points" : "Points",
+    rows: match ? [] : Fl.standing(e, f, P).filter(x => x.holes).map(x => ({ place: x.place, tied: x.tied, name: x.name, twin: x.twin, value: net ? fmtToPar(x.net) : String(x.mp ?? x.pts),
       sub: carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `${x.holes} holes` })),
     matches: match ? Fl.matchesOf(e, f).map(m => `${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}: ${m.result || m.status}`) : [] };
 }

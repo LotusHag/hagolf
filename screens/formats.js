@@ -1,16 +1,14 @@
-// The ways a league is scored, in words, and the one place every standings table is computed.
+// The ways a league is scored, in words, and what a screen asks of a society's tables (worked out in model.js).
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle, fmtDate } from "../ui.js";
-import { computeLeaving, isMatchFormat, standings, strokeStandings, matchStandings, gpStandings, eloStandings, majorsStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, leagueCards, tableMembers, fmtToPar, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, dayKey, sharedPlaces, cmpTuple, inSeatOrder, memberSet } from "../model.js";
+import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, majorSetting, MAJOR_LEAD, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
+// the society's tables are worked out in model.js, so a society's site reads them exactly as here
+export { MATCH_TABLES, readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, GROSS_KINDS, forTable, numbered, standingsFor, dayBasis, dayBoard, dayWinners, rankedDay } from "../model.js";
 
 export const FORMAT_NAMES = { stableford: "Stableford", stroke: "Stroke play", match: "Matchplay (stroke)",
   matchpts: "Matchplay (Stableford)", soccer: "Football table (stroke)", soccerpts: "Football table (Stableford)",
   gp: "Grand Prix (Stableford)", gpstroke: "Grand Prix (stroke)",
   elo: "Elo rating", elopts: "Elo (Stableford)", elostroke: "Elo (stroke)", elomatch: "Elo (matchplay)", majors: "Majors" };
-export const GP_BASIS = { gp: "points", gpstroke: "gross" };
-// every match table not on Stableford goes hole by hole on strokes taken, never on handicap
-export const MATCH_BASIS = { match: "gross", matchpts: "points", soccer: "gross", soccerpts: "points" };
-export const ELO_BASIS = { elo: "all", elopts: "points", elostroke: "gross", elomatch: "match" };
 /** The game a head to head is compared in, named after what was picked: points are Stableford, not stroke play. */
 export const basisGame = b => b === "points" ? "Stableford" : b === "gross" ? "Stroke play" : "Net stroke play";
 export const basisTaker = b => b === "points" ? "the most points" : b === "gross" ? "the fewest strokes" : "the lowest net score";
@@ -38,9 +36,6 @@ export const FORMAT_BLURB = {
   elomatch: "The same rating, with each pair settled by a match on strokes taken, hole by hole, no handicap",
   majors: "Every day is a major with two trophies, the most Stableford points and the fewest strokes; the table counts trophies",
 };
-// The tables a match play round registers in. Every other table, and a society with none of these, never sees one.
-export const MATCH_TABLES = ["match", "matchpts", "soccer", "soccerpts", "elo", "elomatch"];
-export const readsMatches = kind => MATCH_TABLES.includes(kind);
 
 // What settles each game in the one-game Elo tables.
 const ELO_GAME = {
@@ -66,6 +61,7 @@ ${all ? `<b>w</b> what each game counts: ${weights}<br>
 <b>E</b> how likely you were to win, from both ratings<br>
 <b>N</b> how many players you played</p>
 <p>${all ? `Stableford and the net match use the handicap; stroke play and the gross match do not. A match play round counts as one match, worth ${ELO_MATCH_ROUND}, against the players in your match only.` : ELO_GAME[kind]} Everyone starts on 0 and nobody goes below it.</p>
+<p>A society's organisers can make a day a major and have it count more, up to three times a day: either everyone's whole day, or only what whoever topped a board won there (the Stableford board for Stableford, the gross board for stroke play, the most matches won for a match), what anyone loses counting as on any other day.</p>
 <p><button type="button" class="btn small" data-act="elo-demo" data-kind="${kind}">See it worked out ›</button></p>`;
 }
 
@@ -90,10 +86,9 @@ export const FORMAT_NOTES = {
   elopts: eloHow("elopts"),
   elostroke: eloHow("elostroke"),
   elomatch: eloHow("elomatch"),
-  majors: "<b>Stroke play.</b> Every day this society plays is a major with two trophies: the Stableford trophy for the most points, and the gross trophy for the fewest strokes taken, with no handicap. Equal scores are settled on countback; golfers level on all of it both take the trophy. The table counts trophies; golfers level on them share the place.",
+  majors: "<b>Stroke play.</b> Every day this society plays is a major with two trophies: the Stableford trophy for the most points, and the gross trophy for the fewest strokes taken, with no handicap. Golfers level on the total play extra holes for it, once every group is in: whoever is not best on one drops out until one is left, and an organiser enters each hole and its par. Until then they share it. The table counts trophies; golfers level on them share the place.",
 };
 
-const forKind = (Ms, kind) => readsMatches(kind) ? Ms : Ms.filter(M => !isMatchFormat(M.format));
 
 // A society in seasons starts a fresh table on the first of its month every year; the year a season starts in names it.
 export const seasonOf = (g, date) => { const [y, m] = String(date).split("-").map(Number); return m >= g.seasonStart ? y : y - 1; };
@@ -130,16 +125,12 @@ export function leagueResults(g, season = currentSeason(g)) {
   for (const r of seasonRounds(g, season).filter(r => matches || !isMatchFormat(r.format))) {
     // a league counts claimed contacts as one golfer, not one per address book; seats in the server's order, as the public board has them
     const M = safeCompute(computeLeaving, { ...r, entries: inSeatOrder(r.entries) }, true);
-    if (M) Ms.push(M);
+    if (M) Ms.push(Object.assign(M, majorFacts(g, r)));
   }
   const members = tableMembers(Ms, g.membersOnly ? S.tableCountingOf(g) : null);
   return { Ms, members, S: standings(Ms, members, g.bestN) };
 }
 
-/** The tables that count no handicap: a golfer left out for want of one still plays in them, off M.gross. */
-export const GROSS_KINDS = new Set(["stroke", "gpstroke", "match", "soccer", "elostroke", "elomatch"]);
-const grossOf = M => M.gross ? Object.assign({}, M.gross, { id: M.id }) : M;
-export const forTable = (Ms, kind) => GROSS_KINDS.has(kind) ? Ms.map(grossOf) : Ms;
 
 /**
  * The golfers a set of rounds could not score, once each, and only those the table would count. `kind` is the table;
@@ -151,8 +142,6 @@ export function leftOut(Ms, members, kind = null, season = Ms) {
   return numbered([...seen.values()], season);
 }
 
-/** Rows of a society's golfers with erased ones numbered (apartRemoved) and two of one name given `twin` (markTwins), as every table numbers them. */
-export const numbered = (rows, MsIn) => { const Ms = forTable(MsIn, "stroke"); return markTwins(apartRemoved(rows, Ms), Ms); };
 
 /** One quiet line naming who a board left out and why, so a missing day is never a mystery. */
 export function leftLine(left, fix = "") {
@@ -162,23 +151,10 @@ export function leftLine(left, fix = "") {
   return `<p class="muted small leftout">Left out: ${left.map(x => `${nameHtml(x)} (${esc(why(x))})`).join(" · ")}.${fix}</p>`;
 }
 
-/** The standings for one way of scoring a league. Every screen and every poster goes through here. */
-export function standingsFor(g, MsIn, members, kind) {
-  const Sx = tableFor(g, forKind(forTable(MsIn, kind), kind), members, kind);
-  return { ...Sx, rows: numbered(Sx.rows, MsIn) };
-}
 
 /** A golfer's name as a table shows it, with the quiet number that tells two of the same name apart (markTwins). */
 export const nameHtml = r => `${esc(r.name)}${r.twin ? ` <span class="muted small">(${r.twin})</span>` : ""}`;
 
-function tableFor(g, Ms, members, kind) {
-  if (kind === "stroke") return strokeStandings(Ms, members, g.bestN);
-  if (kind in GP_BASIS) return gpStandings(Ms, members, g.bestN, GP_POINTS, GP_BASIS[kind]);
-  if (kind in MATCH_BASIS) return matchStandings(Ms, members, kind.startsWith("soccer") ? 3 : 2, 1, MATCH_BASIS[kind]);
-  if (kind in ELO_BASIS) return eloStandings(Ms, members, ELO_BASIS[kind]);
-  if (kind === "majors") return majorsStandings(Ms, members);
-  return standings(Ms, members, g.bestN);
-}
 
 export { REMOVED };
 
@@ -287,9 +263,9 @@ export const decidingValue = (kind, r) => kind in MATCH_BASIS ? r.points : kind 
 export const eloDelta = d => { const x = Math.round(d); return x > 0 ? `+${x}` : x < 0 ? `−${-x}` : "±0"; };
 
 /** One player's working for one day of an Elo table, as eloStandings traces it; null when they had no game that day. */
-export function eloWorking(MsIn, members, kind, id, date) {
+export function eloWorking(g, MsIn, members, kind, id, date) {
   const trace = { id, date: String(date ?? "") };
-  eloStandings(forKind(forTable(MsIn, kind), kind), members, ELO_BASIS[kind], trace);
+  eloStandings(forKind(forTable(MsIn, kind), kind), members, ELO_BASIS[kind], trace, majorSetting(g.majorElo));
   return trace.cards ? trace : null;
 }
 
@@ -314,14 +290,7 @@ export function eloDay(h) {
   return { change: h.change, parts: parts.length > 1 || floored ? parts : [], floored };
 }
 
-/** What a round is settled on in each way of scoring: Stableford points, net strokes, or strokes taken. */
-export const dayBasis = kind => GP_BASIS[kind] || MATCH_BASIS[kind] || (kind === "elomatch" || kind === "elostroke" || kind === "stroke" ? "gross" : "points");
 
-/**
- * One day's board in the league's own currency. A football-table or stroke-play league whose day is read off
- * the Stableford board crowns the wrong player in the largest type on the screen, so the sort follows the
- * league.
- */
 /** A match on a society's day, in words: "Ties beat Maurits 2 UP", or how it stands. */
 export function matchSentence(m) {
   const names = k => m.sides[k].join(" & ");
@@ -330,29 +299,6 @@ export function matchSentence(m) {
   return `${names(m.leader)} beat ${names(m.leader === "A" ? "B" : "A")} ${m.margin}`;
 }
 
-export function dayBoard(kind, card) {
-  const basis = dayBasis(kind);
-  const rows = [...(card.stbl_board || [])], key = dayKey(card, basis);
-  if (basis === "points") return { basis, rows, value: p => String(p.pts), unit: "pts", key };
-  const par = card.course_par ?? 0;
-  const net = p => basis === "gross" ? p.topar ?? null : p.net === null || p.net === undefined ? null : p.net - par;
-  const back = p => net(p) === null || p.nr;
-  rows.sort((a, b) => back(a) - back(b) || (back(a) ? 0 : cmpTuple(key(a), key(b))));
-  return { basis, rows, value: p => net(p) === null ? "NR" : fmtToPar(net(p)), unit: basis === "gross" ? "gross" : "net", key: p => back(p) ? null : key(p) };
-}
-
-/** A day's board as it is ranked: golfers level on the whole countback share a place (`place`, `tied`); no return has none. */
-export const dayPlaces = (D, board) => {
-  const done = board.filter(p => D.key(p) !== null);
-  return [...sharedPlaces(done, D.key), ...board.filter(p => D.key(p) === null).map(p => ({ ...p, place: null, tied: false }))];
-};
-/** Who won the day: everyone on the first place. */
-export const dayWinners = board => board.filter(p => p.place === 1);
-/** One day ranked on `kind` as the society sees it: [its board, the society's golfers and guests placed on it]. */
-export function rankedDay(kind, card, Ms, members) {
-  const D = dayBoard(kind, card), on = memberSet(members);
-  return [D, numbered(dayPlaces(D, D.rows.filter(p => p.id === null || on.has(p.id, card.date))), Ms)];
-}
 // club first, loop second: "18 holes" alone does not say where the day was
 export const dayWhere = c => (c.course && (c.course.unlisted ? c.course.loop || c.course.name : courseTitle(c.course))) || c.name || "";
 /** What a major is called: the name on its first card (its event's, for a major set up as one), else its date. */
@@ -360,8 +306,40 @@ export const majorName = c => {
   const r = (c.rounds || []).map(M => S.getRound(M.id)).find(Boolean);
   return (r && String(r.name || "").trim()) || (c.date ? fmtDate(c.date) : c.name || "");
 };
-/** A society scored by majors alone: a few days that matter, run by its organisers. One that keeps majors beside other tables stays an ordinary society. */
-export const isMajors = g => { const f = S.cleanFormats(g.formats); return f.length === 1 && f[0] === "majors"; };
+/** How a society is laid out (MAJORS-PLAN.md): "season", "tour" (a season with majors in it) or "majors" (majors alone). */
+export const layoutOf = g => g.layout || (S.cleanFormats(g.formats).join() === "majors" ? "majors" : "season");
+/** A society of majors alone: a few days that matter, run by its organisers, every one of them a major. */
+export const isMajors = g => layoutOf(g) === "majors";
+/** Whether a society's organisers make a day a major or an ordinary one: every society but one of majors alone, where all are. */
+export const marksMajors = g => !isMajors(g);
+/** Whether a day is one of a society's majors. */
+export const isMajorDay = (g, c) => isMajors(g) || !!c.major;
+/**
+ * What a society's round is, said before it is played: "Major · Stableford and gross trophies · counts twice in the Elo",
+ * or the tables an ordinary day counts for; a major's stage leading on to the one that decides it hands out no trophies.
+ * `short` says just "Major" or the table it opens on. Null off a society.
+ */
+export function dayIs(r, short = false) {
+  const g = r.leagueId && S.getLeague(r.leagueId);
+  if (!g) return null;
+  const fs = S.cleanFormats(g.formats), m = majorSetting(g.majorElo), elo = fs.some(f => f in ELO_BASIS);
+  if (Number((S.leagueRoundRow(g.id, r.id) || {}).major) === MAJOR_LEAD) return short ? "Major" : ["Major", "stage leading on",
+    elo && m.stages === "final" ? "not counted in the Elo" : ""].filter(Boolean).join(" · ");
+  if (isMajors(g) || (S.leagueRoundRow(g.id, r.id) || {}).major) return short ? "Major" : ["Major", "Stableford and gross trophies",
+    !isMajors(g) && m.weight !== 1 && elo ? `counts ${majorTimes(m.weight)} in the Elo` : ""].filter(Boolean).join(" · ");
+  return short ? FORMAT_NAMES[fs[0]] : fs.map(f => FORMAT_NAMES[f]).join(", ");
+}
+/** A major's Elo weight in words: "twice", "one and a half times". */
+export const majorTimes = w => ({ 1: "once", 1.5: "one and a half times", 2: "twice", 3: "three times" })[w] || `${w} times`;
+/**
+ * What a round's day is in a society: `major`, and on a major its play-offs ({} until one is entered); a society site's fixture
+ * has none, its site confirming the champions, nor has a stage leading on, which crowns nobody. `row` is the round's society row as the public board serves it, else the phone's.
+ */
+export function majorFacts(g, r, row = S.leagueRoundRow(g.id, r.id)) {
+  const major = (row && Number(row.major)) || (isMajors(g) ? 1 : 0);
+  const fixture = r.eventId && S.fixtureEvent(S.getEvent(r.eventId));
+  return { major, playoffs: major && major !== MAJOR_LEAD && !fixture ? (row && row.playoffs) || {} : null };
+}
 
 /**
  * Which row is this phone's. A league collapses a claimed contact into the account that claimed it, so my

@@ -2,7 +2,7 @@
 // leagues, league-round attachments, courses added on phones, course handicaps from club tables, settings.
 // Every record carries updated_at and deleted; the queue remembers which records changed and when.
 import { DATA } from "./data.js";
-import { STAT_SWITCH_KEYS, emptyStat, blankStat, UNLISTED_TEE, playStart, missedHole, tableCounting } from "./model.js";
+import { STAT_SWITCH_KEYS, emptyStat, blankStat, UNLISTED_TEE, playStart, missedHole, tableCounting, FORMATS_ROUND } from "./model.js";
 import { mirror } from "./idb.js";
 import { crestOf, crestKey } from "./avatar.js";
 
@@ -587,7 +587,7 @@ export function rounds() {
   return live(state.rounds).filter(r => !r.stub && shown(r)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.created || "").localeCompare(a.created || ""));
 }
 
-export const ROUND_FORMATS = ["stableford", "stroke", "match", "matchpts", "scramble", "scramblepts", "scramblematch", "scramblematchpts"];
+export const ROUND_FORMATS = FORMATS_ROUND.map(f => f.key);
 
 export function createRound({ course, name, date, defaultTee, allowance, brand = null, format = "stableford", leagueId = null, id = null }) {
   const r = { id: id || uid(), owner: myAccount(), course, name, date, defaultTee, allowance: Number(allowance) || 100, status: "setup", brand,
@@ -1019,9 +1019,15 @@ export function toModelRound(round, collapse = false) {
   return {
     format: round.format || "stableford",
     name: roundName(round), date: round.date, defaultTee: round.defaultTee, allowance: round.allowance,
-    final: round.status === "done",
+    final: round.status === "done", size: groupSize(round),
     entries,
   };
+}
+
+/** How many play in a group on a match play in groups card, from its flight in its event's plan: 0, the whole card one group, when nothing says. */
+export function groupSize(r) {
+  const e = r.eventId && getEvent(r.eventId), P = e && e.plan, f = P && (P.flights || []).find(x => x.id === (r.event && r.event.flight));
+  return (f && f.size) || 0;
 }
 
 // ---------------------------------------------------------------- leagues
@@ -1075,7 +1081,8 @@ export const FORMATS = ["stableford", "stroke", "majors", "match", "matchpts", "
 export const cleanFormats = f => { const x = Array.isArray(f) ? [...new Set(f)].filter(k => FORMATS.includes(k)) : []; return x.length ? x : ["stableford"]; };
 
 export function createLeague(name, bestN = 0, createdBy = null, formats = ["stableford"]) {
-  const g = { id: uid(), owner: myAccount(), name, bestN: Number(bestN) || 0, createdBy, created: today(), deleted: false, formats: cleanFormats(formats), theme: null, icon: null, brand: null };
+  const g = { id: uid(), owner: myAccount(), name, bestN: Number(bestN) || 0, createdBy, created: today(), deleted: false, formats: cleanFormats(formats),
+    layout: cleanFormats(formats).join() === "majors" ? "majors" : "season", majorElo: null, theme: null, icon: null, brand: null };
   g.icon = crestKey(crestOf(g));   // decided now and kept, so a later rename never changes it
   state.leagues.push(g);
   touch("leagues", g);
@@ -1092,6 +1099,19 @@ export const fieldOf = id => state.eventSpots.filter(s => s.event_id === id && !
 /** My place in an event, if I have one. */
 export const myPlace = id => fieldOf(id).find(s => s.account && s.account === myAccount()) || null;
 export function saveEvent(e) { touch("events", e); save(); }
+// a society site's fixture: the Worker makes its event, and its cards; a site's major has a plan naming the fixture, an older fixture none
+export const fixtureEvent = e => !!e && !!e.leagueId && (!e.plan || !!e.plan.fixture);
+/** An event made for a day already played: each of its rounds, and the flight in it, is one of the day's cards, by its id. */
+export const playedEvent = e => !!e && !!e.plan && !e.plan.fixture && (e.plan.rounds || []).length > 0
+  && e.plan.rounds.every(rd => (e.plan.flights || []).some(f => f.id === rd.id && f.round === rd.id))
+  && (e.plan.flights || []).every(f => e.plan.rounds.some(rd => rd.id === f.round));
+/** Whether a card is a stage of a society site's Major: its event's plan names the site's fixture. */
+export const fixtureCard = r => !!r && !!r.eventId && !!((getEvent(r.eventId) || {}).plan || {}).fixture;
+/** The event a card is in: its own, or one made for its day once played. */
+export const eventOfCard = id => {
+  const r = getRound(id), own = r && r.eventId && getEvent(r.eventId);
+  return own || state.events.filter(e => playedEvent(e) && e.plan.flights.some(f => f.id === id)).map(e => getEvent(e.id)).find(Boolean) || null;
+};
 export function newEventRecord({ name, leagueId = null, format = "stableford", spots = 0, openTo = "none" }) {
   const e = { id: uid(), owner: myAccount(), leagueId, name, format, spots, openTo, token: null, deleted: false };
   state.events.push(e);
@@ -1117,11 +1137,42 @@ export function leaguesOfRound(roundId) {
   return leagues().filter(g => ids.has(g.id));
 }
 
-export function setLeagueRound(leagueId, roundId, attached) {
+/** A round put in a society or taken out; `major` makes its day a major there or an ordinary one, left as it is when not given. */
+export function setLeagueRound(leagueId, roundId, attached, major = undefined) {
   let x = state.leagueRounds.find(y => y.league_id === leagueId && y.round_id === roundId);
   if (!x) { x = { league_id: leagueId, round_id: roundId, deleted: !attached }; state.leagueRounds.push(x); }
   else x.deleted = !attached;
+  if (major !== undefined) x.major = Number(major) || 0;
   touch("league_rounds", x, `${leagueId}|${roundId}`);
+  save();
+}
+
+/** A round's row in a society: whether its day is a major there, and the day's play-offs. */
+export const leagueRoundRow = (leagueId, roundId) => state.leagueRounds.find(x => x.league_id === leagueId && x.round_id === roundId && !x.deleted) || null;
+
+/**
+ * A day made a major, or not, on every round of it the society holds. Made one, a round takes the mark `markOf` gives
+ * it (a stage leading on to the major, from its event's plan), else MAJOR_DECIDES (1).
+ */
+export function setMajor(leagueId, roundIds, on, markOf = () => undefined) {
+  for (const id of roundIds) {
+    const x = state.leagueRounds.find(y => y.league_id === leagueId && y.round_id === id && !y.deleted);
+    const want = on ? markOf(id) ?? 1 : 0;
+    if (!x || Number(x.major || 0) === want) continue;
+    x.major = want;
+    touch("league_rounds", x, `${leagueId}|${id}`);
+  }
+  save();
+}
+
+/** A trophy's play-off on a society's day, {players, holes: [{par, strokes: {golfer id: n}}]} under "points" or "gross", on every round of it. */
+export function setPlayoff(leagueId, roundIds, basis, P) {
+  for (const id of roundIds) {
+    const x = leagueRoundRow(leagueId, id);
+    if (!x) continue;
+    x.playoffs = { ...(x.playoffs || {}), [basis]: P };
+    touch("league_rounds", x, `${leagueId}|${id}`);
+  }
   save();
 }
 

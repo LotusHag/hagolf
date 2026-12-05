@@ -271,6 +271,8 @@ input[type=radio]:focus { outline: 2px solid var(--green); outline-offset: 2px; 
 input::placeholder { color: var(--ink3); opacity: .8; font-weight: 400; }
 .search { margin: 6px 0 10px; font-size: 1rem; border-radius: var(--r-s); padding-left: 40px; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237A877E' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 14px 50% / 18px no-repeat; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+.two > label { min-width: 0; }
+.two > label input { min-width: 0; }
 .two > .btn { align-self: stretch; }
 .two .btn { margin-top: 12px; }
 .form { display: none; } .form.open { display: block; }
@@ -1475,6 +1477,21 @@ button.dblock.tblock { cursor: pointer; }
 .evrow .vsmark { font-style: normal; color: var(--ink3); padding: 0 2px; }
 .evrow .v.ok { color: var(--green); }
 /* ---- events: the format, round under round, a box a flight, a line where players go on ---- */
+/* a major's stage sheet: the major so far on top; how many go on, and who meets whom, only when the picks call for them */
+.planlines { margin: 0 0 14px; padding-left: 1.2em; color: var(--ink3); font-size: 0.875rem; text-wrap: pretty; }
+.planlines li.this { color: var(--ink); font-weight: 600; }
+.stagesheet .pickline { margin-top: 18px; }
+.newevent:not(:has(input[name=major]:checked)) .lastday { display: none; }
+.stagesheet .ontop, .stagesheet .pairs, .stagesheet .insize { display: none; }
+.stagesheet:has(input[name=fmt][value=groupmatch]:checked) .insize { display: block; }
+.stagesheet:has(input[name=link][value=places]:checked) .ontop { display: block; }
+.stagesheet:has(input[name=link]:not([value=field]):checked):has(input[name=fmt][value^=match]:checked, input[name=fmt][value=scramblematch]:checked) .pairs { display: block; }
+.segpick label { flex: 1; position: relative; margin: 0; }
+.segpick label input { position: absolute; opacity: 0; pointer-events: none; }
+.segpick label span { display: flex; align-items: center; justify-content: center; min-height: 40px; border-radius: var(--r-xs); border: 1px solid var(--line);
+  background: var(--card); color: var(--ink2); font-size: 0.875rem; font-weight: 600; }
+.segpick label input:checked + span { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+.segpick label input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
 .flow { position: relative; margin: 14px 0 10px; }
 .flowlines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .flowlines path { fill: none; stroke: var(--line2); stroke-width: 1.5; }
@@ -1485,7 +1502,7 @@ button.dblock.tblock { cursor: pointer; }
 .flowadd { position: relative; z-index: 1; flex: none; }
 button.flowhead { cursor: pointer; }
 .flowhead b { font-family: var(--fd); font-size: 1.0625rem; font-weight: 600; }
-.flowhead span { color: var(--ink3); font-size: 0.8125rem; }
+.flowhead span { color: var(--ink3); font-size: 0.8125rem; text-wrap: pretty; }
 .flowrow { display: flex; flex-wrap: wrap; gap: 10px; }
 .flight { position: relative; z-index: 1; flex: 1 1 calc(50% - 5px); min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .flight b { font-weight: 600; font-size: 1rem; text-wrap: balance; }
