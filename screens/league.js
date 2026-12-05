@@ -196,7 +196,7 @@ function lastDay(C, Sx, move, cards) {
   const m = (c.matches || [])[0];
   const link = text => `<a class="thru caps dayl" href="#league/${C.gid}/day/${cardKey(c)}">${text} ›</a>`;
   if (!board.length && m) {
-    return `<div class="panel lastout">${lastHead("Last time out · match play", m.leader ? m.sides[m.leader].map(firstName).join(" & ") : "Halved", c)}
+    return `<div class="panel lastout">${lastHead(`${isMajors(C.g) ? esc(majorName(c)) : "Last time out"} · match play`, m.leader ? m.sides[m.leader].map(firstName).join(" & ") : "Halved", c)}
     ${link(esc(matchSentence(m)))}</div>`;
   }
   if (!board.length) return "";
@@ -359,7 +359,8 @@ function boardView(C, keepScroll) {
   if (!C.Ms.length) return emptyBoard(C);
   const Sx = standingsFor(g, C.Ms, C.members, C.kind);
   const move = sinceLast(g, C.Ms, C.members, C.kind);
-  const nCards = leagueCards(C.Ms).length;
+  // in a society of majors a stage leading on to one is not a major of its own
+  const nCards = leagueCards(C.Ms).filter(c => !isMajors(g) || !c.major || decidesMajor(c)).length;
   const pick = C.formats.length > 1
     ? `<button class="caps lfmt" data-act="board-pick">${esc(FORMAT_NAMES[C.kind])} <i aria-hidden="true">⌄</i></button>`
     : `<span class="caps">${esc(FORMAT_NAMES[C.kind])}</span>`;

@@ -193,7 +193,7 @@ const cardFile = p => `players/${p.gplace !== null ? String(p.gplace).padStart(2
 /** The line under the name: the handicap the round was played off and the tees. */
 function metaBits(M, p) {
   const m = matchOf(M, p);
-  const bits = m ? ["Match play, no handicap"] : [`Handicap index ${fmtIndex(p.hi)}`, `course handicap ${fmtHcp(p.ch)}`];
+  const bits = m ? [m.m.net ? "Match play, net" : "Match play, no handicap"] : [`Handicap index ${fmtIndex(p.hi)}`, `course handicap ${fmtHcp(p.ch)}`];
   if (!m && M.allowance !== 100) bits.push(`playing handicap ${fmtHcp(p.ph)} at ${M.allowance}%`);
   if (Object.keys(M.course.tees).length > 1) bits.push(`${p.tee} tees` + (p.gender === "f" ? ", women's rating" : ""));
   if (!m && p.ph < 0) bits.push(`plus handicap: gives ${-p.ph} stroke${p.ph !== -1 ? "s" : ""} back`);

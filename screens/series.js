@@ -264,9 +264,10 @@ async function stageSheet(e, P, at = null) {
     ${many ? `<ol class="planlines">${lines(was ? stages : [...stages, { date: day, format: fmt, holes: holes0, link: link0 || "field", pair: "seeded", size: size0 }])}</ol>` : ""}
     ${locked ? `<p class="muted small">Its card has scores, so its day, how it is played and its holes stay as they are.</p>` : ""}
     ${open.length > 1 ? `<label>Day<select name="date"${off}>${open.map(d => `<option value="${d.date}" ${d.date === day ? "selected" : ""}>Day ${d.k + 1} · ${esc(fmtDate(d.date))}</option>`).join("")}</select></label>` : `<input type="hidden" name="date" value="${day}">`}
-    <p class="pickline">How it is played</p><div class="card radios">${Object.entries(Fl.FLIGHT_FORMATS).map(([k, t]) => radio("fmt", k, t, k === fmt, off)).join("")}</div>
+    <p class="pickline">How it is played</p><div class="card radios">${Fl.formatChoices(P, fmt).map(([k, t]) => radio("fmt", k, t, Fl.isChoice(P, k, fmt), off)).join("")}</div>
     <div class="insize"><p class="pickline">Players in a group</p><div class="segpick">${[[0, "Everyone"], [2, "2"], [3, "3"], [4, "4"]].map(([k, t]) => `<label><input type="radio" name="size" value="${k}" ${k === size0 ? "checked" : ""}><span>${t}</span></label>`).join("")}</div></div>
     <p class="pickline">Holes</p><div class="segpick">${Fl.HOLES.map(h => `<label><input type="radio" name="holes" value="${h}" ${h === holes0 ? "checked" : ""}${off}><span>${h} holes</span></label>`).join("")}</div>
+    <p class="banner warn finalwhy" hidden></p>
     ${links.length > 1 ? `<p class="pickline">Who plays it</p><div class="card radios">${links.map(k => radio("link", k, Fl.LINKS[k], k === link0)).join("")}</div>
       <label class="ontop">How many go on<input name="top" inputmode="numeric" placeholder="all of them" value="${esc(was && was.top ? String(was.top) : "")}"></label>
       <div class="pairs"><p class="pickline">In match play, who meets whom</p><div class="card radios">${Object.entries(Fl.PAIRINGS).map(([k, t]) => radio("pair", k, t, k === ((was && was.pair) || "seeded"))).join("")}</div></div>` : ""}
@@ -274,8 +275,11 @@ async function stageSheet(e, P, at = null) {
     actions: [{ label: was ? "Done" : "Add the stage", value: "ok", kind: "primary" }, ...card ? [{ label: "Its tee sheet", value: "card" }] : [],
       ...drop ? [{ label: "Remove the stage", value: "drop", kind: "danger" }] : was ? [] : [{ label: "Cancel", value: "no" }]],
     // the overview follows the form as it is filled in
-    onOpen: el => { const ol = el.querySelector(".planlines"), f = el.querySelector("#formsheet");
-      if (ol) for (const k of ["change", "input"]) f.addEventListener(k, () => { ol.innerHTML = lines(read(new FormData(f))); }); } });
+    // a knockout that decides the major must end in one match of two, as the Worker refuses otherwise: said, and Done held, as it is filled in
+    onOpen: el => { const ol = el.querySelector(".planlines"), f = el.querySelector("#formsheet"), why = el.querySelector(".finalwhy"), done = el.querySelector("button[data-sheet=ok]");
+      const check = () => { const list = read(new FormData(f)), w = whyNot(list); if (ol) ol.innerHTML = lines(list); why.textContent = w; why.hidden = !w; done.disabled = !!w; };
+      for (const k of ["change", "input"]) f.addEventListener(k, check);
+      check(); } });
   if (v === "card") return card && go(`#event/${card.id}`);
   if (v === "drop") {
     if (!await confirmSheet(`Remove stage ${i + 1}?`, `${card ? "Its card goes with it. " : ""}${next ? "The stage after it takes from the one before instead." : ""}`.trim() || "It goes from the plan.", { label: "Remove", danger: true })) return;
@@ -283,11 +287,15 @@ async function stageSheet(e, P, at = null) {
     return savePlan(e, Fl.planFromStages(stages.filter((x, k) => k !== i), P.days || days, keepOf(P)));
   }
   if (v !== "ok" || !fd) return;
+  if (whyNot(read(fd))) return toast(whyNot(read(fd)), 6000);
   const Q = Fl.planFromStages(read(fd), P.days || days, keepOf(P));
   savePlan(e, Q);
   const rd = !Q.fixture && Q.rounds.find(x => !x.course);
   if (rd) toCourses({ eventId: e.id, round: rd.id, label: `${e.name} · stage ${Fl.roundIndex(Q, rd.id) + 1}` });
 }
+
+/** Why stacked stages can't end as planned, as a sentence, or "" (plan.js finalProblem). */
+const whyNot = list => { const w = Fl.finalProblem(list); return w ? `${w}.` : ""; };
 
 /** A day of the event: when play starts that day, or the day taken out when nothing is played on it. */
 async function daySheet(e, P, date) {
@@ -495,11 +503,18 @@ function toSeat(e, P) {
 }
 
 const flightOfCard = (e, P, r) => P.flights.find(f => (Fl.cardOf(e, f) || {}).id === r.id) || null;
+/** My tee time on card `r`, from its tee sheet, or null. */
+function myTee(r) {
+  const seat = S.mySeat(r), c = courseBy(r.course), g = seat ? S.groupOf(seat) : 0;
+  return seat && c ? (S.startSlots(r, c.n, g)[g - 1] || {}).t || null : null;
+}
 
 /** My next card in an event: one I have a seat on, or the one I can take a seat on myself. */
 function myNext(e, P) {
-  const left = S.eventRounds(e.id).filter(r => r.status !== "done");
-  const mine = left.find(r => S.mySeat(r));
+  const at = r => { const f = flightOfCard(e, P, r); return f ? P.flights.indexOf(f) : -1; };
+  const left = S.eventRounds(e.id).filter(r => r.status !== "done").sort((a, b) => at(a) - at(b));
+  // the latest stage I am seated on: a stage's card stays open until it is marked done, after the next one is seated
+  const mine = [...left].reverse().find(r => S.mySeat(r));
   if (mine) return { r: mine, seated: true };
   const first = left[0], open = first ? P.flights.filter(f => Fl.fromField(f) && f.round === (flightOfCard(e, P, first) || {}).round) : [];
   return open.length === 1 ? { r: Fl.cardOf(e, open[0]), seated: false }
@@ -536,7 +551,7 @@ function flightBox(e, P, f, stage = false) {
   const from = f.from.map(s => s.flight).filter(Boolean), carry = (f.carry || []).filter(id => !from.includes(id));
   let st = stateOf(e, P, f);
   const pairs = Fl.isMatch(f) && !Fl.fromField(f), k = Fl.roundIndex(P, f.round);
-  const how = `${Fl.FLIGHT_FORMATS[f.format][0]}${f.format === "groupmatch" ? f.size ? ` of ${f.size}` : ", as one group" : ""}${pairs ? ` · ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}`;
+  const how = `${Fl.formatName(P, f.format)}${f.format === "groupmatch" ? f.size ? ` of ${f.size}` : ", as one group" : ""}${pairs ? ` · ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}`;
   // a stage under the one before: who plays it as the stacker says it; the first stage is everyone, said by nothing
   const who = !stage ? `${cap(Fl.sourceText(P, f))}${Fl.carried(P, f).length ? ", scores carried" : ""}`
     : S.playedEvent(e) ? "" : Fl.fromField(f) ? (f.carry || []).length ? "Everyone, scores added on" : k ? "Everyone again" : "" : `${cap(Fl.sourceText(P, f))}${Fl.carried(P, f).length ? ", scores added on" : ""}`;
@@ -616,10 +631,10 @@ async function flightSheet(e, P, f, rid) {
   const carriable = earlier.filter(x => Fl.basisOf(x));
   const [v, fd] = await formSheet({ title: fresh ? "New flight" : f.name, body: `
     <label>Name<input name="name" maxlength="80" value="${esc(f.name)}"></label>
-    <p class="pickline">How it is played</p><div class="card radios">${Object.entries(Fl.FLIGHT_FORMATS).map(([key, t]) => radio("fmt", key, t, f.format === key)).join("")}</div>
+    <p class="pickline">How it is played</p><div class="card radios">${Fl.formatChoices(P, f.format).map(([key, t]) => radio("fmt", key, t, Fl.isChoice(P, key, f.format))).join("")}</div>
     ${earlier.length ? `<p class="pickline">Who plays</p><div class="card radios">${radio("who", "field", ["The field", "everyone in the event, or a share of it"], field)}${radio("who", "flights", ["From earlier flights", "what each sends on, below"], !field)}</div>
       ${sources}
-      ${carriable.length ? `<p class="pickline">Add on their scores from</p><div class="fmtlist">${carriable.map(x => `<label><input type="checkbox" name="carry" value="${esc(x.id)}" ${(f.carry || []).includes(x.id) ? "checked" : ""}> <span><b>${esc(Fl.flightTitle(P, x))}</b><small>${esc(Fl.FLIGHT_FORMATS[x.format][0])}</small></span></label>`).join("")}</div>` : ""}
+      ${carriable.length ? `<p class="pickline">Add on their scores from</p><div class="fmtlist">${carriable.map(x => `<label><input type="checkbox" name="carry" value="${esc(x.id)}" ${(f.carry || []).includes(x.id) ? "checked" : ""}> <span><b>${esc(Fl.flightTitle(P, x))}</b><small>${esc(Fl.formatName(P, x.format))}</small></span></label>`).join("")}</div>` : ""}
       <p class="pickline">In match play, who meets whom</p><div class="card radios">${Object.entries(Fl.PAIRINGS).map(([key, t]) => radio("pair", key, t, (f.pair || "seeded") === key)).join("")}</div>` : ""}`,
     actions: [{ label: "Done", value: "ok", kind: "primary" }, ...(fresh ? [] : [{ label: "Its tee sheet", value: "card" }]),
       ...(!fresh && Fl.flightsIn(P, f.round).length > 1 ? [{ label: "Remove the flight", value: "drop", kind: "danger" }] : [])] });
@@ -912,8 +927,8 @@ export function series(id, tab = null) {
   const me = building ? "" : !cards.length ? `<p class="muted">This event has no rounds left.</p>`
     : !left.length ? `<a class="btn primary wide" href="#review/${esc(cards[cards.length - 1].id)}">The last round's results</a>`
     : (place || N.seated) && nr ? `<div class="card todaycard"><div><div class="k caps">${nr.date === S.today() ? "Today" : esc(fmtDate(nr.date))}</div>
-        <div class="name">${hasBye(nr, S.mySeat(nr)) ? "You have a bye: you go through" : "You're in"}</div><div class="muted small">${esc(N.wait ? N.wait : [flightOfCard(e, P, nr) ? Fl.flightTitle(P, flightOfCard(e, P, nr)) : "", courseName(nr.course)].filter(Boolean).join(" · "))}</div></div>
-        ${N.wait || hasBye(nr, S.mySeat(nr)) ? "" : `<button class="btn primary" data-act="teeoff" data-rid="${esc(nr.id)}">${played({ entries: [S.mySeat(nr)].filter(Boolean) }) ? "Open my card" : "Tee off"}</button>`}</div>`
+        <div class="name">${hasBye(nr, S.mySeat(nr)) ? "You have a bye: you go through" : myTee(nr) ? `You're off at ${esc(myTee(nr))}` : "You're in"}</div><div class="muted small">${esc(N.wait ? N.wait : [flightOfCard(e, P, nr) ? Fl.flightTitle(P, flightOfCard(e, P, nr)) : "", courseName(nr.course)].filter(Boolean).join(" · "))}</div></div>
+        ${N.wait || hasBye(nr, S.mySeat(nr)) || String(nr.date || "") > S.today() ? "" : `<button class="btn primary" data-act="teeoff" data-rid="${esc(nr.id)}">${played({ entries: [S.mySeat(nr)].filter(Boolean) }) ? "Open my card" : "Tee off"}</button>`}</div>`
     : fixture || !((e.openTo === "society" && g) || runs) ? ""
     : e.spots && taking >= e.spots ? `<p class="muted">The field is full.</p>` : `<button class="btn primary wide" data-act="join">I'm in</button>`;
 

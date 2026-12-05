@@ -3,10 +3,23 @@
 // up the scores they bring from earlier flights. Nothing here draws or writes: the event page and the poster read it.
 import * as S from "./store.js";
 import * as Mo from "./model.js";
-import { isMatch, onNet, flightsIn, flightById, fromField, flightTitle, carried } from "./plan.js";
+import { isMatch, onNet, flightsIn, flightById, fromField, flightTitle, carried, FLIGHT_FORMATS, STAGE_FORMATS, ONE_ROUND, stageFormatName, isStrokeFormat } from "./plan.js";
 export * from "./plan.js";
 import { courseBy, plural, firstName } from "./ui.js";
 import { liveBoard, matchRound } from "./screens/home.js";
+
+// Golf Goons Rulebook Format 1: in a major, Stableford and stroke play are one round giving both titles (plan.js ONE_ROUND)
+const majorPlan = P => !!P && !!(P.major || P.fixture || P.days);
+/** How a flight is played, in words: a major's stage as plan.js names it, any other flight by its format. */
+export const formatName = (P, format) => majorPlan(P) ? stageFormatName(format) : FLIGHT_FORMATS[format][0];
+// a society site's Major plays match play net (Golf Goons Rules M1.2, M2.4; model.js matchPlay with round.net)
+const NET_WORDS = { match: "hole by hole, net: each player's handicap strokes off each hole", matchpts: "hole by hole on Stableford points, net" };
+const wordsOf = (P, k) => P && P.fixture && NET_WORDS[k] ? [FLIGHT_FORMATS[k][0], NET_WORDS[k]] : FLIGHT_FORMATS[k];
+/** The formats a flight picks from as [value, [name, words]]: a major's stage from STAGE_FORMATS, its one round keeping a stage kept as stroke play so. */
+export const formatChoices = (P, current) => !majorPlan(P) ? Object.entries(FLIGHT_FORMATS)
+  : STAGE_FORMATS.map(k => k === "stableford" ? [current === "stroke" ? "stroke" : k, ONE_ROUND] : [k, wordsOf(P, k)]);
+/** Whether `format` is the choice `value` stands for: in a major the one round stands for both. */
+export const isChoice = (P, value, format) => value === format || (majorPlan(P) && isStrokeFormat(value) && isStrokeFormat(format));
 
 /** The tee a seat plays: the one asked for when it has a rating for the golfer, else the first that has. */
 export function teeFor(c, gender, want) {

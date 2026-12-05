@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and what a screen asks of a society's tables (worked out in model.js).
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle, fmtDate } from "../ui.js";
-import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, majorSetting, MAJOR_LEAD, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
+import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, majorSetting, MAJOR_LEAD, decidesMajor, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
 // the society's tables are worked out in model.js, so a society's site reads them exactly as here
 export { MATCH_TABLES, readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, GROSS_KINDS, forTable, numbered, standingsFor, dayBasis, dayBoard, dayWinners, rankedDay } from "../model.js";
 
@@ -122,10 +122,13 @@ export function seasonRounds(g, season = currentSeason(g)) {
 export function leagueResults(g, season = currentSeason(g)) {
   const matches = S.cleanFormats(g.formats).some(readsMatches);
   const Ms = [];
-  for (const r of seasonRounds(g, season).filter(r => matches || !isMatchFormat(r.format))) {
+  for (const r of seasonRounds(g, season)) {
+    const facts = majorFacts(g, r);
+    // a society with no table for match play still has a major decided in match play
+    if (!matches && isMatchFormat(r.format) && !decidesMajor(facts)) continue;
     // a league counts claimed contacts as one golfer, not one per address book; seats in the server's order, as the public board has them
     const M = safeCompute(computeLeaving, { ...r, entries: inSeatOrder(r.entries) }, true);
-    if (M) Ms.push(Object.assign(M, majorFacts(g, r)));
+    if (M) Ms.push(Object.assign(M, facts));
   }
   const members = tableMembers(Ms, g.membersOnly ? S.tableCountingOf(g) : null);
   return { Ms, members, S: standings(Ms, members, g.bestN) };
@@ -177,7 +180,8 @@ export function sinceLast(g, MsIn, members, kind) {
   const onTheDay = cards.filter(c => String(c.date) === day);
   const before = Ms.filter(M => !onTheDay.some(c => c.rounds.includes(M)));
   const was = before.length ? new Map(standingsFor(g, before, members, kind).rows.map(r => [r.id, r.place])) : null;
-  const last = onTheDay.reduce((x, y) => (y.players.length > x.players.length ? y : x));
+  // a major's day is told by the card that decided it, however few played it (a match play final)
+  const last = onTheDay.reduce((x, y) => decidesMajor(y) !== decidesMajor(x) ? (decidesMajor(y) ? y : x) : y.players.length > x.players.length ? y : x);
   return { last, onTheDay, day, was, first: !before.length };
 }
 
@@ -338,7 +342,7 @@ export const majorTimes = w => ({ 1: "once", 1.5: "one and a half times", 2: "tw
 export function majorFacts(g, r, row = S.leagueRoundRow(g.id, r.id)) {
   const major = (row && Number(row.major)) || (isMajors(g) ? 1 : 0);
   const fixture = r.eventId && S.fixtureEvent(S.getEvent(r.eventId));
-  return { major, playoffs: major && major !== MAJOR_LEAD && !fixture ? (row && row.playoffs) || {} : null };
+  return { major, playoffs: major && major !== MAJOR_LEAD && !fixture ? (row && row.playoffs) || {} : null, eventId: r.eventId || null };
 }
 
 /**

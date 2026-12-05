@@ -21,7 +21,7 @@ const rowOf = pid => [...document.querySelectorAll(".prow")].find(el => el.datas
 const groupRound = (r, g) => { const m = { ...S.toModelRound(r), final: false }; if (g) m.entries = m.entries.filter(e => (e.group || 1) === g); return m; };
 const infoFor = (r, c, e) => {
   try {
-    if (Mo.isMatchFormat(r.format)) return scratchFor(c, e, r.defaultTee);
+    if (Mo.isMatchFormat(r.format) && !S.netCard(r)) return scratchFor(c, e, r.defaultTee);
     return handicapFor(c, { ...e, courseHandicap: pchOf(r, e), memberSeats: S.memberSeats(r, e) }, r.defaultTee, r.allowance);
   } catch (err) { return null; }
 };
@@ -132,8 +132,11 @@ async function boardSheet(r, c) {
   let board, through = 0;
   if (Mo.isMatchFormat(r.format) && Mo.matchPlay) {
     let list = [];
-    try { list = Mo.matchesOf(c, groupRound(r, 0)).filter(M => !gf || M.group === gf).map(M => ({ name: `${groups.length > 1 ? `${M.group}. ` : ""}${M.sides.A.join(" & ")} v ${M.sides.B.join(" & ")}`, main: M.result || M.status })); } catch (e) { list = []; }
-    board = list.length ? `<div class="hboard">${list.map(x => `<div class="hrowb"><span>${esc(x.name)}</span><span class="num">${esc(x.main)}</span></div>`).join("")}</div>` : `<p class="muted">Nothing to rank yet.</p>`;
+    try { list = Mo.matchesOf(c, groupRound(r, 0)).filter(M => !gf || M.group === gf); } catch (e) { list = []; }
+    const side = (M, k) => { const n = esc(M.sides[k].join(" & ")); return M.leader === k ? `<b>${n}</b>` : n; };
+    const score = M => M.leader ? M.margin : M.result ? "Halved" : "All square";
+    board = list.length ? `<div class="mboard">${list.map(M => `<div class="mrowb"><span class="who">${groups.length > 1 ? `${M.group}. ` : ""}${side(M, "A")} v ${side(M, "B")}</span>
+      <span class="num">${esc(score(M))}${!M.result && M.thru ? `<small>thru ${M.thru}</small>` : ""}</span></div>`).join("")}</div>` : `<p class="muted">Nothing to rank yet.</p>`;
   } else {
     const L = liveBoard(r, null, { strokes: pointsHidden(r) });
     const list = L ? L.rows.filter(x => !gf || x.group === gf) : [];

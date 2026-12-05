@@ -56,7 +56,7 @@ export async function liveScreen(token, mode) {
   let body;
   const match = Mo.isMatchFormat(r.format);
   let ms = [];
-  if (match) try { ms = Mo.matchesOf(course, { format: r.format, name: P.round.name, defaultTee: r.defaultTee, allowance: r.allowance, final: false,
+  if (match) try { ms = Mo.matchesOf(course, { format: r.format, name: P.round.name, defaultTee: r.defaultTee, allowance: r.allowance, final: false, net: !!P.round.net,
     entries: r.entries.filter(e => e.role !== "member").map(e => ({ id: e.playerId, role: e.role, name: e.name, hi: e.hi, tee: e.tee, gender: e.gender, courseHandicap: e.courseHandicap, scores: e.scores, side: e.side, fromHole: e.fromHole, startHole: S.startOf(r, e) ?? undefined, penalties: e.penalties, group: e.group, squad: e.squad })) }); } catch (e) { ms = []; }
   const plan = r.event, scored = r.entries.some(e => e.scores.some(v => v !== null));
   const teams = plan && plan.teams && plan.teams.length && match ? teamTable(Mo.teamPoints(ms, plan.teams)) : "";

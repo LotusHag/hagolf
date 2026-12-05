@@ -12,6 +12,17 @@ export const FLIGHT_FORMATS = {
   scramblematch: ["Scramble match", "two teams, one ball each, hole by hole"],
   groupmatch: ["Match play in groups", "everyone against everyone in their group, net"],
 };
+/** A major's stages are planned in these: Stableford and stroke play are one (Golf Goons Format 1), saved as "stableford"; a stored "stroke" is that one too. */
+export const STAGE_FORMATS = Object.keys(FLIGHT_FORMATS).filter(k => k !== "stroke");
+export const ONE_ROUND = ["Stableford / stroke play", "one round, both titles: most points net, fewest strokes gross"];
+/** A stage's format in words: a major's Stableford or stroke play stage is the one round. */
+export const stageFormatName = f => isStrokeFormat(f) ? ONE_ROUND[0] : FLIGHT_FORMATS[f][0];
+/** Stableford / stroke play (Format 1): one card giving Stableford points for the net title and strokes for the gross. */
+export const isStrokeFormat = f => f === "stableford" || f === "stroke";
+/** The titles a deciding stage gives unless the host says: both for Stableford / stroke play, gross for a stored "stroke" (announced as stroke play), net for the rest. */
+export const defaultTitles = f => f === "stroke" ? "gross" : f === "stableford" ? "both" : "net";
+/** What a Stableford / stroke play board ranks on, for its places and who goes on: strokes when it gives the gross title alone, else points; null for other formats. */
+export const rankedOn = (f, titles) => !isStrokeFormat(f) ? null : titles === "gross" ? "gross" : "pts";
 export const PAIRINGS = {
   seeded: ["Best against worst", "1st against last, 2nd against second-last"],
   order: ["As the draw runs", "1 against 2, 3 against 4: winners meet winners"],
@@ -145,6 +156,30 @@ export function planFromStages(stages, days = [], keep = {}) {
   return P;
 }
 
+/**
+ * How many play each of stacked stages ({ format, link, top }), or null where it is the whole field: the top n are n, the
+ * winners of a match half of those who played it (a bye goes through), and scores added on, or the top with no number, as many as before.
+ */
+export function playersIn(stages) {
+  const out = [];
+  stages.forEach((s, i) => {
+    const prev = i ? out[i - 1] : null, link = i ? s.link || "field" : "field", top = Math.floor(Number(s.top) || 0);
+    out.push(link === "places" ? top >= 2 ? top : prev : link === "winners" ? prev === null ? null : Math.ceil(prev / 2) : link === "carry" ? prev : null);
+  });
+  return out;
+}
+
+/** Why stacked stages can't end as planned, or null: a knockout that decides it comes down to one match, of 2 players. A sentence without its full stop. */
+export function finalProblem(stages) {
+  const last = stages.at(-1);
+  if (!last || !isMatch(last) || isTeam(last)) return null;
+  const n = playersIn(stages).at(-1);
+  if (n === 2) return null;
+  const has = n === null ? "the whole field" : `${n} player${n === 1 ? "" : "s"}`;
+  return n !== null && n < 2 ? `The last stage is match play with only ${has} left for it: take it out, so the stage before decides it`
+    : `The last stage is match play, so it must come down to one match of 2 players, and it has ${has}: let the top 2 go on, or add a stage for the winners (a final)`;
+}
+
 /** The links a stage after `prev` can have: winners only after a match, places only after a board, none after a scramble. */
 export const linksAfter = prev => !sends(prev) ? ["field"] : isMatch(prev) ? ["field", "winners"] : basisOf(prev) ? ["field", "carry", "places"] : ["field", "places"];
 const linkFor = (prev, want) => linksAfter(prev).includes(want) ? want : "field";
@@ -181,13 +216,14 @@ export function stagesOf(P) {
 const shapeOf = f => [f.id, f.round, f.name, f.format, f.pair || "seeded", f.format === "groupmatch" ? f.size ?? 0 : null, f.carry || [],
   f.from.map(s => s.field ? true : [s.flight, s.take, s.a ?? 1, s.b ?? null])];
 
-/** The plan in a few lines, a stage a line: "Day 1 · 9 holes Stableford", "then the top 8 · 9 holes match play, best against worst". */
+/** The plan in a few lines, a stage a line, a major's in its stage formats: "Day 1 · 9 holes Stableford", "then the top 8 · 9 holes match play, best against worst". */
 export function planLines(P) {
-  const multi = daysOf(P).length > 1;
+  const multi = daysOf(P).length > 1, stacked = stagesOf(P), n = stacked && playersIn(stacked);
   return P.rounds.map((rd, i) => flightsIn(P, rd.id).map(f => {
-    const fmt = FLIGHT_FORMATS[f.format][0], holes = rd.holes ? `${rd.holes} holes ` : "";
+    const fmt = P.major || P.fixture || P.days ? stageFormatName(f.format) : FLIGHT_FORMATS[f.format][0], holes = rd.holes ? `${rd.holes} holes ` : "";
     const who = i === 0 || fromField(f) ? (f.carry || []).length ? "everyone, scores added on" : i ? "everyone again" : "" : sourceText(P, f);
-    const pair = isMatch(f) && !fromField(f) ? `, ${PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : "";
+    // a last knockout of 2 is the final: no pairing to tell
+    const pair = !isMatch(f) || fromField(f) ? "" : n && n[i] === 2 && i === P.rounds.length - 1 ? ", the final" : `, ${PAIRINGS[f.pair || "seeded"][0].toLowerCase()}`;
     const groups = f.format !== "groupmatch" ? "" : f.size ? ` of ${f.size}` : ", as one group";
     return `${multi ? `Day ${dayIndex(P, rd.date) + 1} · ` : ""}${who ? `${who} · ` : ""}${holes}${fmt.toLowerCase()}${groups}${pair}`;
   })).flat();

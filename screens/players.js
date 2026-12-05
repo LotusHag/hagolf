@@ -87,7 +87,7 @@ function twoSides(r, c) {
   }
 }
 
-/** How the match is settled, in words: nobody gets a shot in match play. */
+/** How the match is settled, in words: nobody gets a shot in match play, except net on a society site's Major. */
 function matchLine(r, c, g = 0) {
   if (!g && S.manyGroups(r)) return "";
   try {
@@ -95,7 +95,8 @@ function matchLine(r, c, g = 0) {
     if (g) m.entries = m.entries.filter(e => (e.group || 1) === g);
     const M = Mo.matchPlay(c, m);
     const ball = M.kind === "fourball" ? "Better ball. " : "";
-    return `<p class="muted small strokesline">${ball}No handicaps: each hole goes to the ${M.basis === "points" ? "most Stableford points against par" : "fewest strokes"}.</p>`;
+    const best = M.basis === "points" ? "most Stableford points against par" : M.net ? "fewest net strokes" : "fewest strokes";
+    return `<p class="muted small strokesline">${ball}${M.net ? "Net: each player takes their own handicap strokes off each hole" : "No handicaps"}: each hole goes to the ${best}.</p>`;
   } catch (e) { return `<p class="muted small strokesline">${esc(e.message)}</p>`; }
 }
 

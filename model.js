@@ -556,7 +556,9 @@ export function teamHandicap(courseHandicaps) {
 
 /**
  * The match as it was played: side against side, each hole to the fewest strokes taken ("match") or the most
- * Stableford points against par ("matchpts"). Nobody gets a shot. A fourball side counts its better ball.
+ * Stableford points against par ("matchpts"). Nobody gets a shot, unless `round.net` (a society site's Major, Golf Goons
+ * Rules M1.2, M2.4): then each player takes their own playing handicap's strokes off each hole by stroke index, never
+ * the difference between the two. A fourball side counts its better ball.
  */
 export function matchPlay(courseIn, round) {
   const course = prepareCourse(courseIn);
@@ -581,10 +583,11 @@ export function matchPlay(courseIn, round) {
     const raw = Array.isArray(e.scores) ? e.scores : [];
     const start = Number.isInteger(e.startHole) && e.startHole >= 0 && e.startHole < n ? e.startHole : 0;
     const late = h => missedHole(h, n, from, start), picked = h => !blank(raw[h]) && Number(raw[h]) === 0;
+    const shots = netShots(course, e, defaultTee, round);
     // out: no ball on the hole. A pick-up on strokes gives the hole away; on points it is a zero, which can still halve
     const out = [...Array(n).keys()].map(h => late(h) || (!points && picked(h)));
     const value = [...Array(n).keys()].map(h => out[h] || blank(raw[h]) ? null
-      : points ? -(picked(h) ? 0 : stableford(Number(raw[h]) + pen[h], tee.par[h], 0)) : Number(raw[h]) + pen[h]);
+      : points ? -(picked(h) ? 0 : stableford(Number(raw[h]) + pen[h], tee.par[h], shots[h])) : Number(raw[h]) + pen[h] - shots[h]);
     // the golfers behind a seat: a scramble team is its members, so each of them won or lost the match
     const golfers = Array.isArray(e.memberIds) && e.memberIds.length
       ? e.memberIds.map((id, i) => ({ id, name: (e.members || [])[i] || name })) : [{ id: e.id ?? name, name }];
@@ -628,9 +631,15 @@ export function matchPlay(courseIn, round) {
   const wins = k => `${label(k)} ${sides[k].length > 1 || / & /.test(sides[k][0]) ? "win" : "wins"}`;
   const result = !closed && thru < n ? null : !leader ? "Halved" : `${wins(leader)} ${left ? `${margin}&${left}` : `${margin} UP`}`;
   const status = result || (!leader ? (thru ? `All square thru ${thru}` : "All square") : `${label(leader)} ${margin} UP thru ${thru}`);
-  return { kind, basis: points ? "points" : "strokes", sides, ids, players, squads, holes, up, thru, left, closed, leader, status, result,
+  return { kind, basis: points ? "points" : "strokes", net: !!round.net, sides, ids, players, squads, holes, up, thru, left, closed, leader, status, result,
     // the score the way a match card reads it: "2 UP", "3&2", "halved"
     margin: !leader ? "halved" : left && result ? `${margin}&${left}` : `${margin} UP` };
+}
+
+// the strokes a seat gets on each hole in a net match; one with no handicap plays off scratch rather than leave the match unread
+function netShots(course, e, defaultTee, round) {
+  if (!round.net) return new Array(course.n).fill(0);
+  try { return handicapFor(course, e, defaultTee, round.allowance || 100).strokes; } catch (err) { return new Array(course.n).fill(0); }
 }
 
 /** The match a seat played in: its own, or its scramble team's. */
@@ -1794,7 +1803,7 @@ export function buildRound(P, r, entriesIn, scoresIn, course, final = true) {
       memberSeats: e.role === "team" ? seatsOf(e.memberIds, entriesIn) : null };
   });
   // a scramble team scores and its members do not, the way the app reads its own cards
-  const M = Object.assign(computeLeaving(course, { format: r.format || "stableford", name: r.name, date: r.date, defaultTee: r.defaultTee, allowance: r.allowance || 100, final,
+  const M = Object.assign(computeLeaving(course, { format: r.format || "stableford", name: r.name, date: r.date, defaultTee: r.defaultTee, allowance: r.allowance || 100, final, net: !!r.net,
     entries: entries.filter(e => e.role !== "member") }), { id: r.id });
   // a board that keeps handicaps off sends no index, so the server says why it could not give a course handicap
   for (const x of M.left) { const e = entriesIn.find(y => y.id === x.id && y.noHandicap); if (e) x.why = `${x.name}: ${e.noHandicap}`; }
@@ -1836,15 +1845,25 @@ export function majorsStandings(results, memberIds) {
     r.name = p.name;
     return r;
   };
-  const cards = leagueCards(results).filter(decidesMajor);
+  // only the deciding rounds make a major's cards, so a lead-in stage on the same loop that day never shares their boards
+  const deciders = results.filter(decidesMajor), cards = leagueCards(deciders);
+  // a major played in stages is its event: a player of any of its stages played it once
+  const majorKey = M => M.eventId || (M.key ?? M.id);
   const crown = (M, basis, field) => {
     const { order, nr, key } = gpBoard(M, members, basis);
-    for (const p of [...order, ...nr]) row(p).days.add(M.key ?? M.id);
+    for (const p of [...order, ...nr]) row(p).days.add(majorKey(M));
     for (const x of titlePlaces(M, basis, order, key)) if (x.place === 1) row(x)[field] += 1;
     return order;
   };
   for (const M of cards) for (const p of crown(M, "points", "stbl")) row(p).pts.push(p.pts);
-  for (const M of leagueCards(results.map(grossRound)).filter(decidesMajor)) crown(M, "gross", "gross");
+  for (const M of leagueCards(deciders.map(grossRound))) crown(M, "gross", "gross");
+  // decided in match play, a major has one title, its handicap one (the site's net title): each match won on its deciding card
+  for (const M of cards) for (const m of M.matches || []) for (const k of ["A", "B"]) for (const p of m.players[k]) {
+    if (p.id === null || p.id === undefined || !members.has(p.id, M.date)) continue;
+    row(p).days.add(majorKey(M));
+    if (m.result && m.leader === k) row(p).stbl += 1;
+  }
+  for (const M of results) if (Number(M.major) === MAJOR_LEAD && M.eventId) for (const p of golfersOf(M)) if (p.id !== null && p.id !== undefined && members.has(p.id, M.date)) row(p).days.add(M.eventId);
   const out = [...rows.values()].map(({ days, pts, ...r }) => ({ ...r, played: days.size, wins: r.stbl + r.gross,
     counted: r.stbl + r.gross, best: pts.length ? Math.max(...pts) : 0, avg: pts.length ? sum(pts) / pts.length : 0 }));
   out.sort((a, b) => b.counted - a.counted || b.stbl - a.stbl || b.played - a.played || a.name.localeCompare(b.name));
@@ -1872,7 +1891,8 @@ export const GP_BASIS = { gp: "points", gpstroke: "gross" };
 export const MATCH_BASIS = { match: "gross", matchpts: "points", soccer: "gross", soccerpts: "points" };
 export const ELO_BASIS = { elo: "all", elopts: "points", elostroke: "gross", elomatch: "match" };
 
-export const forKind = (Ms, kind) => readsMatches(kind) ? Ms : Ms.filter(M => !isMatchFormat(M.format));
+// the Majors table reads a match that decides a major, and no other
+export const forKind = (Ms, kind) => readsMatches(kind) ? Ms : Ms.filter(M => !isMatchFormat(M.format) || (kind === "majors" && decidesMajor(M)));
 
 /** The tables that count no handicap: a golfer left out for want of one still plays in them, off M.gross. */
 export const GROSS_KINDS = new Set(["stroke", "gpstroke", "match", "soccer", "elostroke", "elomatch"]);

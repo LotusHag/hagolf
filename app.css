@@ -560,10 +560,14 @@ input.efv.hi { text-align: center; font-weight: 600; }
 .xfwb.soft { opacity: .5; }
 
 /* the hole sheet: everything that is reference rather than scoring */
-.hboard { display: flex; flex-direction: column; }
-.hrowb { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 36px;
-  border-bottom: 1px solid var(--line); }
-.hrowb:last-child { border-bottom: 0; }
+/* a match card's board: the players take the width, who leads in bold, the score a short column at the right */
+.mboard { display: flex; flex-direction: column; }
+.mrowb { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.mrowb:last-child { border-bottom: 0; }
+.mrowb .who { flex: 1; min-width: 0; text-wrap: pretty; }
+.mrowb .who b { font-weight: 600; }
+.mrowb .num { flex: none; display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mrowb .num small { color: var(--ink3); }
 /* the board as a card: a box a hole, names pinned left and the total pinned right while the holes scroll */
 .hgwrap { overflow-x: auto; margin: 0 0 4px; -webkit-overflow-scrolling: touch; }
 .hgrid { border-collapse: separate; border-spacing: 2px; font-size: 0.75rem; }

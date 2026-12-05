@@ -159,17 +159,22 @@ export async function newEvent(leagueId = null, asMajor = false) {
 // ---------------------------------------------------------------- the organiser's sheets
 // stroke play and Stableford are one card to play, but an event's board ranks on one of them
 const EVENT_KINDS = { stableford: ["Stableford", "the board ranked on points"], stroke: ["Stroke play", "the board ranked on net score"] };
-const eventLabel = k => (EVENT_KINDS[k] || [formatLabel(k)])[0];
+// on a major's stage card (`r`) Stableford and stroke play are named as the one round that gives both titles
+const oneRound = r => { const ev = r && r.eventId && S.getEvent(r.eventId); return !!ev && Fl.formatName(Fl.planOf(ev), "stroke") === Fl.ONE_ROUND[0]; };
+const eventLabel = (k, r = null) => (k === "stableford" || k === "stroke") && oneRound(r) ? Fl.ONE_ROUND[0] : (EVENT_KINDS[k] || [formatLabel(k)])[0];
 
 /** A flight's card is named and dated by its event, and played in one of the flights' ways, which goes back on the plan. */
 async function detailsSheet(r) {
   const match = Mo.isMatchFormat(r.format), ev = r.eventId && S.getEvent(r.eventId);
-  const kinds = ev ? Mo.FORMATS_ROUND.filter(x => Fl.FLIGHT_FORMATS[x.key]) : Mo.FORMATS_ROUND;
+  // a major's stage offers Stableford and stroke play as the one round that gives both titles
+  const one = oneRound(r);
+  const kinds = (ev ? Mo.FORMATS_ROUND.filter(x => Fl.FLIGHT_FORMATS[x.key]) : Mo.FORMATS_ROUND).filter(x => !one || x.key !== "stroke")
+    .map(x => one && x.key === "stableford" ? { key: r.format === "stroke" ? "stroke" : x.key, own: Fl.ONE_ROUND } : x);
   const [v, f] = await formSheet({ title: ev ? "The flight" : "The event", body: `
     ${ev ? "" : `<label>Name<input name="name" maxlength="80" value="${esc(r.name)}"></label>
     <label>Date<input name="date" type="date" value="${esc(r.date || "")}"></label>`}
     <p class="pickline">How it is played</p>
-    <div class="card radios">${kinds.map(x => `<label class="radiorow"><input type="radio" name="fmt" value="${x.key}" ${r.format === x.key ? "checked" : ""}><span><b>${esc(eventLabel(x.key))}</b><small>${esc((EVENT_KINDS[x.key] || [])[1] || x.blurb)}</small></span></label>`).join("")}</div>
+    <div class="card radios">${kinds.map(x => `<label class="radiorow"><input type="radio" name="fmt" value="${x.key}" ${r.format === x.key ? "checked" : ""}><span><b>${esc(x.own ? x.own[0] : eventLabel(x.key))}</b><small>${esc(x.own ? x.own[1] : (EVENT_KINDS[x.key] || [])[1] || x.blurb)}</small></span></label>`).join("")}</div>
     ${match ? "" : `<label>Handicap allowance<select name="allow">${[100, 95, 90, 85, 75].map(a => `<option value="${a}" ${Number(r.allowance) === a ? "selected" : ""}>${a}%</option>`).join("")}</select></label>`}`,
     actions: [{ label: "Done", value: "ok", kind: "primary" }] });
   if (v !== "ok" || !f) return;
@@ -400,7 +405,7 @@ export function event(rid) {
     : mine ? `<div class="card todaycard"><div><div class="k caps">${r.date === S.today() ? "Today" : esc(fmtDate(r.date))}</div>
         <div class="name">${sl && sl.t ? `You're off at ${esc(sl.t)}` : "You're in"}</div>
         <div class="muted small">${esc([`group ${g}`, sl ? `from the ${holeName(c, sl.h)}` : "", P.teams[mine.squad - 1] || ""].filter(Boolean).join(" · "))}</div></div>
-        <a class="btn primary" href="${started || r.status === "done" ? `#score/${rid}/${S.holeOf(r)}` : `#players/${rid}/${g}`}">${started ? "Open my card" : "Tee off"}</a></div>`
+        ${!started && String(r.date || "") > S.today() ? "" : `<a class="btn primary" href="${started || r.status === "done" ? `#score/${rid}/${S.holeOf(r)}` : `#players/${rid}/${g}`}">${started ? "Open my card" : "Tee off"}</a>`}</div>`
     : canJoin ? `<button class="btn primary wide" data-act="join">I'm in</button>` : "";
   const teams = P.teams.length && Mo.isMatchFormat(r.format) ? `<h2>${ev ? "Teams on this card" : "Teams"}</h2>${teamTable(Mo.teamPoints(ms, P.teams))}` : "";
   const sheetHead = `<h2>${Mo.groupsOf(ps).length > 1 || P.times.length ? "Tee sheet" : "The field"} <small class="muted">${plural(ps.length, "player")}</small></h2>`;
@@ -410,7 +415,7 @@ export function event(rid) {
   const field = ps.length ? teeSheet(r, c, { matches: ms, tap: runs && !fixture && (!done || loose), index: !done }) : `<p class="muted">Nobody yet.${runs && !fixture ? " Add the field below, or send the invite link." : ""}</p>`;
   const row = (act, title, sub) => `<button class="hrow" data-act="${act}"><span class="t"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="chev">›</span></button>`;
   const run = runs && !done ? `<h2>Run it</h2><div class="rows">
-      ${fixture ? "" : `${row("details", "The event", `${eventLabel(r.format)}${Mo.isMatchFormat(r.format) || r.allowance === 100 ? "" : ` · ${r.allowance}%`}`)}
+      ${fixture ? "" : `${row("details", "The event", `${eventLabel(r.format, r)}${Mo.isMatchFormat(r.format) || r.allowance === 100 ? "" : ` · ${r.allowance}%`}`)}
       ${row("add", "Add to the field", "friends, people you played with, guests")}
       ${row("invite", "Invite by link", lg ? `members of ${lg.name} can also tap I'm in` : "whoever opens it takes a seat")}
       ${row("times", "Tee times", P.times.length ? `${P.times[0].t || "–"}${P.times.length > 1 ? ` · ${plural(P.times.length, "group")}` : ""}${P.times.length > 1 && P.times.every(x => x.t === P.times[0].t) ? " · shotgun" : ""}` : "not set")}
@@ -420,7 +425,7 @@ export function event(rid) {
       ${row("live", "Live board", r.live ? "on: anyone with the link follows it" : "a link for the clubhouse screen and home")}
       ${r.status !== "setup" && !fixture ? row("close", "Close the day", "every card counts as it stands") : ""}
     </div>${fixture ? `<p class="muted small">The field, the groups, the times and the format are the fixture's: change them on ${lg ? esc(lg.name) : "the society"}'s site. The day ends when every group has handed in.</p>` : ""}${r.status === "setup" && !fixture ? `<p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : ""}` : "";
-  const sub = [fmtDate(r.date), courseTitle(c), dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format), lg ? lg.name : ""].filter(Boolean).join(" · ");
+  const sub = [fmtDate(r.date), courseTitle(c), dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format, r), lg ? lg.name : ""].filter(Boolean).join(" · ");
   const desk = onDesk() && run;
   page(roundName(r), desk ? `<div class="evgrid"><div>${me}${teams}${sheetHead}${field}</div><div>${run}</div></div>` : `${me}${teams}${sheetHead}${field}${run}`,
     { back: ev ? `#series/${ev.id}` : lg ? `#league/${lg.id}/days` : "#home", sub: ev ? `${ev.name} · ${sub}` : sub, bell: false, wide: !!desk });
@@ -481,5 +486,5 @@ export function eventRow(r) {
   const when = sl && sl.t ? `you're off ${sl.t}` : mine ? "you're in" : placed && !n ? "you have a place; the field is not out yet" : n ? plural(n, "player") : "the field is not out yet";
   const ev = r.eventId && S.getEvent(r.eventId);
   return `<a class="hrow lead" href="${ev ? `#series/${esc(ev.id)}` : `#event/${esc(r.id)}`}"><span class="dblock"><b>${isNaN(t) ? "–" : t.getDate()}</b><small>${isNaN(t) ? "" : monthShort(t)}</small></span>
-    <span class="t"><b>${esc(ev ? ev.name : r.name)}</b><span>${esc([c ? courseTitle(c) : r.course, dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format), P.teams.length ? P.teams.join(" v ") : "", when].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
+    <span class="t"><b>${esc(ev ? ev.name : r.name)}</b><span>${esc([c ? courseTitle(c) : r.course, dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format, r), P.teams.length ? P.teams.join(" v ") : "", when].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
 }

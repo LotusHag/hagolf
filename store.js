@@ -1019,6 +1019,7 @@ export function toModelRound(round, collapse = false) {
   return {
     format: round.format || "stableford",
     name: roundName(round), date: round.date, defaultTee: round.defaultTee, allowance: round.allowance,
+    net: netCard(round),
     final: round.status === "done", size: groupSize(round),
     entries,
   };
@@ -1105,6 +1106,8 @@ export const fixtureEvent = e => !!e && !!e.leagueId && (!e.plan || !!e.plan.fix
 export const playedEvent = e => !!e && !!e.plan && !e.plan.fixture && (e.plan.rounds || []).length > 0
   && e.plan.rounds.every(rd => (e.plan.flights || []).some(f => f.id === rd.id && f.round === rd.id))
   && (e.plan.flights || []).every(f => e.plan.rounds.some(rd => rd.id === f.round));
+/** Whether a card plays match play net: a society site's Major's (Golf Goons Rule M2.4); everywhere else nobody gets a shot. */
+export const netCard = r => !!r && !!r.eventId && fixtureEvent(getEvent(r.eventId));
 /** Whether a card is a stage of a society site's Major: its event's plan names the site's fixture. */
 export const fixtureCard = r => !!r && !!r.eventId && !!((getEvent(r.eventId) || {}).plan || {}).fixture;
 /** The event a card is in: its own, or one made for its day once played. */

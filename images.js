@@ -129,7 +129,7 @@ function eventFormat(e, P) {
     rounds: P.rounds.map((rd, k) => ({ title: `Round ${k + 1}`, sub: `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
       flights: Fl.flightsIn(P, rd.id).map(f => {
         const to = f.from.map(s => s.flight).filter(Boolean);
-        return { id: f.id, name: f.name, how: `${Fl.FLIGHT_FORMATS[f.format][0]}${Fl.carried(P, f).length ? ", scores carried" : ""}`, from: (s => s.charAt(0).toUpperCase() + s.slice(1))(Fl.sourceText(P, f)),
+        return { id: f.id, name: f.name, how: `${Fl.formatName(P, f.format)}${Fl.carried(P, f).length ? ", scores carried" : ""}`, from: (s => s.charAt(0).toUpperCase() + s.slice(1))(Fl.sourceText(P, f)),
           lines: lines(f), final: finals.has(f.id), to, carry: (f.carry || []).filter(id => !to.includes(id)) };
       }) })),
   };
@@ -141,7 +141,7 @@ function flightBoard(e, P, f) {
   // a board that adds on earlier rounds is the event's overall one, not the last round's
   const first = carries ? P.rounds.find(x => carried.some(c => c.round === x.id)) : null;
   return { title: Fl.boardTitle(P, f), kicker: e.name, sub: first && first.date !== rd.date ? `${fmtDate(first.date)} to ${fmtDate(rd.date)}` : `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
-    right: Fl.FLIGHT_FORMATS[f.format][0], unit: net ? "Net" : mp ? "Match points" : "Points",
+    right: Fl.formatName(P, f.format), unit: net ? "Net" : mp ? "Match points" : "Points",
     rows: match ? [] : Fl.standing(e, f, P).filter(x => x.holes).map(x => ({ place: x.place, tied: x.tied, name: x.name, twin: x.twin, value: net ? fmtToPar(x.net) : String(x.mp ?? x.pts),
       sub: carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `${x.holes} holes` })),
     matches: match ? Fl.matchesOf(e, f).map(m => `${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}: ${m.result || m.status}`) : [] };
