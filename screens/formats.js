@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and what a screen asks of a society's tables (worked out in model.js).
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle, fmtDate } from "../ui.js";
-import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, majorSetting, MAJOR_LEAD, decidesMajor, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
+import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, majorSetting, MAJOR_LEAD, decidesMajor, majorMarkOf, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
 // the society's tables are worked out in model.js, so a society's site reads them exactly as here
 export { MATCH_TABLES, readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, GROSS_KINDS, forTable, numbered, standingsFor, dayBasis, dayBoard, dayWinners, rankedDay } from "../model.js";
 
@@ -318,6 +318,15 @@ export const isMajors = g => layoutOf(g) === "majors";
 export const marksMajors = g => !isMajors(g);
 /** Whether a day is one of a society's majors. */
 export const isMajorDay = (g, c) => isMajors(g) || !!c.major;
+/** A society's own site, when it has one: where it is, its host name and what it calls a major. */
+export function siteOf(g) {
+  if (!g || !g.siteUrl) return null;
+  try { return { url: g.siteUrl, host: new URL(g.siteUrl).host, word: g.siteWord || "major" }; } catch { return null; }
+}
+/** A round's mark in its society as the tables count it (model.majorMarkOf): in a society with a site, once the site has the major. */
+export const markOf = (g, row) => majorMarkOf(layoutOf(g), !!siteOf(g), row);
+/** A round marked a major in the app whose society's site has not announced or recorded it yet: it counts as an ordinary day until then. */
+export const unconfirmed = (g, row) => !!siteOf(g) && !!row && Number(row.major) > 0 && !markOf(g, row);
 /**
  * What a society's round is, said before it is played: "Major · Stableford and gross trophies · counts twice in the Elo",
  * or the tables an ordinary day counts for; a major's stage leading on to the one that decides it hands out no trophies.
@@ -326,10 +335,11 @@ export const isMajorDay = (g, c) => isMajors(g) || !!c.major;
 export function dayIs(r, short = false) {
   const g = r.leagueId && S.getLeague(r.leagueId);
   if (!g) return null;
-  const fs = S.cleanFormats(g.formats), m = majorSetting(g.majorElo), elo = fs.some(f => f in ELO_BASIS);
-  if (Number((S.leagueRoundRow(g.id, r.id) || {}).major) === MAJOR_LEAD) return short ? "Major" : ["Major", "stage leading on",
+  const fs = S.cleanFormats(g.formats), m = majorSetting(g.majorElo), elo = fs.some(f => f in ELO_BASIS), row = S.leagueRoundRow(g.id, r.id), mark = markOf(g, row);
+  if (unconfirmed(g, row)) return short ? "Major" : `Major · not yet confirmed on ${siteOf(g).host}`;
+  if (mark === MAJOR_LEAD) return short ? "Major" : ["Major", "stage leading on",
     elo && m.stages === "final" ? "not counted in the Elo" : ""].filter(Boolean).join(" · ");
-  if (isMajors(g) || (S.leagueRoundRow(g.id, r.id) || {}).major) return short ? "Major" : ["Major", "Stableford and gross trophies",
+  if (mark) return short ? "Major" : ["Major", "Stableford and gross trophies",
     !isMajors(g) && m.weight !== 1 && elo ? `counts ${majorTimes(m.weight)} in the Elo` : ""].filter(Boolean).join(" · ");
   return short ? FORMAT_NAMES[fs[0]] : fs.map(f => FORMAT_NAMES[f]).join(", ");
 }
@@ -340,9 +350,10 @@ export const majorTimes = w => ({ 1: "once", 1.5: "one and a half times", 2: "tw
  * has none, its site confirming the champions, nor has a stage leading on, which crowns nobody. `row` is the round's society row as the public board serves it, else the phone's.
  */
 export function majorFacts(g, r, row = S.leagueRoundRow(g.id, r.id)) {
-  const major = (row && Number(row.major)) || (isMajors(g) ? 1 : 0);
-  const fixture = r.eventId && S.fixtureEvent(S.getEvent(r.eventId));
-  return { major, playoffs: major && major !== MAJOR_LEAD && !fixture ? (row && row.playoffs) || {} : null, eventId: r.eventId || null };
+  const major = markOf(g, row), F = row && row.fixture;
+  const fixture = !!F || (r.eventId && S.fixtureEvent(S.getEvent(r.eventId)));
+  return { major, playoffs: major && major !== MAJOR_LEAD && !fixture ? (row && row.playoffs) || {} : null, eventId: r.eventId || null,
+    champions: major && F ? F.champions || null : null };
 }
 
 /**

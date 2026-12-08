@@ -7,7 +7,7 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, toast, plural, firstName, ordinal, fmtDate, courseTitle, courseBy, noCourse, sheet, confirmSheet, formSheet, onDesk, ui, monthShort, roundName, parseHI, hiOk } from "../ui.js";
 import { runsIt } from "./league.js";
-import { isMajors, dayIs } from "./formats.js";
+import { dayIs, markOf } from "./formats.js";
 import { formatLabel, matchRound } from "./home.js";
 import { seatMe, liveSheet, askMyIndex, fillMySeat } from "./together.js";
 import { addSheet, inviteSheet, refreshTeam, dropRound, takeOff } from "./players.js";
@@ -48,7 +48,7 @@ export function writesSeat(r, e) {
   return !!mine && !!e && S.groupOf(mine) === S.groupOf(e);
 }
 /** An event's card on one of its society's majors: its organisers set it up, its players score it on the day. */
-const majorCard = r => { const g = r.leagueId && S.getLeague(r.leagueId); return !!g && (isMajors(g) || !!(S.leagueRoundRow(g.id, r.id) || {}).major); };
+const majorCard = r => { const g = r.leagueId && S.getLeague(r.leagueId); return !!g && markOf(g, S.leagueRoundRow(g.id, r.id)) > 0; };
 /** Whether this phone changes a seat's penalties, tee and index: as its scores, but on a finished card only whoever runs it. */
 export const setsSeat = (r, e) => writesSeat(r, e) && !lockedCard(r);
 

@@ -6,7 +6,8 @@ import * as S from "../store.js";
 import { page, bind, esc, go, ui, plural, courseTitle, courseBy, sheet, ICONS, tip, shortDate as uiShortDate } from "../ui.js";
 import { formatLabel, formatSheet, offeredFormat } from "./home.js";
 import { dayCardId, joinDay } from "./together.js";
-import { seriesCourse } from "./series.js";
+import { seriesCourse, playedMajor } from "./series.js";
+import { siteOf } from "./formats.js";
 
 // ---------------------------------------------------------------- where the clubs are
 const REGION = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
@@ -197,6 +198,8 @@ export function startRound(slug, { leagueId = ui.dayLeague || null, id = null } 
   const r = S.createRound({ course: slug, name: c.name, date: S.today(), defaultTee: tees.includes("yellow") ? "yellow" : tees[0],
     allowance: 100, brand: (brandForCourse(slug) || {}).id || null, format: fmt, leagueId, id });
   if (leagueId) S.setLeagueRound(leagueId, r.id, true, major || undefined);
+  // a society with a site makes its draft from an event: the day's card gets one, as a day made a major once played does
+  if (major && siteOf(S.getLeague(leagueId))) playedMajor(leagueId, r.name, [r]);
   addMe(r, c, tees);
   S.save();
   ui.courseQ = "";

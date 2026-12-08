@@ -9,12 +9,12 @@ import * as Y from "../sync.js";
 import * as Fl from "../flights.js";
 import { page, bind, esc, go, ui, toast, plural, firstName, ordinal, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar, parseHI, hiOk } from "../ui.js";
 import { fmtIndex, snake, fillFromBottom, MAJOR_DECIDES, MAJOR_LEAD } from "../model.js";
-import { runsIt } from "./league.js";
+import { runsIt, siteDraftWords } from "./league.js";
 import { seatMe, askMyIndex, fillMySeat } from "./together.js";
 import { seatOnEvent, askTeams, teamTable, hasBye, fixtureEvent } from "./event.js";
 import { previewPage } from "./gate.js";
 import { sendEvent } from "../images.js";
-import { leftLine, nameHtml, isMajors, marksMajors } from "./formats.js";
+import { leftLine, nameHtml, isMajors, marksMajors, siteOf } from "./formats.js";
 
 const OPEN = { none: "Nobody: I fill every place", society: "Members of the society tap I'm in", link: "Anyone I send the link to" };
 const OPEN_SHORT = { none: "you fill every place", society: "members tap I'm in", link: "anyone with the link" };
@@ -132,7 +132,8 @@ export async function newSeries(leagueId = null, asMajor = false) {
   const g = leagueId && S.getLeague(leagueId), major = !!g && isMajors(g), marks = !!g && marksMajors(g);
   const suggest = !g ? "" : major || asMajor ? nextEdition(g) : `${g.name} cup`;
   // the title and the lead follow the switch: a major is set up from its days, an event from its first course
-  const words = on => on ? ["New major", "Its stages, the field and the tee times go on its page; the players score their own group on the day."]
+  const site = siteOf(g);
+  const words = on => on ? ["New major", `Its stages, the field and the tee times go on its page; the players score their own group on the day.${site ? ` ${siteDraftWords(site)}` : ""}`]
     : ["New event", "Then the course for the first round. Add rounds and flights on its page."];
   const [title, lead] = words(major || asMajor);
   const [v, f] = await formSheet({ title, lead, body: `<div class="${major ? "" : "newevent"}">

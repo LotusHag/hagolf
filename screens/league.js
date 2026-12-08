@@ -10,7 +10,7 @@ import { brandField } from "./partner.js";
 import { page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, sectRaw, tip, h2tip, infoBtn, sheet, confirmSheet, promptSheet, formSheet, shareLink, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, onDesk, courseBy } from "../ui.js";
 import { headToHead, leagueCards, leagueStats, fix, fmtToPar, fmtIndex, memberSet, golfersOf, isMatchFormat, isTeamFormat, computeLeaving, roundRanking, dayCard, inSeatOrder, playoffRun, majorSetting, MAJOR_WEIGHTS, decidesMajor } from "../model.js";
 import { ANIMALS, FIELDS, choices, crestOf, crestKey, swatchOf, isCrest } from "../avatar.js";
-import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, FORMAT_NOTES, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayWinners, nameHtml, numbered, rankedDay, isMajors, dayWhere, majorName, marksMajors, isMajorDay, layoutOf, majorTimes, dayIs } from "./formats.js";
+import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, FORMAT_NOTES, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayWinners, nameHtml, numbered, rankedDay, isMajors, dayWhere, majorName, marksMajors, isMajorDay, layoutOf, majorTimes, dayIs, siteOf, unconfirmed } from "./formats.js";
 import { leagueStatsBody, leaguePlayerBody, basisSheetBody, h2hParts, honourSheet, honoursPage, majorsStatsBody, majorsPlayerBody } from "./stats.js";
 import { claimSheet, candidateSub } from "./gate.js";
 import { sendTable, sendSeason, sendDay } from "../images.js";
@@ -613,12 +613,17 @@ function dayView(C, key) {
   const SxE = C.kind in ELO_BASIS && c.date ? standingsFor(C.g, C.Ms, C.members, C.kind) : null;
   const moved = p => SxE && p.id ? eloMoved(SxE, p.id, String(c.date)) : { side: "", under: "" };
   const rename = C.runs && crowned ? `<div class="sendrow"><button class="sendlink" data-act="rename-major">Rename this major</button></div>` : "";
-  const major = isMajorDay(C.g, c);
+  const major = isMajorDay(C.g, c), site = siteOf(C.g), rows = (c.rounds || []).map(M => S.leagueRoundRow(C.gid, M.id)).filter(Boolean);
+  // marked in the app, a major of a society with a site is a draft there until announced or recorded, and the site's after
+  const pending = rows.some(x => unconfirmed(C.g, x)), F = (rows.find(x => x.fixture) || {}).fixture || null, held = !!F && !F.draft;
   const ev = dayEvent(c);
-  const mark = C.runs && marksMajors(C.g) ? `<div class="sendrow"><button class="sendlink" data-act="mark-major">${major ? "Not a major after all" : "Make this day a major"}</button></div>` : "";
+  const mark = held ? `<div class="sendrow"><a class="sendlink" href="${esc(`${site ? site.url : ""}/results?m=${encodeURIComponent(F.id)}`)}" target="_blank" rel="noopener">${esc(site ? `On ${site.host}` : "On the society's site")}</a></div>`
+    : C.runs && marksMajors(C.g) ? `<div class="sendrow"><button class="sendlink" data-act="mark-major">${major || pending ? "Not a major after all" : "Make this day a major"}</button></div>` : "";
+  // the society's site confirms the champions; until then the board is the app's own
+  const provisional = held && crowned && !F.champions ? `<p class="muted small">Provisional: the host confirms the champions on ${esc(site ? site.host : "the society's site")}.</p>` : "";
   shell(C.g, dayTitle(C.g, c), `
     <section class="inplay"><div class="rule"></div>
-      <div class="k">${esc([major ? crowned ? "Major" : "Major stage" : "", dayWhere(c) || "The day"].filter(Boolean).join(" · "))}</div>
+      <div class="k">${esc([major ? crowned ? "Major" : "Major stage" : pending && site ? `Major · not yet confirmed on ${site.host}` : "", dayWhere(c) || "The day"].filter(Boolean).join(" · "))}</div>
       <h1>${esc(board[0] ? firstName(board[0].name) : matches[0] && matches[0].leader ? matches[0].sides[matches[0].leader].map(firstName).join(" & ") : matches[0] ? "Halved" : teams[0] ? teamsWon(teams[0]) : "No scores")}</h1>
       <p class="where">${esc([c.date ? fmtDate(c.date) : "", dayField(C, c) ? plural(dayField(C, c), "player") : "", teams.length ? teamCount(teams) : ""].filter(Boolean).join(" · "))}</p></section>
     ${boards.map(({ title, D, board, run }) => board.length ? `${title ? sect(title) : ""}<div class="rows lboard">${board.map(p => { const e = moved(p);
@@ -627,7 +632,7 @@ function dayView(C, key) {
       const cls = `hrow lrow${isMyRow(p, C.me) ? " me" : ""}`, href = `#league/${C.gid}/p/${esc(p.id)}`;
       return e.side ? `<div class="${cls} lsplit"><a class="lrl" href="${href}">${inner}</a>${e.side}</div>`
         : p.id ? `<a class="${cls}" href="${href}">${inner}</a>` : `<div class="${cls}">${inner}</div>`; }).join("")}</div>${playoffBlock(C, c, title, D, board, run)}` : "").join("")}
-    ${leftLine(leftOut(sheets, C.members, C.kind, C.Ms))}
+    ${provisional}${leftLine(leftOut(sheets, C.members, C.kind, C.Ms))}
     ${board.length || matches.length ? `<div class="sendrow"><button class="sendlink" data-act="send-day">Send the day</button></div>` : ""}
     ${rename}${mark}
     ${matches.length ? `${sect("Match play")}<div class="rows">${matches.map(m => `<a class="hrow" href="#review/${m.roundId}"><span class="t"><b>${esc(`${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}`)}</b><span>${esc(m.result || m.status)}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}
@@ -644,7 +649,7 @@ function dayView(C, key) {
     if (await common(C, ev)) return;
     if (ev.target.closest("[data-act=send-day]")) return sendDay(C.gid, dayImage(C, c, D, board, isLast ? move : null, boards[0].run), sheets.map(M => M.id));
     if (ev.target.closest("[data-act=rename-major]")) return renameMajor(C, c, key);
-    if (ev.target.closest("[data-act=mark-major]")) return markMajor(C, c, key, !major);
+    if (ev.target.closest("[data-act=mark-major]")) return markMajor(C, c, key, !(major || pending));
     const po = ev.target.closest("[data-act=playoff]");
     if (po) return playoffSheet(C, c, key, boards.find(x => x.run && x.run.basis === po.dataset.basis), Number(po.dataset.hole));
   });
@@ -655,8 +660,10 @@ function dayView(C, key) {
  * it. Made a major once played, the day gets an event of its own for its page; made ordinary again, that event goes with it.
  */
 async function markMajor(C, c, key, on) {
+  const site = siteOf(C.g);
   const ok = await confirmSheet(on ? "Make this day a major?" : "Make this an ordinary day?",
-    on ? `It hands out a Stableford and a gross trophy, a tie for either goes to extra holes, and it counts in the Majors table.${majorEloWords(C)}` : "It counts as any other day again.",
+    on ? site ? siteDraftWords(site) : `It hands out a Stableford and a gross trophy, a tie for either goes to extra holes, and it counts in the Majors table.${majorEloWords(C)}`
+      : site ? `It counts as any other day again, and its draft on ${site.host} goes.` : "It counts as any other day again.",
     { label: on ? "Make it a major" : "Ordinary day" });
   if (!ok) return;
   // a card of an event with a plan takes its mark from the plan: a stage leading on to the major hands out no trophies
@@ -664,9 +671,12 @@ async function markMajor(C, c, key, on) {
   const ev = dayEvent(c), cards = (c.rounds || []).map(M => S.getRound(M.id)).filter(r => r && r.date);
   if (on && !ev && cards.length) playedMajor(C.gid, majorName(c), cards);
   if (!on && ev && S.playedEvent(ev)) { ev.deleted = true; S.saveEvent(ev); }
-  toast(on ? "A major" : "An ordinary day");
+  toast(on ? site ? `A major: a draft on ${site.host}` : "A major" : "An ordinary day");
   dayView(ctx(C.g), key);
 }
+
+/** What happens to a major made in the app of a society with a site, in one sentence. */
+export const siteDraftWords = site => `It goes to ${site.host} as a draft ${site.word} for its host to finish, and counts as an ordinary day until it is announced or recorded there.`;
 
 /** A major renamed by whoever runs the society: every card of the day, and the event it was set up as, take the name. */
 async function renameMajor(C, c, key) {
@@ -1294,7 +1304,8 @@ async function playToday(C) {
   const f = ["stroke", "gpstroke", "elostroke"].includes(C.formats[0]) ? "stroke" : "stableford";
   let major = false;
   if (C.runs && layoutOf(C.g) === "tour") {
-    const v = await sheet({ title: "Today's card", lead: "A major hands out a Stableford and a gross trophy and counts in the Majors table.",
+    const site = siteOf(C.g);
+    const v = await sheet({ title: "Today's card", lead: site ? `A major: ${siteDraftWords(site).replace(/^It/, "it")}` : "A major hands out a Stableford and a gross trophy and counts in the Majors table.",
       actions: [{ label: "An ordinary day", value: "day", kind: "primary" }, { label: "A major", value: "major" }, { label: "Cancel", value: "no" }] });
     if (v !== "day" && v !== "major") return;
     major = v === "major";

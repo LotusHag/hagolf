@@ -1483,7 +1483,8 @@ function oneCard(key, Ms) {
   }
   const card = { ...(strokeMs[0] || Ms[0]), id: key, key, rounds: Ms, players, field: players.length, match: null,
     matches: Ms.flatMap(M => (M.matches || []).map(m => ({ ...m, roundId: M.id, date: M.date }))),
-    name: [...new Set(Ms.map(M => M.name))].join(" · "), major: majorOfDay(Ms), playoffs: (Ms.find(M => M.playoffs) || {}).playoffs ?? null };
+    name: [...new Set(Ms.map(M => M.name))].join(" · "), major: majorOfDay(Ms), playoffs: (Ms.find(M => M.playoffs) || {}).playoffs ?? null,
+    champions: (Ms.find(M => M.champions) || {}).champions ?? null };
   // a card of one round is that round's board again; several need the countback run over the lot. The
   // per-hole field figures (`holes`, and each player's `vsrest`) stay as the round computed them: nothing
   // a league reads goes through them, and every table below works off the players and the boards.
@@ -1773,8 +1774,14 @@ export function playoffRun(M, basis, tied) {
     winner: alive.length === 1 ? alive[0] : null, stale: !!P && !same };
 }
 
-// still in (or the winner) share 1st with no countback; those out go last-out first, a drop shared by two split on countback
+// still in (or the winner) share 1st with no countback; those out go last-out first, a drop shared by two split on countback.
+// A society site's confirmed champions (M.champions[basis], golfer ids) hold 1st whatever the card says.
 export function titlePlaces(M, basis, rows, key, inTitle = () => true) {
+  const named = M.champions && M.champions[basis];
+  if (Array.isArray(named) && named.length) {
+    const won = rows.filter(p => named.includes(String(p.id))), rest = sharedPlaces(rows.filter(p => !won.includes(p)), key);
+    return [...won.map(p => ({ ...p, place: 1, tied: won.length > 1 })), ...rest.map(p => ({ ...p, place: p.place + Math.max(won.length, 1) }))];
+  }
   const eligible = rows.filter(inTitle), top = eligible.length ? key(eligible[0])[0] : null;
   const run = playoffRun(M, basis, eligible.filter(p => key(p)[0] === top));
   if (!run) return sharedPlaces(rows, key);
@@ -1824,7 +1831,7 @@ export function boardRounds(P, courseOf = slug => { const k = (P.courses || []).
     const teams = String(r.format || "").startsWith("scramblematch");
     try {
       const M = buildRound(P, r, P.entries.filter(e => e.roundId === r.id && (teams || e.role !== "team")), P.scores.filter(s => s.roundId === r.id), course);
-      Ms.push(Object.assign(M, { major: Number(r.major) || 0, playoffs: r.playoffs || null }));
+      Ms.push(Object.assign(M, { major: Number(r.major) || 0, playoffs: r.playoffs || null, champions: r.champions || null }));
     } catch (e) { console.warn("board: round left out", r.id, e.message); }
   }
   return Ms;
@@ -1969,7 +1976,15 @@ export const majorSetting = x => ({ weight: MAJOR_WEIGHTS.includes(Number(x && x
   stages: x && x.stages === "final" ? "final" : "all" });
 
 /** A round as the tables that count no handicap read it (`M.gross`, golfers with no index played off scratch), its day's facts kept. */
-export const grossRound = M => M.gross ? { ...M.gross, id: M.id, major: M.major, playoffs: M.playoffs } : M;
+export const grossRound = M => M.gross ? { ...M.gross, id: M.id, major: M.major, playoffs: M.playoffs, champions: M.champions } : M;
+
+/**
+ * A round's mark in a society as every table counts it (0, MAJOR_DECIDES or MAJOR_LEAD): every day of a society of majors
+ * alone; else its organisers' mark, and in a society with a site only once the site has announced or recorded the day's
+ * fixture (`row.fixture`, the Worker's). The app, the public board and the Worker all decide it here.
+ */
+export const majorMarkOf = (layout, site, row) => layout === "majors" ? Number(row && row.major) || MAJOR_DECIDES
+  : !row || !Number(row.major) || (site && !(row.fixture && !row.fixture.draft)) ? 0 : Number(row.major);
 
 /**
  * One pair's verdict in one currency: `s` is 1, ½ or 0 for `pa`, `d` the margin in strokes, points or holes
