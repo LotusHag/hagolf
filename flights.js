@@ -9,7 +9,7 @@ import { courseBy, plural, firstName } from "./ui.js";
 import { liveBoard, matchRound } from "./screens/home.js";
 
 // Golf Goons Rulebook Format 1: in a major, Stableford and stroke play are one round giving both titles (plan.js ONE_ROUND)
-const majorPlan = P => !!P && !!(P.major || P.fixture || P.days);
+const majorPlan = P => !!P && !!(P.major || P.fixture);
 /** How a flight is played, in words: a major's stage as plan.js names it, any other flight by its format. */
 export const formatName = (P, format) => majorPlan(P) ? stageFormatName(format) : FLIGHT_FORMATS[format][0];
 // a society site's Major plays match play net (Golf Goons Rules M1.2, M2.4; model.js matchPlay with round.net)

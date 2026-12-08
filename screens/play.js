@@ -8,6 +8,8 @@ import { formatLabel, formatSheet, offeredFormat } from "./home.js";
 import { dayCardId, joinDay } from "./together.js";
 import { seriesCourse, playedMajor } from "./series.js";
 import { siteOf } from "./formats.js";
+import { seat, courseSwaps } from "./players.js";
+import { teeFor } from "../flights.js";
 
 // ---------------------------------------------------------------- where the clubs are
 const REGION = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
@@ -21,7 +23,7 @@ function kmApart(a, b) {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function clubList() {
+export function clubList() {
   const out = new Map();
   for (const c of S.courses()) {
     if (!out.has(c.name)) out.set(c.name, { name: c.name, where: null, courses: [] });
@@ -106,9 +108,12 @@ function playedBefore(limit = 4) {
 const shortDate = d => { const t = d ? new Date(d + "T12:00:00") : null; return t && !isNaN(t) ? uiShortDate(d) : ""; };
 
 // ---------------------------------------------------------------- Where?
-export function newRound(slug = null) {
+export function newRound(slug = null, rid = null) {
   if (slug === "unlisted") return unlistedForm();
-  if (slug) return startRound(slug);
+  // #new/swap/<round>: a club tapped by mistake, put right on the card already made
+  const swap = slug === "swap" && S.getRound(rid) && courseSwaps(S.getRound(rid)) ? S.getRound(rid) : null;
+  if (slug && !swap) return startRound(slug);
+  const pick = s => swap ? swapCourse(swap, s) : startRound(s);
   const fmt = offeredFormat(S.state.settings.lastFormat);
   const clubs = clubList();
   const near = here.lat !== null;
@@ -136,11 +141,11 @@ export function newRound(slug = null) {
     ${navigator.geolocation && !near && !here.denied ? `<button class="btn soft wide" data-act="near">${here.asked ? "Finding you…" : "Clubs near me"}</button>` : ""}
     ${near ? `<h2>Near you</h2>` : ""}
     <div class="list" id="courses">${rows.map(x => x.html).join("")}</div>
-    <p id="cnone" class="muted center" hidden>Nothing matches.</p>
-    ${ui.eventFor ? "" : `<div class="list" style="margin-top:16px"><a href="#new/unlisted"><span class="lead">${ICONS.plus}<div><div class="name">Course not listed? Play it anyway</div><div class="muted small">Fill in each hole's par as you play it</div></div></span><span class="chev">›</span></a></div>`}`,
-    { back: "#home", sub: ui.eventFor ? ui.eventFor.label || "New event"
+    <p id="cnone" class="muted center" hidden>Nothing matches.${ui.eventFor || swap ? "" : ` <a href="#new/unlisted">Not listed? Play it anyway ›</a>`}</p>
+    ${ui.eventFor || swap ? "" : `<div class="list" id="unl"><a href="#new/unlisted"><span class="lead">${ICONS.plus}<div><div class="name">Not listed? Play it anyway</div><div class="muted small">Fill in each hole's par as you play it</div></div></span><span class="chev">›</span></a></div>`}`,
+    { back: swap ? `#players/${swap.id}` : "#home", sub: swap ? formatLabel(swap.format) : ui.eventFor ? ui.eventFor.label || "New event"
         : ui.dayLeague && S.getLeague(ui.dayLeague) ? `${S.getLeague(ui.dayLeague).name} · today` : formatLabel(fmt),
-      actions: ui.dayLeague || ui.eventFor ? "" : `<button class="btn small ghost" data-act="fmt">Change</button>` });
+      actions: ui.dayLeague || ui.eventFor || swap ? "" : `<button class="btn small ghost" data-act="fmt">Change</button>` });
 
   const q = document.getElementById("q");
   const apply = () => {
@@ -148,6 +153,11 @@ export function newRound(slug = null) {
     let shown = 0;
     document.querySelectorAll("#courses .course").forEach(b => { const on = !t || (b.dataset.q || "").includes(t); b.style.display = on ? "" : "none"; if (on) shown++; });
     document.getElementById("cnone").hidden = !!shown;
+    // searching, the way round a club that is not listed comes up to meet it; nothing found, the line above says it
+    const unl = document.getElementById("unl");
+    if (!unl) return;
+    unl.hidden = !shown;
+    if (t) q.after(unl); else document.getElementById("cnone").after(unl);
   };
   q.addEventListener("input", () => { ui.courseQ = q.value; apply(); });
   apply();
@@ -156,24 +166,44 @@ export function newRound(slug = null) {
     if (!b) return;
     const act = b.dataset.act;
     if (act === "fmt") return formatSheet();
-    if (act === "near") return askWhereIAm(() => { if (location.hash === "#new") newRound(); });
-    if (act === "pick-course") return startRound(b.dataset.slug);
+    if (act === "near") return askWhereIAm(() => { if (location.hash === (swap ? `#new/swap/${swap.id}` : "#new")) newRound(slug, rid); });
+    if (act === "pick-course") return pick(b.dataset.slug);
     if (act === "pick-club") {
       const club = b.dataset.club;
       const slug = ninesOf(club).length ? await ninesSheet(club)
         : S.courses().filter(c => c.name === club).length > 1 ? await coursesSheet(club)
         : (S.courses().find(c => c.name === club) || {}).slug;
-      if (slug) startRound(slug);
+      if (slug) pick(slug);
     }
   });
 }
 
-/** I am on my own card from the start, with my account on the seat. */
-function addMe(r, c, tees) {
+/** I am on my own card from the start, with my account on the seat; with no index yet, off 54 on this card. */
+function addMe(r, c) {
   const me = S.me();
-  if (me && S.currentIndex(me) !== null && S.currentIndex(me) !== undefined) {
-    S.addEntry(r, c.n, { name: me.name, hi: S.currentIndex(me), tee: S.lastTee(me.id, r.course, tees) || r.defaultTee, gender: me.gender || "m", courseHandicap: null, accountId: S.myAccount(), trackStats: S.keepsAny(S.myKeep()) || !!S.state.settings.statsEveryone });
+  if (me) seat(r, c, me, S.currentIndex(me), S.myAccount());
+}
+
+/** The same card on the club meant: its holes, tees and course handicaps come from the new course, its name too unless it was renamed. */
+function swapCourse(r, slug) {
+  const was = courseBy(r.course), c = courseBy(slug);
+  if (!c || !courseSwaps(r)) return go(`#players/${r.id}`);
+  if (slug !== r.course) {
+    const tees = Object.keys(c.tees), blank = () => new Array(c.n).fill(null);
+    if (!was || r.name === was.name) r.name = c.name;
+    r.course = slug;
+    r.defaultTee = tees.includes("yellow") ? "yellow" : tees[0];
+    r.brand = (brandForCourse(slug) || {}).id || null;
+    S.saveRound(r);
+    S.noteRecentCourse(slug);
+    for (const e of r.removed) Object.assign(e, { scores: blank(), scoreTs: blank(), stats: blank(), statsTs: blank() });
+    for (const e of r.entries) {
+      Object.assign(e, { scores: blank(), scoreTs: blank(), stats: blank(), statsTs: blank(), fromHole: e.fromHole > c.n ? 1 : e.fromHole, courseHandicap: null });
+      e.tee = teeFor(c, e.gender, S.lastTee(e.contactId || e.playerId, slug, tees) || r.defaultTee);
+      S.saveEntry(r, e);
+    }
   }
+  go(`#players/${r.id}`);
 }
 
 /** The round is made as soon as the course is known: name, date, tee and allowance are defaults, changed under Options. */
@@ -200,7 +230,7 @@ export function startRound(slug, { leagueId = ui.dayLeague || null, id = null } 
   if (leagueId) S.setLeagueRound(leagueId, r.id, true, major || undefined);
   // a society with a site makes its draft from an event: the day's card gets one, as a day made a major once played does
   if (major && siteOf(S.getLeague(leagueId))) playedMajor(leagueId, r.name, [r]);
-  addMe(r, c, tees);
+  addMe(r, c);
   S.save();
   ui.courseQ = "";
   go(`#players/${r.id}`);
@@ -208,7 +238,7 @@ export function startRound(slug, { leagueId = ui.dayLeague || null, id = null } 
 }
 
 function unlistedForm() {
-  const st = ui.unlisted || (ui.unlisted = { holes: 18 });
+  const st = ui.unlisted || (ui.unlisted = { holes: 18, name: (ui.courseQ || "").trim() });
   page("Unlisted course", `
     <div class="filter"><button data-act="holes" data-v="9" class="${st.holes === 9 ? "on" : ""}">9 holes</button><button data-act="holes" data-v="18" class="${st.holes === 18 ? "on" : ""}">18 holes</button></div>
     <div class="card"><label style="margin-top:0">Where is it? <span class="muted">(optional)</span><input id="rname" value="${esc(st.name || "")}" placeholder="The course, or anything you like"></label></div>
@@ -224,7 +254,7 @@ function unlistedForm() {
     r.format = offeredFormat(S.state.settings.lastFormat);
     S.saveRound(r);
     ui.unlisted = null;
-    addMe(r, courseBy(r.course), [r.defaultTee]);
+    addMe(r, courseBy(r.course));
     S.save();
     go(`#players/${r.id}`);
   });

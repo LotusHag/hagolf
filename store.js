@@ -1081,7 +1081,10 @@ export function myMembership(leagueId) {
 export const FORMATS = ["stableford", "stroke", "majors", "match", "matchpts", "soccer", "soccerpts", "gp", "gpstroke", "elo", "elopts", "elostroke", "elomatch"];
 export const cleanFormats = f => { const x = Array.isArray(f) ? [...new Set(f)].filter(k => FORMATS.includes(k)) : []; return x.length ? x : ["stableford"]; };
 
-export function createLeague(name, bestN = 0, createdBy = null, formats = ["stableford"]) {
+// the tables a new society starts with; Settings adds or takes off the rest
+export const STARTING_FORMATS = ["stableford", "stroke", "elo", "match"];
+
+export function createLeague(name, bestN = 0, createdBy = null, formats = STARTING_FORMATS) {
   const g = { id: uid(), owner: myAccount(), name, bestN: Number(bestN) || 0, createdBy, created: today(), deleted: false, formats: cleanFormats(formats),
     layout: cleanFormats(formats).join() === "majors" ? "majors" : "season", majorElo: null, theme: null, icon: null, brand: null };
   g.icon = crestKey(crestOf(g));   // decided now and kept, so a later rename never changes it

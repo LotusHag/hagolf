@@ -33,7 +33,7 @@ function settle(a) {
 
 export function welcome() {
   const acct = A.account();
-  if (!Y.config()) return page("Hagolf", `<div class="gate"><div class="gatemark">Hagolf</div><p class="tag">This phone is not connected to a backend.</p><a class="btn" href="#me/backend">Connect</a></div>`, { bare: true });
+  if (!Y.config()) return page("Hagolf", `<div class="gate"><div class="gatemark">Hagolf</div><p class="tag">This phone is not connected to Hagolf's server.</p><a class="btn" href="#admin/phone">Connect</a></div>`, { bare: true });
   if (!acct) return gate();
   onboarding(acct);
 }
@@ -73,9 +73,10 @@ function door() {
     "android-elsewhere": "Open it in Chrome first",
     desktop: "Score on your phone; organise on this screen",
   }[kind];
+  // a file only for the Android package: everywhere else nothing downloads, and the button says what does happen
   const btn = kind === "apk"
     ? `<a class="btn primary wide big" href="${esc(ANDROID_APK)}" download>Download Hagolf</a>`
-    : `<button class="btn primary wide big" data-act="get">Download Hagolf</button>`;
+    : `<button class="btn primary wide big" data-act="get">${kind === "desktop" ? "Put it on your phone" : "Add to home screen"}</button>`;
   page("Hagolf", `<div class="gate">
       <div class="gatemark">Hagolf</div>
       <p class="tag">Score rounds, keep societies with friends, make the posters.</p>
@@ -112,7 +113,7 @@ function howTo(kind) {
              <li>Leave <b>Open as Web App</b> switched <span class="nw">on ${KEY.on},</span> <span class="nw">tap ${KEY.add}</span> at the top, and open Hagolf from its new icon.</li></ol>
              <p class="muted small">Apple allows no app to be installed from a file, so this is how every iPhone app that is not in the App Store arrives.</p>` },
     "ios-elsewhere": { title: "Open this in Safari first", lead: "You are reading this inside another app, and only Safari can put Hagolf on an iPhone's home screen.",
-      body: `<ol class="steps"><li>Tap <b>Share</b> or <b>&#8230;</b> in this app's bar.</li><li>Choose <b>Open in Safari</b>.</li><li>There, tap <b>Download Hagolf</b> again for the rest.</li></ol>` },
+      body: `<ol class="steps"><li>Tap <b>Share</b> or <b>&#8230;</b> in this app's bar.</li><li>Choose <b>Open in Safari</b>.</li><li>There, tap <b>Add to home screen</b> again for the rest.</li></ol>` },
     android: { title: "Add Hagolf to your home screen", lead: "It opens full screen from its own icon, and goes on scoring with no signal.",
       body: `<ol class="steps"><li>Open the browser's menu (&#8942;).</li><li>Choose <b>Install app</b>, or <b>Add to Home screen</b>.</li><li>Open Hagolf from your home screen.</li></ol>` },
     "android-elsewhere": { title: "Open this in Chrome first", lead: "You are reading this inside another app, which cannot install anything.",
@@ -140,7 +141,7 @@ const signinCard = () => `<div class="card"><div id="gbtn"></div><div id="abtn">
   ${ui.authMethods.includes("email") ? `<form id="signinf"><label>Email<input name="email" type="email" inputmode="email" autocapitalize="off" autocomplete="email" placeholder="you@example.com" value="${esc(ui.signinEmail || "")}" required></label>
     <button class="btn ${ui.signinEmail ? "" : "primary "}wide" type="submit" style="margin-top:12px">${ui.signinEmail ? "Send a new code" : "Email me a code"}</button></form>` : ""}
   ${ui.signinEmail ? `<form id="codef"><p class="muted small">A code went to <b>${esc(ui.signinEmail)}</b>. Type it here, or tap the link in the email.</p><label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="btn primary wide" type="submit" style="margin-top:12px">Sign in</button></form>` : ""}
-  <p id="gnone" class="muted small" hidden>Signing in is not set up on this backend yet.</p></div>`;
+  <p id="gnone" class="muted small" hidden>Signing in is not set up on this server yet.</p></div>`;
 
 /**
  * The card's forms. `next` is where a link was going: the emailed link carries it, and it is remembered here too,
@@ -172,7 +173,7 @@ function bindSignin(settleFn, redraw, next) {
 
 /**
  * Your name, always, the first time: Google's spelling is only a suggestion. The handicap index is asked but
- * not required; a round asks for it again before you play.
+ * not required: until there is one, a card plays you off 54 and keeps it on that card alone.
  */
 function onboarding(acct) {
   page("Welcome", `<div class="gate onb">
@@ -181,7 +182,7 @@ function onboarding(acct) {
       <form id="mef" class="card">
         <label>Your name<input name="name" autocapitalize="words" autocomplete="name" maxlength="80" value="${esc(acct.name || S.state.settings.nameHint || "")}" placeholder="e.g. Anne-Fleur van 't Hof" required></label>
         <div class="two"><label>Handicap index <span class="muted">(optional)</span><input name="hi" inputmode="decimal" placeholder="18,4 or +2.1" value="${acct.hi !== null && acct.hi !== undefined ? esc(fmtIndex(Number(acct.hi))) : ""}"></label>
-        <label>Rating<select name="gender"><option value="m" ${acct.gender !== "f" ? "selected" : ""}>Men's</option><option value="f" ${acct.gender === "f" ? "selected" : ""}>Women's</option></select></label></div>
+        <label>Tees rated for<select name="gender"><option value="m" ${acct.gender !== "f" ? "selected" : ""}>Men</option><option value="f" ${acct.gender === "f" ? "selected" : ""}>Women</option></select></label></div>
         <button class="btn primary wide" type="submit" style="margin-top:16px">That's me</button>
       </form>
       <button class="btn ghost" data-act="signout">Not you? Sign out</button>
@@ -353,7 +354,10 @@ export async function join(arg) {
   if (!A.signedIn()) {
     page("Invitation", `<p class="muted center">Looking…</p>`, { bare: true });
     let p;
-    try { p = await F.previewInvite(token); } catch (e) { return previewPage("Invitation", `<h3>This invite has expired</h3><p class="muted">Ask for a new link.</p>`, "#leagues"); }
+    try { p = await F.previewInvite(token); } catch (e) {
+      const why = e.status ? `${e.message[0].toUpperCase()}${e.message.slice(1)}.` : "Hagolf could not be reached. Try the link again in a moment.";
+      return previewPage("Invitation", `<h3>This invite link does not work</h3><p class="muted">${esc(why)}</p>`, "#leagues");
+    }
     return previewPage("Invitation", `<h3>${esc(p.league.name)}</h3><p class="muted">${p.by ? `${esc(p.by)} invited you.` : "You are invited."} ${plural(p.league.members, "member")} so far.</p>`, `#join/${token}`);
   }
   page("Joining…", `<p class="muted center">Joining the society…</p>`, { back: "#leagues" });
@@ -493,7 +497,7 @@ async function connect(payload) {
   let c;
   try { c = Y.parseJoin(payload); } catch (e) { toast("That link is not readable"); return go("#home"); }
   page("Connecting…", `<p class="muted center">Connecting to ${esc(c.label || c.url)}…</p>`, { back: "" });
-  try { await Y.test(c); } catch (err) { toast(`Could not connect: ${err.message}`, 6000); return go("#me/backend"); }
+  try { await Y.test(c); } catch (err) { toast(`Could not connect: ${err.message}`, 6000); return go("#home"); }
   Y.setConfig({ url: c.url, anonKey: c.anonKey, label: c.label || "" });
   S.state.settings.welcomed = false;
   S.save();

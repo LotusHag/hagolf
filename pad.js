@@ -4,18 +4,18 @@
 //
 // Both screens draw it: the scoring screen once per player, and the check screen for the hole being corrected,
 // so a number goes into a card one way and is put right the same way.
-import { hasFairway, soFar, NO_SCORE, STAT_START } from "./model.js";
+import { hasFairway, soFar, STAT_START } from "./model.js";
 
 /** Nested rings for under par, nested squares for over, plain ink for par: `scoreGlyph` in draw.js, in CSS. */
 export const markCls = d => d <= -2 ? "c2" : d === -1 ? "c1" : d === 0 ? "" : d === 1 ? "s1" : "s2";
 
 /**
  * One score as the card would write it. `v` is null (nothing yet), 0 (picked up) or the strokes.
- * A pick-up has no relationship to par, so it takes no glyph -- only the bronze the styleguide reserves for it.
+ * A pick-up has no relationship to par, so it takes no glyph -- a P, in the bronze the styleguide reserves for it.
  */
 export function mark(v, par, extra = "") {
   if (v === null || v === undefined) return `<span class="mk empty ${extra}">–</span>`;
-  if (v === 0) return `<span class="mk pk ${extra}"><b class="num">${NO_SCORE}</b></span>`;
+  if (v === 0) return `<span class="mk pk ${extra}"><b>P</b></span>`;
   return `<span class="mk ${markCls(v - par)} ${extra}"><b class="num">${v}</b></span>`;
 }
 
@@ -24,13 +24,21 @@ export function mark(v, par, extra = "") {
  * The stepper. The first tap on either side enters the par of the hole -- the score most holes are nearest to,
  * and the one already under the thumb -- and after that they move by one.
  */
-export function scoreStepper(e, i, h, par) {
+export function scoreStepper(e, i, h, par, pickUp = false) {
   const v = e.scores[h];
   return `<div class="pscore">
     <button class="sbtn" data-act="dec" data-i="${i}" aria-label="One fewer">−</button>
     <button class="sval" data-act="par" data-i="${i}" aria-label="${v === null ? `Enter par, ${par}` : v === 0 ? "Picked up" : `${v} strokes`}">${mark(v, par)}</button>
     <button class="sbtn" data-act="inc" data-i="${i}" aria-label="One more">+</button>
-  </div>`;
+  </div>${pickUp ? `<div class="pkrow"><button class="linkish" data-act="pickup" data-i="${i}" aria-pressed="${v === 0}">${v === 0 ? "Picked up" : "Pick up"}</button></div>` : ""}`;
+}
+
+/** The score a tap leaves on a hole, or undefined when it changes nothing: the first tap is par, one below 1 is a pick-up, which goes no lower. */
+export function stepped(act, v, par) {
+  if (act === "pickup") return v === 0 ? undefined : 0;
+  if (act === "inc") return v === null || v === 0 ? par : Math.min(30, v + 1);
+  if (act === "dec") return v === 0 ? undefined : v === null ? par : v - 1;
+  return v === null || v === 0 ? par : undefined;
 }
 
 // ---------------------------------------------------------------- the extras, on the same stepper

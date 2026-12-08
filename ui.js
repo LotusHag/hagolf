@@ -580,25 +580,46 @@ function unlabel(el) {
 /**
  * A bottom sheet. `body` is trusted HTML; `actions` are [{label, value, kind}] drawn as buttons under it. Resolves
  * with the value tapped, or null when dismissed. Anything inside the body with data-act resolves with that too.
+ * `check(value, sheetEl)` returning a message keeps the sheet open, with what was typed, and the message shown in it.
  */
-export function sheet({ title = "", lead = "", body = "", actions = [], onOpen = null } = {}) {
+export function sheet({ title = "", lead = "", body = "", actions = [], onOpen = null, check = null } = {}) {
   return new Promise(resolve => {
     const wrap = document.createElement("div");
     wrap.className = "sheet-wrap";
     wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">
       <div class="sheethead"><span class="grip"></span><button class="sheetx" data-sheet-x aria-label="Close">&times;</button></div>
       ${title ? `<h3>${esc(title)}</h3>` : ""}${lead ? `<p class="lead">${esc(lead)}</p>` : ""}${body}
+      <p class="banner warn sheeterr" role="alert" hidden></p>
       ${actions.length ? `<div class="acts">${actions.map(a => `<button class="btn ${a.kind || ""}" data-sheet="${esc(a.value)}">${esc(a.label)}</button>`).join("")}</div>` : ""}</div>`;
-    let gone = false, picked = null, follow = null;
+    let gone = false, picked = null, follow = null, typed = false, asking = false;
     const shut = () => { if (gone) return; gone = true; leaveSoftly(wrap); document.removeEventListener("keydown", onKey); resolve(picked); if (follow) go(follow); };
     const leave = backShuts(shut);
-    const close = v => { if (gone) return; picked = v; leave(); };
-    const onKey = e => { if (e.key === "Escape") close(null); };
+    const close = v => {
+      if (gone) return;
+      const why = check && v !== null ? check(v, wrap.querySelector(".sheet")) : null;
+      if (why) { const err = wrap.querySelector(".sheeterr"); err.textContent = why; err.hidden = false; err.scrollIntoView({ block: "nearest" }); return; }
+      picked = v; leave();
+    };
+    // a tap beside the sheet or Escape is easily a slip: what was typed or picked is only thrown away when asked
+    const dismiss = async () => {
+      if (asking || gone) return;
+      if (typed) {
+        asking = true;
+        const drop = await confirmSheet("Discard your changes?", "", { label: "Discard", cancel: "Keep editing" });
+        asking = false;
+        if (!drop) return;
+      }
+      close(null);
+    };
+    const onKey = e => { if (e.key === "Escape") dismiss(); };
+    const touched = ev => { if (ev.isTrusted && ev.target.matches("input, select, textarea")) typed = true; };
+    wrap.addEventListener("input", touched);
+    wrap.addEventListener("change", touched);
     wrap.addEventListener("click", ev => {
       // a link in a sheet is followed once the sheet's own entry is gone, never underneath it
       const link = ev.target.closest("a[href^='#']");
       if (link) { ev.preventDefault(); if (!link.hasAttribute("data-sheet")) { follow = link.getAttribute("href"); return close(null); } }
-      if (ev.target === wrap) return close(null);
+      if (ev.target === wrap) return dismiss();
       if (ev.target.closest("[data-sheet-x]")) return close(null);
       const b = ev.target.closest("[data-sheet]");
       if (b) return close(b.dataset.sheet);
@@ -615,12 +636,13 @@ export async function confirmSheet(title, lead, { label = "Confirm", danger = fa
   const v = await sheet({ title, lead, actions: [{ label, value: "ok", kind: danger ? "danger fill" : "primary" }, { label: cancel, value: "no" }] });
   return v === "ok";
 }
-/** One line of text. Resolves with the text, or null. */
-export async function promptSheet(title, lead, { placeholder = "", value = "", label = "Save", inputmode = "text" } = {}) {
+/** One line of text. Resolves with the text, or null. `check(text)` as sheet's, on the text when it is answered. */
+export async function promptSheet(title, lead, { placeholder = "", value = "", label = "Save", inputmode = "text", check = null } = {}) {
   let text = String(value).trim();
   // answered once the sheet has shut, so whatever the answer opens next is not stacked on the sheet's entry
   const v = await sheet({ title, lead, body: `<form id="sheetf"><input name="v" value="${esc(value)}" placeholder="${esc(placeholder)}" inputmode="${inputmode}" autocomplete="off"></form>`,
     actions: [{ label, value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }],
+    check: check && ((v, el) => v === "ok" ? check(el.querySelector("#sheetf input").value.trim()) : null),
     onOpen: (el, close) => {
       const f = el.querySelector("#sheetf"), input = f.querySelector("input");
       input.focus();
@@ -629,10 +651,11 @@ export async function promptSheet(title, lead, { placeholder = "", value = "", l
     } });
   return v === "ok" ? text : null;
 }
-/** A sheet holding a form: resolves with the button picked and the form as it was then. */
-export async function formSheet({ title = "", lead = "", body = "", actions = [], onOpen = null }) {
+/** A sheet holding a form: resolves with the button picked and the form as it was then. `check(value, formData)` as sheet's. */
+export async function formSheet({ title = "", lead = "", body = "", actions = [], onOpen = null, check = null }) {
   let fd = null;
-  const v = await sheet({ title, lead, body: `<form id="formsheet">${body}</form>`, actions, onOpen: el => {
+  const v = await sheet({ title, lead, body: `<form id="formsheet">${body}</form>`, actions,
+    check: check && ((v, el) => check(v, new FormData(el.querySelector("#formsheet")))), onOpen: el => {
     const f = el.querySelector("#formsheet"), keep = () => { fd = new FormData(f); };
     f.addEventListener("input", keep); f.addEventListener("change", keep); f.addEventListener("submit", ev => ev.preventDefault()); keep();
     if (onOpen) onOpen(el);

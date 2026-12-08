@@ -168,6 +168,8 @@ async function takeSeat(code, seat) {
     const res = await A.api("/round/join", { code, seat });
     S.setSetting("nameHint", null);
     ui.maybeMe = undefined;   // the card is readable now, so Home asks again who I may be
+    // a code on an event's card gave me a place in its field: the event and its other cards come with it
+    if (res.placed) await Y.resync();
     await Y.fetchRound(res.round);
     const local = S.getRound(res.round);
     if (!local) { toast("The card didn't arrive; try again in a moment"); return go("#home"); }

@@ -5,28 +5,27 @@ import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
-import { TEXT_SIZES, page, bind, esc, go, toast, plural, fmtDate, avatar, sheet, confirmSheet, promptSheet, shareLink, qrHtml, saveFiles, slugFile, themeRadios, bindChips, appTheme, lookTitle, arrive, paint, themeHere, lookMode, parseHI, hiOk, app, ICONS, roundWhere } from "../ui.js";
+import { TEXT_SIZES, page, bind, esc, go, toast, plural, avatar, sheet, confirmSheet, promptSheet, shareLink, qrHtml, saveFiles, themeRadios, bindChips, appTheme, lookTitle, arrive, paint, themeHere, lookMode, parseHI, hiOk, app, ICONS } from "../ui.js";
 import { fmtIndex, STAT_SWITCHES } from "../model.js";
+import { wipe } from "../idb.js";
 import { KINDS_WORDS } from "./kinds.js";
 import { myLink } from "./people.js";
-import { refusalText } from "./home.js";
-import { keepPage } from "./mine.js";
+import { keepPage, setUnits } from "./mine.js";
+import { courses } from "./clubs.js";
 import { CLOTH, HAIR, STANCES, BLANK, swatchOf, parseLook, lookString } from "../avatar.js";
 
 const row = (href, icon, title, sub = "") => `<a href="${href}"><span class="lead">${ICONS[icon]}<div><div class="name">${esc(title)}</div>${sub ? `<div class="muted small">${sub}</div>` : ""}</div></span><span class="chev">›</span></a>`;
 
-export async function resyncNow() {
-  toast("Fetching everything…", 4000);
-  const n = await Y.resync();
-  toast(Y.sync.status === "error" ? `Could not fetch: ${Y.sync.error}` : `Fetched ${plural(n.rounds, "round")}, ${plural(n.players, "player")}, ${plural(n.leagues, "society", "societies")}`, 5000);
+/** Everything Hagolf keeps on this phone gone, and the app started again from the door. */
+async function clearPhone() {
+  await wipe();
+  history.replaceState(null, "", "#welcome");
   location.reload();
 }
 
 export function me(section) {
   if (section) return SECTIONS[section] ? SECTIONS[section]() : go("#me");
   const acct = A.account();
-  const st = Y.sync;
-  const syncWord = st.status === "off" ? "Not connected" : st.status === "error" ? "Sync problem" : st.status === "signedout" ? "Signed out" : st.status === "syncing" ? "Syncing…" : "Synced";
   const held = F.held();
   const keep = S.myKeep();
   const keepWord = !S.keepsAny(keep) ? "Simple: score only" : S.keepPreset(keep) === "all" ? "Advanced" : `Advanced: ${STAT_SWITCHES.filter(k => keep[k.key]).map(k => k.short).join(", ")}`;
@@ -38,19 +37,18 @@ export function me(section) {
     <div class="list">
       ${acct ? row("#me/golfer", "golf", "Your golfer", acct.look ? "How friends and societies see you" : "Initials for now: make one") : ""}
       ${row("#bag", "bag", "My bag", clubs ? `${plural(clubs, "club")} with distances` : "Your club distances, on every hole")}
-      ${acct ? row("#people", "people", "Friends", held.incoming.length ? `${plural(held.incoming.length, "request")} waiting` : `${plural(held.friends.length, "friend")}`) : ""}
+      ${acct ? row("#people", "people", "People", held.incoming.length ? `${plural(held.incoming.length, "request")} waiting` : `${plural(held.friends.length, "friend")}`) : ""}
       ${row("#me/keep", "chart", "Stats I keep", esc(keepWord))}
       ${acct ? row("#partners", "club", "Courses and companies", (acct.clubs || []).length ? esc(acct.clubs.map(c => c.name).join(", ")) : "Have a code? Use it here") : ""}
-      ${acct && acct.admin ? row("#admin", "settings", "Operator desk", "Partners and enquiries") : ""}
+      ${acct && acct.admin ? row("#admin", "settings", "Admin", "Course requests, look-ups, scans, partners") : ""}
     </div>
     <h2>Settings</h2>
     <div class="list">
-      ${row("#me/updates", "bell", "Notifications", N.pushState() === "granted" && S.state.settings.push ? "Push on" : "Push off")}
+      ${row("#me/updates", "bell", "Updates", N.pushState() === "granted" && S.state.settings.push ? "Push on" : "Push off")}
       ${row("#me/privacy", "shield", "Privacy", acct && acct.hidePublic ? "Initials on shared boards" : "")}
       ${row("#me/look", "sun", "Appearance", `${esc(lookTitle(appTheme()))} theme`)}
-      ${row("#me/courses", "flag", "Courses", `${S.courses().length} courses`)}
-      ${row("#me/data", "db", "Data and backup", "Export, import, download or delete")}
-      ${row("#me/backend", "settings", "Connection", `${syncWord}${st.lastPull ? " · " + st.lastPull.slice(11, 16) : ""}`)}
+      ${row("#me/courses", "flag", "Courses", "Ask for a club to be added or put right")}
+      ${acct ? row("#me/data", "db", "Your data", "Download it, or delete your account") : ""}
       ${row("#me/about", "info", "About Hagolf", `v${DATA.version.slice(4, 8)}.${DATA.version.slice(9)}`)}
     </div>
     ${acct ? `<div class="btnrow" style="margin-top:20px"><button class="btn" data-act="signout">${ICONS.logout} Sign out</button></div>` : ""}`,
@@ -58,8 +56,11 @@ export function me(section) {
   bind(async ev => {
     const b = ev.target.closest("[data-act=signout]");
     if (!b) return;
-    if (!await confirmSheet("Sign out?", signOutWords(), { label: "Sign out" })) return;
+    const v = await sheet({ title: "Sign out?", lead: `${signOutWords()} Removing everything from this phone takes all of that off it too; what reached the server stays with your account.`,
+      actions: [{ label: "Sign out", value: "ok", kind: "primary" }, { label: "Sign out and remove everything from this phone", value: "wipe", kind: "danger" }, { label: "Cancel", value: "no" }] });
+    if (v !== "ok" && v !== "wipe") return;
     await A.signOut();
+    if (v === "wipe") return clearPhone();
     go("#welcome");
   });
 }
@@ -91,7 +92,7 @@ function account() {
       <div class="linkbox">${esc(myLink())}</div>
       <button class="btn primary wide" type="submit" style="margin-top:14px">Save</button>
     </form>
-    <div class="btnrow"><button class="btn" data-act="mylink">${ICONS.link} Share my link</button><button class="btn" data-act="myqr">${ICONS.qr} My QR code</button></div>
+    <div class="btnrow"><button class="btn" data-act="mylink">${ICONS.link} Send my link</button><button class="btn" data-act="myqr">${ICONS.qr} My QR code</button></div>
     <h2>Your addresses</h2><div id="mailslot" class="list"><div><div class="muted small">Loading…</div></div></div>
     <div class="btnrow"><button class="btn" data-act="addmail">Add another address</button></div>
     <p class="muted small" style="margin:6px 4px 14px">A place in an event sent to any of these finds you. Nobody else sees them.</p>
@@ -224,7 +225,7 @@ function privacySettings() {
   sub("Privacy", `
     <div class="card"><label class="switch"><span>Keep me off shared boards<small>Initials instead of your name on any board or card that is not private.</small></span><input type="checkbox" id="hidepub" ${a.hidePublic ? "checked" : ""}></label></div>
     <div class="list">${row("#legal/privacy", "shield", "Privacy policy", "What is kept, who sees it, and your rights")}${row("#legal/terms", "info", "Terms")}</div>
-    <p class="muted small" style="margin:14px 4px">Blocked people are listed under Friends. Your data, and deleting your account, are under Data and backup.</p>`);
+    <p class="muted small" style="margin:14px 4px">Blocked people are listed under People. Your data, and deleting your account, are under Your data.</p>`);
   document.getElementById("hidepub").addEventListener("change", async ev => {
     try { await A.update({ hidePublic: ev.target.checked }); toast(ev.target.checked ? "You are initials on shared boards from now on" : "Your name is back on shared boards"); } catch (e) { toast(e.message, 5000); }
   });
@@ -235,14 +236,17 @@ function look() {
   sub("Appearance", `<p class="muted small" style="margin:4px 4px 10px">The look of the app itself, and of every poster and card it makes. A society that has picked its own wears that instead.</p>
     <h2>Light or dark</h2>
     <div class="segpick">${[["auto", "Like the phone"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button data-act="mode" data-v="${v}" class="${lookMode() === v ? "on" : ""}">${l}</button>`).join("")}</div>
+    <h2>Distances</h2>
+    <div class="segpick">${[["m", "Metres"], ["yd", "Yards"]].map(([v, l]) => `<button data-act="units" data-v="${v}" class="${S.units() === v ? "on" : ""}">${l}</button>`).join("")}</div>
     <h2>Text size</h2>
     <div class="segpick">${TEXT_SIZES.map(([v, l]) => `<button data-act="text" data-v="${v}" class="${(S.state.settings.textSize || 1) === v ? "on" : ""}">${l}</button>`).join("")}</div>
     <h2>Theme</h2>
     <div class="themes">${themeRadios("apptheme", appTheme().name)}</div>`);
   bindChips(app.querySelector(".themes"), v => { S.setSetting("theme", v); S.setSetting("themeChosen", true); paint(themeHere()); arrive(); toast("Saved"); });
   bind(ev => {
-    const b = ev.target.closest("[data-act=mode], [data-act=text]");
+    const b = ev.target.closest("[data-act=mode], [data-act=text], [data-act=units]");
     if (!b) return;
+    if (b.dataset.act === "units") { setUnits(b.dataset.v); return look(); }
     if (b.dataset.act === "text") S.setSetting("textSize", Number(b.dataset.v));
     else S.setSetting("mode", b.dataset.v);
     paint(themeHere());
@@ -250,95 +254,42 @@ function look() {
   });
 }
 
-// ---------------------------------------------------------------- courses
-// Courses are kept by Hagolf and arrive with the app and its syncs; a club that is missing is asked for, not typed in.
-function courses() {
-  sub("Courses", `<div class="card"><div class="muted small">${S.courses().length} courses on this phone. A club missing from the list? Play it as a course that is not on the list, and ask us to add it.</div></div>`);
-}
-
 // ---------------------------------------------------------------- data
 function data() {
-  const acct = A.account();
-  // seen here: Home and the score pad stop saying so
-  if (S.state.quarantine.length) S.setSetting("refusedSeen", S.state.quarantine[S.state.quarantine.length - 1].at);
-  const done = S.rounds().filter(r => r.status === "done");
-  // a round of an event that was called off went with the event: it is not this phone's to bring back
-  const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
-  sub("Data and backup", `
-    <div class="card"><div class="muted small">${S.players().length} players · ${S.rounds().length} rounds · ${S.leagues().length} societies${S.state.settings.lastExport ? ` · last export ${S.state.settings.lastExport.slice(0, 16).replace("T", " ")}` : ""}</div>
-      <div class="two"><button class="btn primary" data-act="export">Export backup</button><label class="btn">Import backup<input type="file" id="imp" accept="application/json,.json" hidden></label></div></div>
-    ${acct ? `<h2>Your account</h2><div class="card"><p class="muted small" style="margin:0 0 8px">Everything the account can see, as one file; or the account and everything that is its own, gone for good. Other people's records of you stay theirs, with your name taken off.</p>
-      <div class="two"><button class="btn" data-act="export-me">Download my data</button><button class="btn danger" data-act="erase-me">Delete my account</button></div></div>` : ""}
-    ${gone.length ? `<h2>Recently deleted</h2>
-    <div class="list">${gone.map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="restore" data-rid="${r.id}">Restore</button></div>`).join("")}</div>` : ""}
-    <h2>For the desktop kit</h2>
-    <p class="muted small" style="margin:-4px 4px 8px">A round as a tournament.yaml file for the desktop scripts.</p>
-    <div class="list">${done.slice(0, 20).map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="yaml" data-rid="${r.id}">tournament.yaml</button></div>`).join("") || `<div class="muted small">No finished rounds yet.</div>`}</div>
-    ${S.state.quarantine.length ? `<h2>Refused by the server</h2><div class="card"><div class="muted small">${S.state.quarantine.slice(-5).map(q => `${esc(q.table)} · ${esc(refusalText(q.reason))}`).join("<br>")}</div><button class="btn small danger" data-act="clear-q" style="margin-top:8px">Clear this list</button></div>` : ""}`);
+  if (!A.account()) return go("#me");
+  sub("Your data", `<div class="card"><p class="muted small" style="margin:0 0 8px">Download: everything your account can see, as one file. Delete: the account and everything that is its own, gone for good, and Hagolf's copy on this phone with it. Other people's records of you stay theirs, with your name taken off.</p>
+    <div class="two"><button class="btn" data-act="export-me">Download my data</button><button class="btn danger" data-act="erase-me">Delete my account</button></div></div>`);
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
-    const act = b.dataset.act;
-    if (act === "export") { await saveFiles([new File([S.exportJSON()], `hagolf-backup-${S.today()}.json`, { type: "application/json" })], "Hagolf backup"); return data(); }
-    if (act === "yaml") { const r = S.getRound(b.dataset.rid); return saveFiles([new File([S.toYAML(r)], `${slugFile(r.name).toLowerCase()}-tournament.yaml`, { type: "text/plain" })], r.name); }
-    if (act === "restore") { S.restoreRound(b.dataset.rid); toast("Restored on every phone"); return data(); }
-    if (act === "clear-q") { S.state.quarantine = []; S.save(); return data(); }
-    if (act === "export-me") {
+    if (b.dataset.act === "export-me") {
       try { const d = await A.api("/account/export"); await saveFiles([new File([JSON.stringify(d, null, 1)], `hagolf-${d.exported.slice(0, 10)}.json`, { type: "application/json" })], "My Hagolf data"); } catch (e) { toast(e.message, 5000); }
       return;
     }
-    if (act === "erase-me") {
-      const word = await promptSheet("Delete your account?", "Your rounds, your address book and what you bought go, on every phone, for good. A card somebody else played on passes to them. Other people's records of you stay theirs, with your name taken off. Type DELETE to confirm.", { placeholder: "DELETE", label: "Delete my account" });
-      if (word === null) return;
-      try { await A.api("/account/erase", { confirm: word }); A.forget(); toast("Your account is gone. What is on this phone stays until you clear it.", 6000); go("#welcome"); }
-      catch (e) { toast(e.message, 6000); }
-    }
-  });
-  document.getElementById("imp").addEventListener("change", async ev => {
-    const f = ev.target.files[0];
-    if (!f) return;
-    try { const res = S.importJSON(await f.text()); toast(`Imported: ${plural(res.added, "record")} added or updated`, 5000); data(); } catch (err) { toast(err.message, 5000); }
-  });
-}
-
-// ---------------------------------------------------------------- the connection
-function backend() {
-  const cfg = Y.config() || { url: "", anonKey: "", label: "" };
-  const st = Y.sync;
-  const status = st.status === "off" ? "Not connected" : st.status === "error" ? `Problem: ${st.error}` : st.status === "syncing" ? "Syncing…" : `Synced with ${cfg.label || "the backend"}${st.lastPull ? " · last check " + st.lastPull.slice(11, 16) : ""}`;
-  sub("Connection", `
-    <div class="card"><div class="row"><div><div class="name">${esc(status)}</div><div class="muted small">Your rounds and societies live on the backend and follow your account to any phone.</div></div><button class="btn small" data-act="sync-now">Sync now</button></div>
-      <div class="btnrow"><button class="btn small" data-act="resync">Fetch everything again</button>${DATA.sync && !Y.isDefault() ? `<button class="btn small" data-act="sync-default">Back to the built-in connection</button>` : ""}</div></div>
-    <details class="card foldrow"><summary>Point this phone at another backend</summary>
-      <p class="muted small">Only for somebody running their own Hagolf backend.</p>
-      <form id="syncf">
-        <label>Address<input name="url" value="${esc(cfg.url)}" placeholder="https://hagolf.….workers.dev" autocapitalize="off" autocorrect="off"></label>
-        <label>Key<input name="anonKey" value="${esc(cfg.anonKey)}" autocapitalize="off" autocorrect="off"></label>
-        <label>Name<input name="label" value="${esc(cfg.label || "")}" placeholder="e.g. Hagolf"></label>
-        <button class="btn primary wide" type="submit" style="margin-top:12px">Test and save</button></form></details>`);
-  document.getElementById("syncf").addEventListener("submit", async ev => {
-    ev.preventDefault();
-    const c = { url: ev.target.url.value.trim(), anonKey: ev.target.anonKey.value.trim(), label: ev.target.label.value.trim() };
-    if (!c.url && !c.anonKey) { Y.setConfig(null); toast("Sync switched off on this phone"); return backend(); }
-    if (!c.url.startsWith("http") || !c.anonKey) return toast("Both the address and the key are needed");
-    try { await Y.test(c); } catch (err) { return toast(`Could not connect: ${err.message}`, 6000); }
-    Y.setConfig(DATA.sync && c.url === DATA.sync.url && c.anonKey === DATA.sync.anonKey ? null : c);
-    toast("Connected"); backend();
-  });
-  bind(async ev => {
-    const b = ev.target.closest("[data-act]");
-    if (!b) return;
-    if (b.dataset.act === "sync-now") { await Y.pushAndPull(); toast(Y.sync.status === "error" ? `Sync problem: ${Y.sync.error}` : "Synced"); backend(); }
-    if (b.dataset.act === "resync") await resyncNow();
-    if (b.dataset.act === "sync-default") { Y.setConfig(null); backend(); }
+    if (b.dataset.act !== "erase-me") return;
+    const word = await promptSheet("Delete your account?", "Your rounds, your address book, your course requests and everything else that is your account's go, on every phone, for good, and so does everything Hagolf keeps on this phone. A card somebody else played on passes to them. A society you run passes to another organiser, or to its longest-standing member if it has none; one with nobody else in it closes. Other people's records of you stay theirs, with your name taken off. Type DELETE to confirm.", { placeholder: "DELETE", label: "Delete my account" });
+    if (word === null) return;
+    try { await A.api("/account/erase", { confirm: word }); } catch (e) { return toast(e.message, 6000); }
+    A.forget();
+    clearPhone();
   });
 }
 
 function about() {
+  const st = Y.sync;
+  const synced = st.status === "error" ? `Not synced: ${st.error}` : st.status === "syncing" ? "Syncing…" : st.status === "signedout" ? "Signed out" : st.status === "off" ? "Not connected" : `Synced${st.lastPull ? ` at ${new Date(st.lastPull).toTimeString().slice(0, 5)}` : ""}`;
   sub("About", `<div class="prose"><p><b>Hagolf</b> scores a round on the phone, keeps societies with the people you play with, and makes the posters and player cards, in any look.</p>
     <p>Version ${esc(DATA.version)} · ${S.courses().length} courses · ${DATA.themes.length} themes.</p>
-    <p>Handicaps follow the World Handicap System: course handicap from index, slope and rating, strokes by stroke index, Stableford against net par. Check a course's rating against the card in the clubhouse before a competition.</p></div>
+    <p>Handicaps follow the World Handicap System: course handicap from index, slope and rating, strokes by stroke index, Stableford against net par. Check a course's rating against the card in the clubhouse before a competition.</p>
+    <p>Questions, or anything about your data: <a href="mailto:privacy@hagolf.app">privacy@hagolf.app</a>.</p></div>
+    <div class="card"><div class="row"><div class="name">${esc(synced)}</div><button class="btn small" data-act="sync-now">Sync now</button></div></div>
     <div class="list">${row("#legal/privacy", "shield", "Privacy policy")}${row("#legal/terms", "info", "Terms")}</div>`);
+  bind(async ev => {
+    if (!ev.target.closest("[data-act=sync-now]")) return;
+    await Y.pushAndPull();
+    toast(Y.sync.status === "error" ? `Sync problem: ${Y.sync.error}` : "Synced");
+    about();
+  });
 }
 
-const SECTIONS = { account, golfer: () => golfer(), updates: updatesSettings, privacy: privacySettings, look, scoring: () => go("#me/keep"), keep: keepPage, courses, data, club: () => go("#partners"), backend, about };
+const SECTIONS = { account, golfer: () => golfer(), updates: updatesSettings, privacy: privacySettings, look, scoring: () => go("#me/keep"), keep: keepPage, courses, data, club: () => go("#partners"), about };

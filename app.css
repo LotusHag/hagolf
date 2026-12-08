@@ -270,6 +270,8 @@ input[type=radio]:checked { border-color: var(--green); background: var(--green)
 input[type=radio]:focus { outline: 2px solid var(--green); outline-offset: 2px; }
 input::placeholder { color: var(--ink3); opacity: .8; font-weight: 400; }
 .search { margin: 6px 0 10px; font-size: 1rem; border-radius: var(--r-s); padding-left: 40px; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237A877E' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 14px 50% / 18px no-repeat; }
+#unl { margin-top: 16px; }
+.search + #unl { margin: 0 0 12px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
 .two > label { min-width: 0; }
 .two > label input { min-width: 0; }
@@ -531,6 +533,9 @@ input.efv.hi { text-align: center; font-weight: 600; }
 .sval { flex: 0 0 96px; min-height: 52px; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line);
   background: var(--card2); display: grid; place-items: center; padding: 0; }
 .sval .mk { width: 38px; height: 38px; font-size: 1.4375rem; }
+.pkrow { display: flex; justify-content: flex-end; margin-top: 6px; }
+.pkrow .linkish { font-size: 0.8125rem; padding: 2px 0; }
+.pkrow .linkish[aria-pressed="true"] { color: var(--pick); }
 
 /* the extras, on the same stepper as the score so one hand learns one control; smaller, because they are
    the second question on the hole and never the first */
@@ -1386,8 +1391,12 @@ a.dayl:active { color: var(--green); }
 .fmtgrid.rows { grid-template-columns: 1fr; gap: 8px; }
 .fmtgrid.rows .fmttile { min-height: 72px; }
 
-.optline { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin: 8px 0 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: none; color: var(--ink2); font-size: 0.875rem; text-align: left; cursor: pointer; }
-.optline span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.optbox { margin: 8px 0 4px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.optbox > * { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin: 0; padding: 12px 14px; border: 0; background: none; color: var(--ink2); font: inherit; font-size: 0.875rem; text-align: left; text-wrap: pretty; }
+.optbox > * + * { border-top: 1px solid var(--line); }
+.optbox > :first-child { color: var(--ink); font-weight: 600; }
+.optbox > button { cursor: pointer; }
+.optbox > button:active { background: var(--card2); }
 .efield.statswho { margin: 12px 0 14px; }
 .card.who, .card.team { padding: 12px 14px; display: grid; gap: 10px; }
 .whotop { display: flex; align-items: flex-end; gap: 10px; }
@@ -1485,7 +1494,6 @@ button.dblock.tblock { cursor: pointer; }
 .planlines { margin: 0 0 14px; padding-left: 1.2em; color: var(--ink3); font-size: 0.875rem; text-wrap: pretty; }
 .planlines li.this { color: var(--ink); font-weight: 600; }
 .stagesheet .pickline { margin-top: 18px; }
-.newevent:not(:has(input[name=major]:checked)) .lastday { display: none; }
 .stagesheet .ontop, .stagesheet .pairs, .stagesheet .insize { display: none; }
 .stagesheet:has(input[name=fmt][value=groupmatch]:checked) .insize { display: block; }
 .stagesheet:has(input[name=link][value=places]:checked) .ontop { display: block; }

@@ -42,7 +42,7 @@ export const originOf = () => origin;
 export { originOf as origin };
 
 async function call(path, body, extra = {}, method = body === undefined ? "GET" : "POST") {
-  if (!origin) throw new Error("This phone is not connected to a backend.");
+  if (!origin) throw new Error("This phone is not connected to Hagolf's server.");
   const res = await fetch(`${origin}${path}`, {
     method,
     headers: { "content-type": "application/json", ...extra },

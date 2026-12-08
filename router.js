@@ -23,7 +23,8 @@ import { me } from "./screens/me.js";
 import { scan } from "./screens/course.js";
 import { board, card } from "./screens/public.js";
 import { privacy, terms } from "./screens/legal.js";
-import { partners, partner, admin, redeem } from "./screens/partner.js";
+import { partners, partner, redeem } from "./screens/partner.js";
+import { admin } from "./screens/admin.js";
 import { event, newEvent } from "./screens/event.js";
 import { series, eventLink } from "./screens/series.js";
 import { addEmailLink } from "./screens/me.js";
@@ -33,7 +34,7 @@ const screens = { home, welcome, signin, join, add, you, get: getApp, j: joinCar
   legal: which => (which === "terms" ? terms() : privacy()) };
 
 const OPEN_SCREENS = ["welcome", "signin", "board", "card", "join", "add", "you", "legal", "get", "live", "j", "ev"];
-// what a course, a company or the operator runs from a laptop: past the door in any browser, signing in on the page itself
+// what a course, a company or an admin runs from a laptop: past the door in any browser, signing in on the page itself
 const WEB_SCREENS = ["partner", "admin", "redeem"];
 export const gated = () => Y.enabled() && !A.signedIn();
 

@@ -30,7 +30,7 @@ function tiles(p) {
   const a = A.account();
   const hi = a && a.hi !== null && a.hi !== undefined ? a.hi : null;
   const tile = (big, small) => `<div><b class="num">${big}</b><small>${small}</small></div>`;
-  return `<div class="mecard"><div class="stats">${hi !== null ? tile(fix(hi), "hcp") : ""}${tile(fix(p.avgPts), "avg pts")}${tile(p.bestPts, "best")}${tile(p.played, plural(p.played, "round").split(" ")[1])}</div></div>`;
+  return `<div class="mecard"><div class="stats">${hi !== null ? tile(fix(hi), "index") : ""}${tile(fix(p.avgPts), "avg pts")}${tile(p.bestPts, "best")}${tile(p.played, plural(p.played, "round").split(" ")[1])}</div></div>`;
 }
 
 /** The rounds of mine these numbers leave out, and why: a round played with no index is not silently missing. `none`: nothing is counted yet. */
@@ -114,24 +114,36 @@ function roundsList() {
       ${val}</a>`;
   };
   const list = shown.filter(hit);
+  // a round of an event that was called off went with the event: it is not this phone's to bring back
+  const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
   page("Stats", `
     ${tabRow("rounds")}
     ${open.length ? `<h2>Playing now</h2>${open.map(nowCard).join("")}` : ""}
     <div class="filter mini"><button data-act="rf" data-v="all" class="${f === "all" ? "on" : ""}">All</button><button data-act="rf" data-v="mine" class="${f === "mine" ? "on" : ""}">Mine</button><button data-act="rf" data-v="shared" class="${f === "shared" ? "on" : ""}">Shared</button></div>
     ${finished.length > 6 ? `<input id="q" class="search" placeholder="Search by date, course or player" value="${esc(ui.search || "")}" autocomplete="off">` : ""}
-    ${list.length ? `<div class="rows rlist">${list.map(row).join("")}</div>` : (finished.length ? `<p class="muted center small">Nothing here.</p>` : emptyState("golf", "No rounds yet", "Press Play, or scan an old paper card."))}`,
+    ${list.length ? `<div class="rows rlist">${list.map(row).join("")}</div>` : (finished.length ? `<p class="muted center small">Nothing here.</p>` : emptyState("golf", "No rounds yet", "Press Play, or scan an old paper card."))}
+    ${gone.length ? `<h2>Recently deleted</h2>
+    <div class="list">${gone.map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="restore" data-rid="${r.id}">Restore</button></div>`).join("")}</div>` : ""}`,
     { back: "", tabs: "stats", actions: `<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>` });
   const qEl = document.getElementById("q");
   if (qEl) qEl.addEventListener("input", () => { ui.search = qEl.value; const y = scrollPos(); roundsList(); scrollAt(y); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   bind(ev => {
     const b = ev.target.closest("[data-act=rf]");
     if (b) { ui.roundsFilter = b.dataset.v; return roundsList(); }
+    const rs = ev.target.closest("[data-act=restore]");
+    if (rs) { S.restoreRound(rs.dataset.rid); toast("Restored on every phone"); return roundsList(); }
     const t = ev.target.closest("[data-act=stab]");
     if (t) go(t.dataset.t === "rounds" ? "#stats/rounds" : t.dataset.t === "scoring" ? "#stats" : `#stats/t/${t.dataset.t}`);
   });
 }
 
 // ---------------------------------------------------------------- my bag
+/** Metres or yards, for the bag and every hole's length; kept on the account so another phone follows. */
+export function setUnits(v) {
+  S.setSetting("units", v);
+  if (A.signedIn()) A.update({ units: v }).catch(() => {});
+}
+
 export function bagPage() {
   const clubs = S.bag();
   const u = S.units();
@@ -147,7 +159,7 @@ export function bagPage() {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;
-    if (act === "units") { S.setSetting("units", b.dataset.v); if (A.signedIn()) A.update({ units: b.dataset.v }).catch(() => {}); return bagPage(); }
+    if (act === "units") { setUnits(b.dataset.v); return bagPage(); }
     if (act === "starter") { S.STARTER_BAG.forEach((club, i) => S.saveClub({ club, sort: i })); return bagPage(); }
     if (act === "add") { await clubSheet(null); return bagPage(); }
     if (act === "edit") { await clubSheet(clubs.find(c => c.club_id === b.dataset.id)); return bagPage(); }

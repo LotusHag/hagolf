@@ -8,7 +8,7 @@ import * as Y from "../sync.js";
 import { page, bind, esc, go, toast, firstName, fmtDate, ago, ordinal, courseBy, courseTitle, ICONS, emptyState, resumeHash } from "../ui.js";
 
 const ICON_OF = { round_added: "card", round_shared: "card", card_public: "link", league_invite: "mail", league_joined: "users", league_round: "trophy",
-  claim_made: "shield", friend_request: "friend", friend_accepted: "people", contact_linked: "people", friends_stats: "chart", round_seated: "golf", event_draw: "flag" };
+  claim_made: "shield", friend_request: "friend", friend_accepted: "people", contact_linked: "people", friends_stats: "chart", round_seated: "golf", event_draw: "flag", course_request: "flag" };
 
 /** Where tapping a line goes. */
 function hrefOf(n) {
@@ -18,6 +18,7 @@ function hrefOf(n) {
   if (["league_joined", "league_round", "claim_made"].includes(n.kind)) return n.league_id ? `#league/${n.league_id}` : null;
   if (["friend_request", "friend_accepted", "contact_linked"].includes(n.kind)) return n.account_id ? `#person/${n.account_id}` : null;
   if (n.kind === "friends_stats") return "#people";
+  if (n.kind === "course_request") return "#me/courses";
   if (["event_spot_given", "event_taken"].includes(n.kind)) return `#series/${encodeURIComponent(String(n.ref).split("|")[0])}`;
   return null;
 }
@@ -44,6 +45,9 @@ function textOf(n) {
       return `${esc(n.name || "Your event")}${n.date ? `, ${esc(fmtDate(n.date))}` : ""}: you're off ${p.time ? `at <b>${esc(p.time)}</b> ` : ""}from the ${ordinal(hole)}${(p.with || []).length ? ` with ${esc(p.with.map(firstName).join(", "))}` : ""}`; }
     case "event_spot": return `<b>${esc((n.payload || {}).by || who)}</b> sent you a place in <b>${esc((n.payload || {}).event || "an event")}</b>`;
     case "event_spot_given": return `<b>${who}</b> put you in <b>${esc((n.payload || {}).event || "an event")}</b>`;
+    case "course_request": { const p = n.payload || {}, club = `<b>${esc(p.club || "your club")}</b>`;
+      const said = p.status === "done" ? (p.kind === "update" ? `${club} is put right` : `${club} is on the list now`) : p.status === "declined" ? `We could not take on ${club}` : `About ${club}`;
+      return `${said}${p.reply ? `: “${esc(p.reply)}”` : ""}`; }
     case "event_taken": return `<b>${esc((n.payload || {}).name || who)}</b> took a place in <b>${esc((n.payload || {}).event || "your event")}</b>`;
     default: return esc(n.kind);
   }

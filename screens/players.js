@@ -7,13 +7,14 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
 import * as Mo from "../model.js";
-import { page, bind, esc, go, ui, toast, plural, firstName, courseTitle, courseBy, noCourse, parseHI, hiOk, confirmSheet, promptSheet, sheet, teeColor, shareLink, qrHtml, fmtDate, avatar , roundName} from "../ui.js";
+import { page, bind, esc, go, ui, toast, plural, firstName, courseBy, noCourse, parseHI, hiOk, confirmSheet, promptSheet, sheet, teeColor, shareLink, qrHtml, fmtDate, avatar, roundName, roundWhere } from "../ui.js";
 import { handicapFor, scratchFor, fmtHcp, fmtIndex } from "../model.js";
 import { brandField } from "./partner.js";
 import { formatLabel } from "./home.js";
 import { readsMatches, isMajors } from "./formats.js";
 import { runsIt } from "./league.js";
 import { runsCard, runsEventCard, fixtureCard, lockedCard } from "./event.js";
+import { teeFor } from "../flights.js";
 
 /**
  * Giving up on a round: it is thrown away everywhere, so only whoever runs the card is offered it. A golfer on
@@ -25,7 +26,7 @@ export function dropBtn(r) {
   return `<p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop-round" data-rid="${r.id}">${r.status === "done" ? "Delete this round" : "Discard this round"}</button></p>`;
 }
 
-// no question first: Undo is right there, and Me › Data and backup brings it back for 30 days after that
+// no question first: Undo is right there, and Recently deleted at the foot of Stats › Rounds brings it back for 30 days after that
 export function dropRound(rid) {
   const r = S.getRound(rid);
   if (!r) return go("#home");
@@ -102,21 +103,13 @@ function matchLine(r, c, g = 0) {
 
 const scrambleMatch = f => String(f || "").startsWith("scramblematch");
 
-/** One choice inside a way of playing, as radio rows; each row is the format it turns the card into. */
-const pickRows = (name, fmt, rows) => `<div class="card radios">${rows.map(([k, label, sub]) =>
-  `<label class="radiorow"><input type="radio" name="${name}" data-act="variant" value="${k}" ${fmt === k ? "checked" : ""}><span><b>${label}</b><small>${sub}</small></span></label>`).join("")}</div>`;
-
-/** Strokes or points: the one thing left to choose inside match play or a scramble once the card is open. */
-function variantPick(fmt) {
-  const vs = scrambleMatch(fmt);
-  if (sidedMatch(fmt) || vs) {
-    const [s, p] = vs ? ["scramblematch", "scramblematchpts"] : ["match", "matchpts"];
-    return `<h2>Each hole goes to</h2>${pickRows("basis", fmt, [[s, "Fewest strokes", "the lower score wins the hole"],
-      [p, "Most Stableford points", "points against par; two blow-ups halve the hole"]])}`;
-  }
-  if (!Mo.isTeamFormat(fmt)) return "";
-  return `<h2>Ranked on</h2>${pickRows("score", fmt, [["scramble", "Net strokes", "the lowest net score wins"], ["scramblepts", "Stableford points", "the most points wins"]])}`;
-}
+/** Strokes or points inside a way of playing, under Options: each row is the format it turns the card into, the first the one a card starts on. */
+const HOLES_ON = ["Fewest strokes", "the lower score wins the hole"], HOLES_PTS = ["Most Stableford points", "points against par; two blow-ups halve the hole"];
+const VARIANTS = {
+  match: ["Each hole goes to", [["match", ...HOLES_ON], ["matchpts", ...HOLES_PTS]]],
+  scramble: ["Ranked on", [["scramble", "Net strokes", "the lowest net score wins"], ["scramblepts", "Stableford points", "the most points wins"]]],
+  scramblematch: ["Each hole goes to", [["scramblematch", ...HOLES_ON], ["scramblematchpts", ...HOLES_PTS]]],
+};
 
 /** Whether this match counts for each society that has a table for match play; a society day card always does. */
 function countsPick(r) {
@@ -128,15 +121,19 @@ function countsPick(r) {
     <span><b>${esc(g.name)}</b><small>${on.has(g.id) ? "in its match play and Elo tables" : "a friendly: this society never sees it"}</small></span></label>`).join("")}</div>`;
 }
 
-/** Whose putts, fairways and the rest this card keeps, in one row; "Me" only when I have a seat on it. */
-export function statsPick(r, inSheet = false) {
+/** Whose putts, fairways and the rest this card keeps, in one row of a sheet; "Me" only when I have a seat on it. */
+export function statsPick(r) {
   const who = S.cardStatsWho(r), seats = S.statsSeats(r);
   const ws = [["off", "Nobody"], ...(S.mySeat(r) ? [["me", "Me"]] : []), ["all", seats.length === r.entries.length ? "Everyone" : "My group"]];
   return `<div class="efield statswho"><span class="flab">Putts, fairways and the rest for</span><div class="eseg">${ws.map(([w, label]) =>
-    `<button ${inSheet ? `data-sheet="stats-${w}"` : `data-act="statswho" data-w="${w}"`} class="${who === w ? "on" : ""}" aria-pressed="${who === w}">${label}</button>`).join("")}</div></div>`;
+    `<button data-sheet="stats-${w}" class="${who === w ? "on" : ""}" aria-pressed="${who === w}">${label}</button>`).join("")}</div></div>`;
 }
 
 // ---------------------------------------------------------------- the screen
+/** Whether a card's course can still be put right: nothing scored, and not a card a society, an event or a fixture made for its course. */
+export const courseSwaps = r => !r.leagueId && !r.eventId && !r.event && !fixtureCard(r) && !(courseBy(r.course) || { unlisted: true }).unlisted
+  && [...r.entries, ...r.removed].every(e => e.scores.every(v => v === null));
+
 export function players(rid, only = 0, keep = false) {
   const r = S.getRound(rid);
   if (!r) return go("#home");
@@ -178,7 +175,7 @@ export function players(rid, only = 0, keep = false) {
   let rows;
   if (sidedMatch(fmt)) {
     const a = people.filter(e => e.side === "A"), b = people.filter(e => e.side === "B"), none = people.filter(e => e.side !== "A" && e.side !== "B");
-    rows = `${g || fixtureCard(r) ? "" : variantPick(fmt) + countsPick(r)}
+    rows = `${g || fixtureCard(r) ? "" : countsPick(r)}
       ${none.length ? none.map(row).join("") : ""}
       <h2>Side A</h2>${a.map(row).join("") || `<p class="muted small">Nobody yet.</p>`}
       <h2>Side B</h2>${b.map(row).join("") || `<p class="muted small">Nobody yet.</p>`}
@@ -196,7 +193,7 @@ export function players(rid, only = 0, keep = false) {
           ${locked ? "" : free.map(m => `<button class="pchip" data-act="toteam" data-tid="${esc(t.playerId)}" data-pid="${esc(m.playerId)}"><span><span class="plus">+</span>${esc(m.name)}</span></button>`).join("")}</div></div>`;
     const sided = ["A", "B"].map(sd => `<h2>Side ${sd}</h2>${teams.filter(t => t.side === sd).map(card).join("")}`).join("");
     const stray = teams.filter(t => t.side !== "A" && t.side !== "B");
-    rows = `${g || fixtureCard(r) ? "" : variantPick(fmt) + countsPick(r)}${people.map(row).join("")}
+    rows = `${g || fixtureCard(r) ? "" : countsPick(r)}${people.map(row).join("")}
       ${vs ? `${sided}${stray.length ? `<h2>Not in the match</h2>${stray.map(card).join("")}` : ""}` : `<h2>Teams</h2>${teams.map(card).join("")}`}
       ${g || locked ? "" : `<div class="btnrow">${vs ? "" : `<button class="btn" data-act="newteam">+ Team</button>`}${people.length >= 2 ? `<button class="btn" data-act="autoteams">Make teams for me</button>` : ""}</div>`}
       ${vs && teams.some(t => t.members.length) ? matchLine(r, c, g) : ""}
@@ -205,7 +202,9 @@ export function players(rid, only = 0, keep = false) {
   // the server keeps a fixture's tees, start holes and ratings as the society set them: said, not silently put back
   if (fixed && !g) rows = `<p class="muted small">${FIXED_WHY}</p>${rows}`;
 
-  const opts = [formatLabel(fmt), courseTitle(c), r.date === S.today() ? "today" : fmtDate(r.date), r.allowance !== 100 && !match ? `${r.allowance}%` : "", lg.length ? `counts: ${lg.map(g => g.name).join(", ")}` : ""].filter(Boolean).join(" · ");
+  const opts = [formatLabel(fmt), r.date === S.today() ? "today" : fmtDate(r.date), r.allowance !== 100 && !match ? `${r.allowance}%` : "", lg.length ? `counts: ${lg.map(g => g.name).join(", ")}` : ""].filter(Boolean).join(" · ");
+  // the course on a line of its own, whole: tapped, Where? again, to put this same card on the club meant
+  const where = courseSwaps(r) ? `<button data-act="course" aria-label="Change the course: ${esc(roundWhere(r))}"><span>${esc(roundWhere(r))}</span><span class="chev">›</span></button>` : `<p>${esc(roundWhere(r))}</p>`;
   const ready = sidedMatch(fmt) ? people.some(e => e.side === "A") && people.some(e => e.side === "B")
     : Mo.isTeamFormat(fmt) && !scrambleMatch(fmt) ? r.entries.some(e => e.role === "team" && inG(e) && e.members.length)
     : scrambleMatch(fmt) ? ["A", "B"].every(sd => r.entries.some(e => e.role === "team" && inG(e) && e.side === sd && e.members.length)) && !r.entries.some(e => e.role === "team" && inG(e) && e.side !== "A" && e.side !== "B" && e.members.length)
@@ -217,8 +216,7 @@ export function players(rid, only = 0, keep = false) {
     <p class="muted small">${guest ? "Check everyone is here, then tee off." : "Check everyone's index and tee, then tee off."}</p>
     ${rows || `<p class="muted center small">Nobody in this group.</p>`}`
     : `
-    ${fixtureCard(r) ? `<p class="optline"><span>${esc(opts)}</span></p>` : `<button class="optline" data-act="options"><span>${esc(opts)}</span><span class="chev">›</span></button>`}
-    ${statsPick(r)}
+    <div class="optbox">${where}${fixtureCard(r) ? `<p>${esc(opts)}</p>` : `<button data-act="options"><span>${esc(opts)}</span><span class="chev">›</span></button>`}</div>
     ${rows || `<p class="muted center small">Nobody yet.</p>`}
     ${(r.eventId && !runsEventCard(r)) || fixtureCard(r) ? "" : `<div class="btnrow"><button class="btn" data-act="add">+ Add player</button>${runsEventCard(r) ? `<button class="btn" data-act="invite">Invite to this card</button>` : ""}</div>`}
     ${dropBtn(r)}`,
@@ -237,7 +235,7 @@ export function players(rid, only = 0, keep = false) {
       return go(`#score/${r.id}/${S.holeOf(r)}`);
     }
     if (act === "drop-round") return dropRound(rid);
-    if (act === "statswho") { S.setCardStats(r, b.dataset.w); return players(rid, only, true); }
+    if (act === "course") return go(`#new/swap/${rid}`);
     // a society fixture's format, name and day are the fixture's, set on the society's site
     if (act === "options") { if (!fixtureCard(r)) await optionsSheet(r, c); return players(rid, only, true); }
     if (act === "add") { if (!fixtureCard(r)) await addSheet(r, c); return players(rid, only, true); }
@@ -261,13 +259,11 @@ export function players(rid, only = 0, keep = false) {
   document.querySelector("main").addEventListener("change", ev => {
     const el = ev.target.closest("[data-act]");
     if (!el) return;
-    if (el.dataset.act === "variant" && fixtureCard(r)) return players(rid, only, true);
-    if (el.dataset.act === "variant") { r.format = el.value; S.state.settings.lastFormat = r.format; S.saveRound(r); return players(rid, only, true); }
     if (el.dataset.act === "counts") { S.setLeagueRound(el.dataset.g, r.id, el.checked); return players(rid, only, true); }
     if (el.dataset.act === "hi") {
       const e = r.entries.find(x => x.playerId === el.dataset.i);
       if (!e || !hiFree(e)) return players(rid, only, true);
-      if (!setTypedHi(r, e, el.value)) { el.value = hiShown(e); return toast("Handicap index between +10 and 54, e.g. 18,4; empty for none"); }
+      if (!setTypedHi(r, e, el.value)) { el.value = hiShown(e); return toast(`${HI_RANGE}; empty for none`); }
       teamsChanged(r, c); players(rid, only, true);
     }
     if (el.dataset.act === "teamch") {
@@ -319,6 +315,8 @@ async function optionsSheet(r, c) {
   const v = await sheet({ title: "This round", body: `<form id="optf">
       ${Mo.PLAY_GROUPS.filter(g => g.kinds.length).map(g => `<p class="pickline">${esc(g.label)}</p><div class="card radios">${g.kinds.map(f =>
         `<label class="radiorow"><input type="radio" name="fmt" value="${f.key}" ${tile === f.key ? "checked" : ""}><span><b>${esc(f.label)}</b><small>${esc(f.blurb)}</small></span></label>`).join("")}</div>`).join("")}
+      ${Object.entries(VARIANTS).map(([k, [head, rows]]) => `<div data-variant="${k}" ${tile === k ? "" : "hidden"}><p class="pickline">${head}</p><div class="card radios">${rows.map(([f, label, sub], i) =>
+        `<label class="radiorow"><input type="radio" name="v-${k}" value="${f}" ${(tile === k ? r.format === f : !i) ? "checked" : ""}><span><b>${label}</b><small>${sub}</small></span></label>`).join("")}</div></div>`).join("")}
       <label>Name<input name="name" maxlength="80" value="${esc(r.name)}"></label>
       <div class="two"><label>Date<input name="date" type="date" value="${esc(r.date || "")}"></label>
       ${Mo.isMatchFormat(r.format) ? "" : `<label>Allowance<select name="allow">${[100, 95, 90, 85, 75].map(a => `<option value="${a}" ${Number(r.allowance) === a ? "selected" : ""}>${a}%</option>`).join("")}</select></label>`}</div>
@@ -327,15 +325,17 @@ async function optionsSheet(r, c) {
     </form>`,
     actions: [{ label: "Done", value: "ok", kind: "primary" }],
     onOpen: el => {
-      el.querySelectorAll(".fmttile input").forEach(i => i.addEventListener("change", () => el.querySelectorAll(".fmttile").forEach(t => t.classList.toggle("on", t.querySelector("input").checked))));
-      el.addEventListener("change", () => { window.__opt = new FormData(el.querySelector("#optf")); });
+      el.addEventListener("change", () => {
+        window.__opt = new FormData(el.querySelector("#optf"));
+        el.querySelectorAll("[data-variant]").forEach(d => { d.hidden = d.dataset.variant !== window.__opt.get("fmt"); });
+      });
       window.__opt = new FormData(el.querySelector("#optf"));
     } });
   const f = window.__opt;
   window.__opt = null;
   if (v !== "ok" || !f) return;
-  const fmt = f.get("fmt") || tile;
-  if (fmt !== tile) r.format = fmt;
+  const kind = f.get("fmt") || tile;
+  r.format = f.get(`v-${kind}`) || (kind === tile ? r.format : kind);
   r.name = String(f.get("name") || "").trim().slice(0, 80) || r.name;
   r.date = f.get("date") || r.date;
   if (f.get("allow") !== null) r.allowance = Number(f.get("allow")) || 100;
@@ -353,20 +353,27 @@ async function optionsSheet(r, c) {
 }
 
 // ---------------------------------------------------------------- adding people
+const HI_RANGE = "Handicap index between +10 and 54, e.g. 18,4";
+/** The index to seat someone off: a number, null to go on without one (the card plays them off 54), false when cancelled. */
 async function askIndex(name) {
-  const v = await promptSheet(`${firstName(name)}'s handicap index`, "For example 18,4 or +2.1.", { placeholder: "18,4", inputmode: "decimal", label: "Add" });
-  if (v === null) return null;
-  const hi = parseHI(v);
-  if (!hiOk(hi)) { toast("Handicap index between +10 and 54, e.g. 18,4"); return null; }
-  return hi;
+  const v = await promptSheet(`${firstName(name)}'s handicap index`, "For example 18,4 or +2.1. None yet? Leave it empty: they play off 54 on this card.",
+    { placeholder: "18,4", inputmode: "decimal", label: "Add", check: t => Number.isNaN(typedHi(t)) ? HI_RANGE : null });
+  return v === null ? false : typedHi(v);
 }
 
-function seat(r, c, p, hi, accountId, theirs = false) {
+/** The most a handicap index can be (WHS): what a card plays somebody off when nobody knows theirs. */
+const NO_INDEX = 54;
+/** A seat on the card, on the tee they last played that the course rates for them, and off 54 when no index is known: on the card only. */
+export function seat(r, c, p, hi, accountId, theirs = false) {
   const tees = Object.keys(c.tees);
   const people = r.entries.filter(e => e.role !== "team");
   const all = S.cardStatsWho(r) === "all" || !people.length && !!S.state.settings.statsEveryone;
-  const e = S.addEntry(r, c.n, { name: p.name, hi, tee: S.lastTee(p.id, r.course, tees) || r.defaultTee, gender: p.gender || "m", courseHandicap: null,
-    accountId, golfer: theirs ? p : null, trackStats: all || (accountId && accountId === S.myAccount() ? S.keepsAny(S.myKeep()) : false) });
+  const mine = !!accountId && accountId === S.myAccount(), a = mine ? A.account() : null;
+  const gender = (a && a.gender) || p.gender || "m";
+  // seated with no index first, so nothing writes 54 onto their golfer: it stays empty until they set one
+  const e = S.addEntry(r, c.n, { name: p.name, hi: hi ?? (a ? a.hi : null) ?? null, tee: teeFor(c, gender, S.lastTee(p.id, r.course, tees) || r.defaultTee), gender, courseHandicap: null,
+    accountId, golfer: theirs ? p : null, trackStats: all || (mine && S.keepsAny(S.myKeep())) });
+  if (!hasHi(e)) { e.hi = NO_INDEX; S.saveEntry(r, e); }
   if (sidedMatch(r.format)) S.setSide(r, e, people.filter(x => x.side === "A").length <= people.filter(x => x.side === "B").length ? "A" : "B");
   return e;
 }
@@ -431,37 +438,36 @@ export async function addSheet(r, c) {
   if (!v) return;
   const [kind, ...rest] = v.split(":");
   const id = rest.join(":");
+  // an index nobody knows is asked once; left empty they play off 54 on this card, and false is the sheet cancelled
+  const indexFor = (hi, name) => hi !== null && hi !== undefined || match ? hi ?? null : askIndex(name);
   if (kind === "friend") {
     const f = F.friendById(id);
     if (!f) return;
-    let hi = f.hi;
-    if ((hi === null || hi === undefined) && !match) { hi = await askIndex(f.name); if (hi === null) return; }
-    const p = S.upsertPlayer(f.name, hi, "m");
+    const hi = await indexFor(f.hi, f.name);
+    if (hi === false) return;
+    const p = S.upsertPlayer(f.name, hi, f.gender || "m");
     if (p.linkedAccount !== f.id) { p.linkedAccount = f.id; S.touch("players", p); S.save(); }
     seat(r, c, p, hi, f.id);
   } else if (kind === "roster") {
     const p = S.players().find(x => x.id === id);
     if (!p) return;
-    let hi = S.currentIndex(p);
-    if ((hi === null || hi === undefined) && !match) {
-      hi = await askIndex(p.name);
-      if (hi === null) return;
-      if (me && p.id === me.id && A.signedIn()) { try { await A.update({ hi }); } catch (e) { /* the seat still carries it */ } }
-    }
+    const known = S.currentIndex(p), hi = await indexFor(known, p.name);
+    if (hi === false) return;
+    if (hi !== known && hi !== null && me && p.id === me.id && A.signedIn()) { try { await A.update({ hi }); } catch (e) { /* the seat still carries it */ } }
     seat(r, c, p, hi, p.linkedAccount || null);
   } else if (kind === "golfer") {
     const p = S.golfers().find(x => x.id === id);
     if (!p) return;
-    let hi = S.currentIndex(p);
-    if ((hi === null || hi === undefined) && !match) { hi = await askIndex(p.name); if (hi === null) return; }
+    const hi = await indexFor(S.currentIndex(p), p.name);
+    if (hi === false) return;
     seat(r, c, p, hi, p.linkedAccount || null, true);
   } else if (kind === "new") {
     const name = id.trim().slice(0, 80);
     if (!name) return;
     const twin = r.entries.some(e => S.nameKey(e.name) === S.nameKey(name));
     if (twin && !await confirmSheet(`Another ${firstName(name)}?`, `Someone called ${name} is already on this card. Add a second one?`, { label: "Add" })) return;
-    const hi = match ? null : await askIndex(name);
-    if (hi === null && !match) return;
+    const hi = await indexFor(null, name);
+    if (hi === false) return;
     // a second golfer of the same name is somebody else: a golfer of their own, never the one already seated
     if (twin) return seat(r, c, freshGolfer(name, hi), hi, null, true);
     const p = S.findPlayer(name) || S.upsertPlayer(name, hi, "m");
@@ -488,12 +494,18 @@ async function playerSheet(r, c, shown, why = null, hiOff = false) {
         ${fixed ? "" : `<label>Course hcp <span class="muted">(club table)</span><input name="pch" inputmode="numeric" value="${ov ?? ""}" placeholder="worked out"></label>`}</div>`}
       ${c.unlisted ? "" : `<p class="pickline">Tee</p><div class="tees">${tees.map(t => `<label class="tee ${t === e.tee ? "on" : ""}" style="--c:${teeColor(t)}"><input type="radio" name="tee" value="${esc(t)}" ${t === e.tee ? "checked" : ""} ${fixed ? "disabled" : ""} hidden><i></i></label>`).join("")}</div>`}
       <div class="two"><label>Starts at<select name="from" ${fixed ? "disabled" : ""}>${c.par.map((_, k) => `<option value="${k + 1}" ${(e.fromHole || 1) === k + 1 ? "selected" : ""}>Hole ${c.first_hole + k}</option>`).join("")}</select></label>
-        <label>Rating<select name="gender" ${fixed ? "disabled" : ""}><option value="m" ${e.gender !== "f" ? "selected" : ""}>Men's</option><option value="f" ${e.gender === "f" ? "selected" : ""}>Women's</option></select></label></div>
+        <label>Tees rated for<select name="gender" ${fixed ? "disabled" : ""}><option value="m" ${e.gender !== "f" ? "selected" : ""}>Men</option><option value="f" ${e.gender === "f" ? "selected" : ""}>Women</option></select></label></div>
       ${fixed ? `<p class="muted small">${esc(why)}</p>` : ""}
       ${showGroups ? `<label>Group<input name="grp" inputmode="numeric" maxlength="2" value="${e.group || 1}"></label>` : ""}
       <label class="switchrow"><input type="checkbox" name="track" ${e.trackStats ? "checked" : ""}> Keep putts, fairways and the rest for ${esc(firstName(e.name))}</label>
     </form>`,
     actions: [{ label: "Done", value: "ok", kind: "primary" }, ...(fixed ? [] : [{ label: `Take ${firstName(e.name)} off the card`, value: "remove", kind: "danger" }])],
+    check: (v, el) => {
+      if (v !== "ok") return null;
+      const f = new FormData(el.querySelector("#psf")), raw = String(f.get("pch") || "").trim();
+      if (f.get("hi") !== null && Number.isNaN(typedHi(f.get("hi")))) return `${HI_RANGE}; empty for none`;
+      return f.get("pch") !== null && raw !== "" && raw !== String(ov ?? "") && !chOk(Number(raw)) ? CH_RANGE : null;
+    },
     onOpen: el => {
       el.querySelectorAll(".tees input").forEach(i => i.addEventListener("change", () => el.querySelectorAll(".tees .tee").forEach(t => t.classList.toggle("on", t.querySelector("input").checked))));
       const keep = () => { window.__ps = new FormData(el.querySelector("#psf")); };
@@ -510,7 +522,7 @@ async function playerSheet(r, c, shown, why = null, hiOff = false) {
     return;
   }
   if (v !== "ok" || !f) return;
-  if (f.get("hi") !== null && !setTypedHi(r, e, f.get("hi"))) toast("Handicap index between +10 and 54, e.g. 18,4; empty for none", 4000);
+  if (f.get("hi") !== null) setTypedHi(r, e, f.get("hi"));
   // a disabled field is not in the form: a fixture's tee, start hole and rating stay as the society set them
   if (!fixed) {
     if (f.get("tee")) e.tee = f.get("tee");
@@ -522,8 +534,7 @@ async function playerSheet(r, c, shown, why = null, hiOff = false) {
   const raw = String(f.get("pch") || "").trim();
   // only a number typed here is written: a match sheet has no such box, and Done on a box left as it was must not wipe
   // the club table. A finished card keeps its own number on the seat and never writes the club table.
-  if (!fixed && f.get("pch") !== null && raw !== String(ov ?? "") && raw !== "" && !chOk(Number(raw))) toast(CH_RANGE, 4000);
-  else if (!fixed && f.get("pch") !== null && raw !== String(ov ?? "")) {
+  if (!fixed && f.get("pch") !== null && raw !== String(ov ?? "")) {
     const n = raw === "" ? null : Number(raw);
     if (r.status === "done") e.courseHandicap = n;
     else { e.courseHandicap = null; S.setPch(e.contactId || e.playerId, r.course, e.tee, n); }

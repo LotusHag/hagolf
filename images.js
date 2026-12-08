@@ -126,10 +126,10 @@ function eventFormat(e, P) {
   return {
     title: e.name, kicker: "The format",
     sub: P.rounds.length ? `${fmtDate(P.rounds[0].date)}${P.rounds.length > 1 ? ` – ${fmtDate(P.rounds[P.rounds.length - 1].date)}` : ""}` : "",
-    rounds: P.rounds.map((rd, k) => ({ title: `Round ${k + 1}`, sub: `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
+    rounds: P.rounds.map((rd, k) => ({ title: `${P.days ? "Stage" : "Round"} ${k + 1}`, sub: `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
       flights: Fl.flightsIn(P, rd.id).map(f => {
         const to = f.from.map(s => s.flight).filter(Boolean);
-        return { id: f.id, name: f.name, how: `${Fl.formatName(P, f.format)}${Fl.carried(P, f).length ? ", scores carried" : ""}`, from: (s => s.charAt(0).toUpperCase() + s.slice(1))(Fl.sourceText(P, f)),
+        return { id: f.id, name: f.name, how: `${Fl.formatName(P, f.format)}${Fl.carried(P, f).length ? ", scores added on" : ""}`, from: (s => s.charAt(0).toUpperCase() + s.slice(1))(Fl.sourceText(P, f)),
           lines: lines(f), final: finals.has(f.id), to, carry: (f.carry || []).filter(id => !to.includes(id)) };
       }) })),
   };
@@ -153,7 +153,7 @@ export async function sendEvent(id) {
   if (!first) return toast("Nothing to draw yet");
   const T = makeTheme(themeForRound(first.id));
   const D = eventFormat(e, P);
-  const choices = [{ key: "format", label: "The format", sub: plural(P.flights.length, "flight"), render: () => sized(T, e.name, "The format", Tz => eventPoster(D, Tz)) }];
+  const choices = [{ key: "format", label: "The format", sub: plural(P.rounds.length, P.days ? "stage" : "round"), render: () => sized(T, e.name, "The format", Tz => eventPoster(D, Tz)) }];
   for (const f of Fl.finals(P)) {
     const B = flightBoard(e, P, f);
     if (B.rows.length || B.matches.length) choices.push({ key: f.id, label: B.title, sub: Fl.flightState(e, f, P), render: () => sized(T, e.name, B.title, Tz => dayPoster(B, Tz)) });
@@ -178,10 +178,10 @@ const tableChoice = (L, kind) => ({ key: `standings:${kind}`, label: kind === "s
 function seasonChoice(L, pid) {
   const St = leagueStats(L.Ms, L.members), p = St.players.find(x => x.id === pid);
   if (!p) return null;
-  return { key: "stats:players", label: `${firstName(p.name)}'s season`, sub: `${plural(p.played, "round")} · ${fix(p.avgPts)} points a round`,
+  return { key: "stats:players", label: `${firstName(p.name)}'s season`, sub: `${plural(p.played, "day")} · ${fix(p.avgPts)} points a round`,
     render: () => B.withBrand(L.brand, null, () => sized(L.T, L.g.name, p.name, T => statsPlayerPoster(St, p, L.g, T, { extras: S.statsOnImages() }))) };
 }
-const fieldChoice = L => ({ key: "stats:field", label: "How this society scores", sub: plural(leagueStats(L.Ms, L.members).field.cards, "card"),
+const fieldChoice = L => ({ key: "stats:field", label: "How this society scores", sub: plural(leagueStats(L.Ms, L.members).field.cards, "day"),
   render: () => B.withBrand(L.brand, null, () => sized(L.T, L.g.name, "How this society scores", T => statsFieldPoster(leagueStats(L.Ms, L.members), L.g, T, { extras: S.statsOnImages() }))) });
 
 async function sendSociety(gid, L, choices) {
@@ -192,14 +192,14 @@ async function sendSociety(gid, L, choices) {
 /** The society's table in the way of scoring on screen, with the season's other sheets beside it. */
 export async function sendTable(gid, kind) {
   const L = society(gid);
-  if (!L) return toast("No finished rounds in this society yet");
+  if (!L) return toast("No days played in this society yet");
   await sendSociety(gid, L, [tableChoice(L, kind), fieldChoice(L)]);
 }
 
 /** One player's season in a society, then the table. */
 export async function sendSeason(gid, pid, kind) {
   const L = society(gid);
-  if (!L) return toast("No finished rounds in this society yet");
+  if (!L) return toast("No days played in this society yet");
   ui.statsWho[gid] = pid;   // the image screen behind it ticks the player whose season this is
   await sendSociety(gid, L, [seasonChoice(L, pid), tableChoice(L, kind)]);
 }
@@ -209,7 +209,7 @@ export async function sendSeason(gid, pid, kind) {
  */
 export async function sendDay(gid, D, rids = []) {
   const L = society(gid);
-  if (!L) return toast("No finished rounds in this society yet");
+  if (!L) return toast("No days played in this society yet");
   const day = { key: "day", label: "The day", sub: D.says, render: () => B.withBrand(L.brand, null, () => sized(L.T, L.g.name, D.title, T => dayPoster(D, T))) };
   const holes = rids.length === 1 && roundModel(rids[0]);
   const choices = [day, holes ? { key: "holes", label: "How the holes played", sub: plural(holes.M.field, "player"),

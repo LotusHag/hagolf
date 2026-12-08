@@ -1,7 +1,6 @@
 // Courses and companies: the seats a golfer holds and the code box that gives them, the line on a branded card
-// that lets a golfer keep their scores from the partner, the partner's own dashboard, and the operator's desk.
-// The dashboard and the desk are the two screens meant for a laptop as much as a phone, so they open in any
-// browser at app.hagolf.app, signed in, without the app installed.
+// that lets a golfer keep their scores from the partner, and the partner's own dashboard. The dashboard is meant
+// for a laptop as much as a phone, so it opens in any browser at app.hagolf.app, signed in, without the app installed.
 import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as B from "../brand.js";
@@ -17,7 +16,7 @@ import { standingsFor, standingsTable, FORMAT_NAMES } from "./formats.js";
 import { fmtToPar } from "../model.js";
 import { previewPage } from "./gate.js";
 
-const KIND_WORD = { course: "Golf course", company: "Company" };
+export const KIND_WORD = { course: "Golf course", company: "Company" };
 const card = (title, body) => `<div class="card">${title ? `<div class="name" style="margin-bottom:6px">${esc(title)}</div>` : ""}${body}</div>`;
 // a name typed as =HYPERLINK(...) would run in the partner's spreadsheet, so text that starts like a formula is quoted
 const csvCell = v => { let s = v === null || v === undefined ? "" : String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -101,8 +100,7 @@ export async function partners() {
         ${c.role === "owner" ? "" : `<div class="btnrow"><button class="btn small" data-act="leave" data-club="${esc(c.id)}">Leave</button></div>`}</div>`).join("")}`
       : `<p class="muted small center" style="margin:18px 0">You are not in a course or company yet.</p>`}
     ${sect("Card scans")}<div class="card"><div class="row"><div><div class="name">${sc.used} of ${sc.quota} this month</div>
-      <div class="muted small">Photographing a paper card. ${sc.quota > (sc.free || 10) ? "Raised by your course or company contract." : "A course or company contract raises it."}</div></div></div></div>
-    ${acct.admin ? `${sect("Hagolf")}<div class="list"><a href="#admin"><span class="lead">${ICONS.settings}<div><div class="name">Operator desk</div><div class="muted small">Partners and enquiries</div></div></span><span class="chev">›</span></a></div>` : ""}`,
+      <div class="muted small">Photographing a paper card. ${sc.quota > (sc.free || 10) ? "Raised by your course or company contract." : "A course or company contract raises it."}</div></div></div></div>`,
     { back: "#me" });
   document.getElementById("codef").addEventListener("submit", ev => { ev.preventDefault(); const c = ev.target.code.value.trim(); if (c) go(`#redeem/${encodeURIComponent(c)}`); });
   app.querySelectorAll("[data-act=optall]").forEach(i => i.addEventListener("change", async () => {
@@ -431,66 +429,3 @@ function shrinkLogo(file, W = 640, H = 256) {
     img.src = url;
   });
 }
-
-// ---------------------------------------------------------------- the operator's desk
-const DESK = [["partners", "Partners"], ["enquiries", "Enquiries"]];
-
-export async function admin(tab = "partners") {
-  if (!A.signedIn()) return previewPage("Operator", `<h3>The operator's desk</h3><p class="muted">Sign in with an operator's account.</p>`, `#admin/${tab}`);
-  if (!(A.account() || {}).admin) return page("Operator", `<div class="banner warn">This account is not an operator.</div>`, { back: "#partners", wide: true });
-  page("Operator", `${subtabs(DESK.map(([t, l]) => `<button data-act="tab" data-t="${t}" class="${t === tab ? "on" : ""}">${l}</button>`).join(""))}<div id="dpane"><p class="muted center" style="margin:30px 0">Loading…</p></div>`,
-    { back: "#partners", wide: true, sub: "Hagolf" });
-  bind(ev => { const b = ev.target.closest("[data-act=tab]"); if (b) go(`#admin/${b.dataset.t}`); });
-  const pane = document.getElementById("dpane");
-  try { await (DESKS[tab] || DESKS.partners)(pane); } catch (e) { pane.innerHTML = `<div class="banner warn">${esc(e.message)}</div>`; }
-}
-
-const DESKS = {
-  async partners(pane) {
-    const { partners: list } = await A.api("/admin/partners");
-    const contracts = (ui.adminContracts || (ui.adminContracts = await A.api("/admin/contracts"))).contracts;
-    const tierSel = (name, sel) => `<select name="${name}">${contracts.map(k => `<option value="${k.key}" ${k.key === sel ? "selected" : ""}>${esc(k.name)} · ${k.seats} seats</option>`).join("")}</select>`;
-    pane.innerHTML = `${list.length ? `<div class="dtable"><table><thead><tr><th>Partner</th><th>Kind</th><th>Contract</th><th class="n">Seats</th><th>Until</th><th>Owner</th><th></th></tr></thead><tbody>
-      ${list.map(p => `<tr><td><a href="#partner/${esc(p.id)}">${esc(p.name)}</a>${p.plan ? `<br><span class="muted small">${esc(p.plan)}</span>` : ""}</td><td>${esc(KIND_WORD[p.kind] || p.kind)}</td><td>${esc(p.tier)}${p.live ? "" : " · <b>ended</b>"}</td>
-        <td class="n">${p.used} of ${p.seats}</td><td>${p.expires ? esc(fmtDate(p.expires)) : ""}</td><td>${esc(p.owner || "")}</td><td><button class="btn small" data-act="plan" data-id="${esc(p.id)}">Contract</button></td></tr>`).join("")}</tbody></table></div>`
-      : `<p class="muted small">No partners yet.</p>`}
-      ${sect("A new partner")}<div class="card"><form id="newp"><div class="two"><label style="margin-top:0">Name<input name="name" required maxlength="80"></label>
-        <label style="margin-top:0">Kind<select name="kind"><option value="course">Golf course</option><option value="company">Company</option></select></label></div>
-        <div class="two"><label>Contract${tierSel("tier", "crest")}</label><label>Owner's email <span class="muted">(signed in once)</span><input name="owner" type="email" required></label></div>
-        <div class="two"><label>Until<input name="expires" type="date"></label><label>What was agreed<input name="plan" maxlength="200" placeholder="EUR 990 a year, invoiced"></label></div>
-        <button class="btn primary" type="submit" style="margin-top:10px">Start the partner</button></form></div>`;
-    pane.querySelector("#newp").addEventListener("submit", async ev => {
-      ev.preventDefault();
-      const fd = Object.fromEntries(new FormData(ev.target));
-      try { const r = await A.api("/club", { ...fd, expires: fd.expires || null }); toast(`${r.name} started`); go(`#partner/${r.id}`); } catch (e) { toast(e.message, 6000); }
-    });
-    pane.onclick = async ev => {
-      const b = ev.target.closest("[data-act=plan]");
-      if (!b) return;
-      const p = list.find(x => x.id === b.dataset.id);
-      let el = null;
-      const v = await sheet({ title: p.name, lead: "The contract: what it includes, how many seats, until when.",
-        body: `<form id="planf"><label>Contract${tierSel("tier", p.tier)}</label><div class="two"><label>Seats <span class="muted">(empty: the contract's)</span><input name="seats" inputmode="numeric" placeholder="${p.seats}"></label>
-          <label>Until<input name="expires" type="date" value="${esc(p.expires || "")}"></label></div><label>What was agreed<input name="plan" value="${esc(p.plan || "")}"></label>
-          <label class="switch"><span>Active</span><input type="checkbox" name="active" ${p.active ? "checked" : ""}></label></form>`,
-        actions: [{ label: "Save", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }], onOpen: s => { el = s; } });
-      if (v !== "ok" || !el) return;
-      const f = el.querySelector("#planf");
-      try {
-        await A.api(`/club/${p.id}/plan`, { tier: f.tier.value, ...(f.seats.value ? { seats: Number(f.seats.value) } : {}), expires: f.expires.value || null, plan: f.plan.value, active: f.active.checked });
-        toast("Saved"); admin("partners");
-      } catch (e) { toast(e.message, 5000); }
-    };
-  },
-
-  async enquiries(pane) {
-    const { enquiries } = await A.api("/admin/enquiries");
-    pane.innerHTML = enquiries.length ? enquiries.map(e => `<div class="card ${e.handled ? "muted" : ""}"><div class="row"><div><div class="name">${esc(e.org)} <span class="muted small">· ${e.kind === "course" ? "golf course" : "company"}${e.tier ? ` · ${esc(e.tier)}` : ""}${e.size ? ` · ${esc(e.size)}` : ""}</span></div>
-        <div class="muted small">${esc(e.name)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a>${e.phone ? ` · ${esc(e.phone)}` : ""} · ${esc(fmtDate(e.created.slice(0, 10)))}</div></div>
-        <label class="switch"><span>Handled</span><input type="checkbox" data-id="${esc(e.id)}" ${e.handled ? "checked" : ""}></label></div>${e.message ? `<p class="small" style="white-space:pre-wrap">${esc(e.message)}</p>` : ""}</div>`).join("")
-      : `<p class="muted center" style="margin:30px 0">Nothing from the site yet.</p>`;
-    pane.querySelectorAll("input[data-id]").forEach(i => i.addEventListener("change", async () => {
-      try { await A.api(`/admin/enquiries/${i.dataset.id}`, { handled: i.checked }); } catch (e) { toast(e.message, 5000); i.checked = !i.checked; }
-    }));
-  },
-};

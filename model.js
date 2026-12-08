@@ -511,11 +511,11 @@ export function compute(courseIn, round) {
 }
 
 // ---------------------------------------------------------------- round formats
-// every way a card can be scored; a new card picks a group, then one of its kinds, then strokes or points on the setup screen.
-// Stroke play and Stableford are one card, the standard one; a society's stroke day keeps "stroke" so its board ranks on strokes taken.
+// every way a card can be scored; a new card picks one of the kinds, and strokes or points under the round's Options.
+// Stroke play and Stableford are one card; a society's stroke day keeps "stroke" so its board ranks on strokes taken.
 export const FORMATS_ROUND = [
-  { key: "stableford", label: "Standard card", blurb: "Stroke / Stableford" },
-  { key: "stroke", label: "Standard card", blurb: "Stroke / Stableford" },
+  { key: "stableford", label: "Stableford / stroke play", blurb: "points, net and gross on one card" },
+  { key: "stroke", label: "Stroke play", blurb: "ranked on strokes taken" },
   { key: "match", label: "Match play", blurb: "hole by hole, fewest strokes, no handicap" },
   { key: "matchpts", label: "Match play on points", blurb: "hole by hole, most Stableford points, no handicap" },
   { key: "scramble", label: "Scramble", blurb: "teams, one ball, net strokes" },
@@ -527,7 +527,7 @@ export const FORMATS_ROUND = [
 // a group is how the ball is played; a group with no kinds yet is not offered
 export const PLAY_GROUPS = [
   { key: "individual", label: "Individual", blurb: "everyone plays their own ball", kinds: [
-    { key: "stableford", label: "Standard card", blurb: "Stroke / Stableford" },
+    { key: "stableford", label: "Stableford / stroke play", blurb: "points, net and gross on one card" },
     { key: "match", label: "Match play", blurb: "hole by hole, one or two a side, no handicap" }] },
   { key: "team", label: "Team", blurb: "one ball a team", kinds: [
     { key: "scramble", label: "Scramble", blurb: "every team for itself, play the best ball" },
@@ -814,17 +814,21 @@ export function drawGroups(ids, { size = 4, perSide = 0, squadOf = null, rand = 
   return { groups: shuffled(groups, rand), left };
 }
 
+const pointsSaid = (n, w = "pt") => `${n} ${w}${n === 1 ? "" : "s"}`;
+// the side behind reads its own end of the match: "lost 3&2", "lost 1 DOWN", "2 DOWN thru 6"
+const trailing = m => { const down = `${Math.abs(m.up)} DOWN`; return m.result ? `lost ${m.left ? m.margin : down}` : `${down} thru ${m.thru}`; };
+
 export function roundRanking(courseIn, round) {
   const format = round.format || "stableford";
   if (!FORMATS_ROUND.some(f => f.key === format)) throw new Error(`'${format}' is not a round format`);
   if (isMatchFormat(format)) {
     const matches = matchesOf(courseIn, round), many = matches.length > 1;
-    const rows = matches.flatMap(m => ["A", "B"].map(k => ({ place: !m.leader || m.leader === k ? 1 : 2, tied: !m.leader, id: many ? `${m.group}${k}` : k, name: m.sides[k].join(" & "), main: m.status,
-      sub: many ? `group ${m.group}` : null, group: m.group })).sort((a, b) => a.place - b.place));
+    const rows = matches.flatMap(m => ["A", "B"].map(k => ({ place: !m.leader || m.leader === k ? 1 : 2, tied: !m.leader, id: many ? `${m.group}${k}` : k, name: m.sides[k].join(" & "),
+      main: m.leader && m.leader !== k ? trailing(m) : m.status, sub: many ? `group ${m.group}` : null, group: m.group })).sort((a, b) => a.place - b.place));
     return { format, rows, matches, match: many ? null : matches[0] };
   }
   const M = compute(courseIn, round);
-  if (format === "groupmatch") return { format, rows: groupRanking(M, round.size || 0, round.final === true).map(x => ({ ...x, main: `${x.pts} match pts`, sub: round.size ? `group ${x.group}` : null })) };
+  if (format === "groupmatch") return { format, rows: groupRanking(M, round.size || 0, round.final === true).map(x => ({ ...x, main: pointsSaid(x.pts, "match pt"), sub: round.size ? `group ${x.group}` : null })) };
   const row = (p, place, tied, main, sub) => ({ place, tied: !!tied, id: p.id ?? p.name, name: p.name, main, sub });
   const entryOf = p => (round.entries || []).find(e => p.id !== null ? e.id === p.id : String(e.name || "").trim() === p.name) || {};
   // two members of one name on the card (every erased one is "Removed player") are told apart, (1) and (2) in card order
@@ -832,7 +836,7 @@ export function roundRanking(courseIn, round) {
   for (const n of (round.entries || []).flatMap(e => e.members || [])) count.set(n, (count.get(n) || 0) + 1);
   const said = new Map((round.entries || []).map(e => [e, (e.members || []).map(n => count.get(n) < 2 ? n : `${n} (${seen.set(n, (seen.get(n) || 0) + 1).get(n)})`)]));
   const team = p => (said.get(entryOf(p)) || []).join(" · ");
-  if (format === "stableford" || format === "scramblepts") return { format, rows: M.stbl_board.map(p => row(p, p.splace, p.stied, `${p.pts} pts`, format === "scramblepts" ? team(p) : null)) };
+  if (format === "stableford" || format === "scramblepts") return { format, rows: M.stbl_board.map(p => row(p, p.splace, p.stied, pointsSaid(p.pts), format === "scramblepts" ? team(p) : null)) };
   const n = M.n;
   const sub = p => format === "scramble" ? team(p) : p.nr ? `${p.holes_played} of ${n} holes` : `gross ${p.gross}`;
   return { format, rows: netBoard(M).map(p => row(p, p.nplace, p.ntied, p.nr ? "NR" : `net ${p.net}`, sub(p))) };

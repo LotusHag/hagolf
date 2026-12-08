@@ -9,7 +9,7 @@ import { page, bind, esc, go, ui, plural, firstName, ordinal, courseTitle, cours
 import { handicapFor, soFar, computeLeaving, netBoard, groupRanking, fmtIndex, FORMATS_ROUND, PLAY_GROUPS, PLAY_KINDS, kindOf, isMatchFormat, matchesOf, cardTwins, inSeatOrder } from "../model.js";
 import { leagueResults, standingsFor, dayIs } from "./formats.js";
 import { noteLine } from "./updates.js";
-import { comingUp, eventRow, newEvent } from "./event.js";
+import { comingUp, eventRow, newEvent, settingUp } from "./event.js";
 import { pchOf } from "./players.js";
 import { placed } from "../flights.js";
 
@@ -59,7 +59,7 @@ export function liveBoard(r, course = null, { net = false, strokes = false } = {
   // the public live board passes its course, and its seats come in the server's order already: a phone puts its own in it
   const seats = S.scoringSeats(r), twins = cardTwins((course ? seats : inSeatOrder(seats)).map(e => ({ id: e.playerId, name: e.name })));
   for (const x of rows) if (twins.has(x.id)) x.twin = twins.get(x.id);
-  rows.forEach(x => { if (!x.holes) x.place = null; x.main = !x.holes ? "–" : G ? `${x.mp} match pts` : by === "pts" ? `${x.pts} pts` : by === "net" ? `${fmtTo(x.netToPar)} net` : fmtTo(x.toPar); x.sub = x.holes ? `thru ${x.holes}` : "not started"; });
+  rows.forEach(x => { if (!x.holes) x.place = null; x.main = !x.holes ? "–" : G ? plural(x.mp, "match pt") : by === "pts" ? plural(x.pts, "pt") : by === "net" ? `${fmtTo(x.netToPar)} net` : fmtTo(x.toPar); x.sub = x.holes ? `thru ${x.holes}` : "not started"; });
   return { rows, through, by, left };
 }
 
@@ -102,7 +102,7 @@ export function liveLine(r) {
     } catch (e) { return ""; }
   }
   const L = liveBoard(r, null, { strokes: pointsHidden(r) });
-  const v = x => x.main.replace(/ (match pts|pts|net)$/, "");
+  const v = x => x.main.replace(/ (match pts?|pts?|net)$/, "");
   // a golfer who has not started has no place yet
   const on = L ? L.rows.filter(x => x.place) : [];
   return on.length && L.through ? `<div class="live">through ${L.through} · ${on.slice(0, 3).map(x => `${x.tied ? "T" : ""}${x.place}. ${esc(firstName(x.name))}${x.twin ? ` (${x.twin})` : ""} <b>${v(x)}</b>`).join(" · ")}</div>` : "";
@@ -123,7 +123,7 @@ function glance() {
   const a = A.account(), me = S.me();
   const hi = a && a.hi !== null && a.hi !== undefined ? a.hi : me ? S.currentIndex(me) : null;
   const bits = [];
-  if (hi !== null && hi !== undefined) bits.push(`hcp ${fmtIndex(Number(hi))}`);
+  if (hi !== null && hi !== undefined) bits.push(`index ${fmtIndex(Number(hi))}`);
   const g = S.leagues()[0];
   if (g && me) {
     try {
@@ -216,7 +216,7 @@ export function home() {
   if (Y.sync.status === "error") banners.push(`<button class="banner warn" data-act="retry">Couldn't sync: ${esc(Y.sync.error || "")}. Tap to retry.</button>`);
   // a change the server will never take is said until it is looked at, not only until the next push goes through
   const refused = S.state.quarantine.filter(q => q.at > (S.state.settings.refusedSeen || ""));
-  if (refused.length) banners.push(`<a class="banner warn" href="#me/data">The server refused ${plural(refused.length, "change")} from this phone: ${esc(refusalText(refused[refused.length - 1].reason))}. See what ›</a>`);
+  if (refused.length) banners.push(`<button class="banner warn" data-act="refused-seen">The server refused ${plural(refused.length, "change")} from this phone: ${esc(refusalText(refused[refused.length - 1].reason))}. Got it</button>`);
   if (Y.sync.status === "signedout") banners.push(`<a class="banner warn" href="#welcome">Signed out. Everything is kept on this phone; sign in to keep syncing.</a>`);
   if (window.__updateReady) banners.push(`<button class="banner accent" data-act="update">A new version is ready. Tap to reload.</button>`);
   if (S.state.settings.movedSeen !== 1 && rounds.length) banners.push(`<div class="banner accent moved"><b>Things moved.</b> Play starts here. Your rounds and numbers are under Stats, friends and settings under Me. <button class="btn small" data-act="moved-ok">Got it</button></div>`);
@@ -238,10 +238,11 @@ export function home() {
     ...maybe.map(x => `<div class="hrow"><span class="t"><b>Is this you? ${esc(x.name)}</b><span>${esc([`${plural(x.cards.filter(c => !c.taken).length, "card")}${x.by ? ` kept by ${x.by}` : ""}`, BECAUSE[x.why[0]]].filter(Boolean).join(" · "))}</span></span>${twoButtons("maybe", "notme", x.golfer, ["Look", "Not me"])}</div>`),
     ...offers.map(o => `<div class="hrow"><span class="t"><b>Add ${esc(firstName(o.name))} as a friend?</b><span>you played together ${esc(shortDate(o.date))}</span></span>${twoButtons("befriend", "nofriend", o.id)}</div>`),
   ];
+  const setup = settingUp();
   page("Hagolf", `
     ${banners.join("")}
     <section class="playhero">${hero}${glance()}</section>
-    ${panel("flag", "Coming up", `<div class="rows">${events.map(eventRow).join("")}<button class="hrow more" data-act="new-event"><span class="t"><b>New event</b><span>A day for a group: the field, tee times, the draw and a live board</span></span></button></div>`)}
+    ${events.length || setup ? panel("flag", "Coming up", `<div class="rows">${setup}${events.map(eventRow).join("")}<button class="hrow more" data-act="new-event"><span class="t"><b>New event</b><span>A day for a group: the field, tee times, the draw and a live board</span></span></button></div>`) : ""}
     ${others.length ? panel("play", "Also on the go", `<div class="rows">${others.map(r => `<a class="hrow" href="${resumeHash(r)}"><span class="t"><b>${esc(roundName(r))}</b><span>${esc(formatLabel(r.format))} · ${esc(roundStatus(r))}</span></span><span class="chev">›</span></a>`).join("")}</div>`) : ""}
     ${waiting.length ? panel("friend", "Waiting on you", `<div class="rows">${waiting.join("")}</div>`) : ""}
     ${days.length ? panel("leagues", "Today in your society", `<div class="rows">${days.map(r => {
@@ -249,7 +250,7 @@ export function home() {
       return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc([courseTitle(courseBy(r.course) || { name: r.course }), dayIs(r), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(" · "))}</span></span>
         ${seated ? `<a class="btn small" href="${resumeHash(r)}">Open</a>` : `<button class="btn small primary" data-act="dayjoin" data-rid="${esc(r.id)}">I'm playing</button>`}</div>`;
     }).join("")}</div>`) : ""}
-    <p class="center quietlinks">${!rounds.length && !events.length && !days.length && !waiting.length ? `New here? Ask whoever kept your card for its link, or tap Play to start a round.<br>` : ""}<button class="linkish" data-act="have-link">Have a link or a code?</button>${atDoor() ? ` · <a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,
+    <p class="center quietlinks">${!rounds.length && !events.length && !days.length && !waiting.length ? `Played with someone on Hagolf? Ask them for the card's link.<br>` : ""}<button class="linkish" data-act="have-link">Have a link or a code?</button>${events.length || setup ? "" : ` · <button class="linkish" data-act="new-event">New event</button>`}${atDoor() ? ` · <a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,
     { back: "", tabs: "home", brand: "center" });
   if (ui.playSheet) { ui.playSheet = false; formatSheet(); }
   bind(async ev => {
@@ -260,6 +261,7 @@ export function home() {
     if (act === "retry") { await Y.pushAndPull(); return home(); }
     if (act === "update") { if (window.__updateWorker) window.__updateWorker.postMessage("skipWaiting"); return; }
     if (act === "moved-ok") { S.setSetting("movedSeen", 1); return home(); }
+    if (act === "refused-seen") { S.seeRefusals(); return home(); }
     if (act === "have-link") return haveLink();
     if (act === "new-event") return newEvent();
     if (act === "dayjoin") { const { joinDay } = await import("./together.js"); return joinDay(b.dataset.rid); }
@@ -291,30 +293,17 @@ export function home() {
 }
 
 /**
- * How are you playing? Two taps: the group (how the ball is played), then the kind inside it, and the card opens.
- * Both steps are one sheet, so the second replaces the first in place. The last kind played is lit, with its group.
+ * How are you playing? One tap: every kind, under the group it belongs to (how the ball is played), and the card
+ * opens on it. The last kind played is lit. Strokes or points inside a kind is the round's Options, strokes first.
  */
 export async function formatSheet() {
-  const last = offeredFormat(S.state.settings.lastFormat), on = kindOf(last);
-  const groups = PLAY_GROUPS.filter(g => g.kinds.length);
-  const TITLE = "How are you playing?";
-  const tile = (attr, label, blurb, lit) => `<button class="fmttile ${lit ? "on" : ""}" ${attr}><b>${esc(label)}</b><small>${esc(blurb)}</small></button>`;
-  const first = `<div class="fmtgrid rows">${groups.map(g => tile(`data-grp="${g.key}"`, g.label, g.blurb, g.kinds.some(k => k.key === on))).join("")}</div>
-    <p class="center"><a class="linkish" href="#scan" data-sheet="scan">Scan a paper card instead ›</a></p>`;
-  const second = g => `<div class="fmtgrid rows">${g.kinds.map(k => tile(`data-sheet="${k.key}"`, k.label, k.blurb, k.key === on)).join("")}</div>
-    <p class="center"><button class="linkish" data-back>‹ ${esc(TITLE)}</button></p>`;
-  const v = await sheet({ title: TITLE, body: `<div id="fmtstep">${first}</div>`, onOpen: el => {
-    const box = el.querySelector("#fmtstep"), h = el.querySelector("h3");
-    el.addEventListener("click", ev => {
-      const g = ev.target.closest("[data-grp]");
-      if (g) { const G = groups.find(x => x.key === g.dataset.grp); h.textContent = G.label; box.innerHTML = second(G); return; }
-      if (ev.target.closest("[data-back]")) { h.textContent = TITLE; box.innerHTML = first; }
-    });
-  } });
+  const on = kindOf(offeredFormat(S.state.settings.lastFormat));
+  const v = await sheet({ title: "How are you playing?", body: `${PLAY_GROUPS.filter(g => g.kinds.length).map(g => `<p class="pickline">${esc(g.label)}</p>
+    <div class="fmtgrid">${g.kinds.map(k => `<button class="fmttile ${k.key === on ? "on" : ""}" data-sheet="${k.key}"><b>${esc(k.label)}</b><small>${esc(k.blurb)}</small></button>`).join("")}</div>`).join("")}
+    <p class="center"><a class="linkish" href="#scan" data-sheet="scan">Scan a paper card instead ›</a></p>` });
   if (!v) return;
   if (v === "scan") return go("#scan");
-  // the same kind again keeps strokes or points as it was last played
-  S.setSetting("lastFormat", kindOf(last) === v ? last : v);
+  S.setSetting("lastFormat", v);
   ui.eventFor = null;
   go(`#new`);
 }
