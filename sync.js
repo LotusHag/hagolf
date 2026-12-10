@@ -253,11 +253,25 @@ const TABLES = {
       { round_id: r.round_id, account_id: r.account_id, role: r.role, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
   },
   club_bag: {
-    collect: keys => S.state.bag.filter(x => keys.has(`${x.account_id}|${x.club_id}`)).map(x => ({ account_id: x.account_id, club_id: x.club_id, club: x.club,
-      carry_m: x.carry_m ?? null, total_m: x.total_m ?? null, note: x.note || null, sort: x.sort || 0, deleted: !!x.deleted, updated_at: x.updated_at, device_id: dev() })),
-    apply: r => lww(S.state.bag, x => x.account_id === r.account_id && x.club_id === r.club_id, { account_id: r.account_id, club_id: r.club_id, club: r.club,
+    collect: keys => S.state.bag.filter(x => keys.has(`${x.account_id}|${x.club_id}`)).map(x => ({ account_id: x.account_id, club_id: x.club_id, club: x.club, name: x.name || "",
+      carry_m: x.carry_m ?? null, total_m: x.total_m ?? null, note: x.note || null, sort: x.sort || 0, retired: x.retired || null, fresh_from: x.fresh_from || null,
+      deleted: !!x.deleted, updated_at: x.updated_at, device_id: dev() })),
+    apply: r => lww(S.state.bag, x => x.account_id === r.account_id && x.club_id === r.club_id, { account_id: r.account_id, club_id: r.club_id, club: r.club, name: r.name || "",
       carry_m: r.carry_m === null ? null : Number(r.carry_m), total_m: r.total_m === null ? null : Number(r.total_m), note: r.note || "", sort: r.sort || 0,
-      deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
+      retired: r.retired || null, fresh_from: r.fresh_from || null, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
+  },
+  range_sessions: {
+    collect: keys => S.state.rangeSessions.filter(x => keys.has(`${x.account_id}|${x.session_id}`)).map(x => ({ account_id: x.account_id, session_id: x.session_id, date: x.date,
+      place: x.place || null, conditions: x.conditions || [], deleted: !!x.deleted, updated_at: x.updated_at, device_id: dev() })),
+    apply: r => lww(S.state.rangeSessions, x => x.account_id === r.account_id && x.session_id === r.session_id, { account_id: r.account_id, session_id: r.session_id, date: r.date,
+      place: r.place || "", conditions: r.conditions || [], deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
+  },
+  range_clubs: {
+    collect: keys => S.state.rangeClubs.filter(x => keys.has(`${x.account_id}|${x.session_id}|${x.club_id}`)).map(x => ({ account_id: x.account_id, session_id: x.session_id,
+      club_id: x.club_id, shots: x.shots || null, rough_m: x.rough_m ?? null, deleted: !!x.deleted, updated_at: x.updated_at, device_id: dev() })),
+    apply: r => lww(S.state.rangeClubs, x => x.account_id === r.account_id && x.session_id === r.session_id && x.club_id === r.club_id, { account_id: r.account_id,
+      session_id: r.session_id, club_id: r.club_id, shots: r.shots || null, rough_m: r.rough_m === null ? null : Number(r.rough_m), deleted: !!r.deleted,
+      updated_at: iso(r.updated_at), dev: r.device_id }, r),
   },
   player_course_handicap: {
     collect: keys => S.state.pch.filter(x => keys.has(`${x.player_id}|${x.course}|${x.tee}`)).map(x => ({ player_id: x.player_id, course: x.course, tee: x.tee, ch: x.ch ?? 0,
@@ -265,7 +279,7 @@ const TABLES = {
     apply: r => lww(S.state.pch, x => x.player_id === r.player_id && x.course === r.course && x.tee === r.tee, { player_id: r.player_id, course: r.course, tee: r.tee, ch: r.ch, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
   },
 };
-const CONFLICT = { round_members: "round_id,account_id", club_bag: "account_id,club_id", round_shares: "round_id,account_id", league_members: "league_id,account_id", league_table: "league_id,golfer_id", league_rounds: "league_id,round_id", round_entries: "round_id,player_id", scores: "round_id,player_id,hole", hole_stats: "round_id,player_id,hole", courses: "slug", player_course_handicap: "player_id,course,tee" };
+const CONFLICT = { round_members: "round_id,account_id", club_bag: "account_id,club_id", range_sessions: "account_id,session_id", range_clubs: "account_id,session_id,club_id", round_shares: "round_id,account_id", league_members: "league_id,account_id", league_table: "league_id,golfer_id", league_rounds: "league_id,round_id", round_entries: "round_id,player_id", scores: "round_id,player_id,hole", hole_stats: "round_id,player_id,hole", courses: "slug", player_course_handicap: "player_id,course,tee" };
 
 function lww(list, match, rec, row) {
   const i = list.findIndex(match);
@@ -530,7 +544,9 @@ function sweep(seen, since) {
   prune(S.state.eventSpots, x => seen.event_spots.has(`${x.event_id}|${x.spot}`));
   prune(S.state.roundShares, x => seen.round_shares.has(`${x.round_id}|${x.account_id}`));
   prune(S.state.roundMembers, x => seen.round_members.has(`${x.round_id}|${x.account_id}`));
-  prune(S.state.bag, x => seen.club_bag.has(`${x.account_id}|${x.club_id}`) || queued("club_bag", `${x.account_id}|${x.club_id}`) || recent(x));
+  for (const [list, table] of [[S.state.bag, "club_bag"], [S.state.rangeSessions, "range_sessions"], [S.state.rangeClubs, "range_clubs"]]) {
+    prune(list, x => seen[table].has(keyOf(table, x)) || queued(table, keyOf(table, x)) || recent(x));
+  }
   prune(S.state.pch, x => seen.player_course_handicap.has(`${x.player_id}|${x.course}|${x.tee}`) || queued("player_course_handicap", `${x.player_id}|${x.course}|${x.tee}`) || recent(x));
   // a card on this phone only for another account's unsent changes is theirs: kept, and hidden from whoever reads now
   const me = accountId(), queues = S.cardQueues();
@@ -540,7 +556,7 @@ function sweep(seen, since) {
   }
   // and so is a golfer, event, society, club or course handicap only another account's unsent change keeps here (lane 3 #2)
   const others = me ? S.queuedByOthers(me) : {};
-  for (const [list, table] of [[S.state.players, "players"], [S.state.events, "events"], [S.state.leagues, "leagues"], [S.state.bag, "club_bag"], [S.state.pch, "player_course_handicap"]]) {
+  for (const [list, table] of [[S.state.players, "players"], [S.state.events, "events"], [S.state.leagues, "leagues"], [S.state.bag, "club_bag"], [S.state.rangeSessions, "range_sessions"], [S.state.rangeClubs, "range_clubs"], [S.state.pch, "player_course_handicap"]]) {
     for (const x of list) { const by = (others[table] || {})[keyOf(table, x)]; if (by && !seen[table].has(keyOf(table, x))) x.heldFor = by; else delete x.heldFor; }
   }
   const held = new Set(S.state.rounds.map(r => r.id));
@@ -556,6 +572,8 @@ function keyOf(table, row) {
   if (table === "event_spots") return `${row.event_id}|${row.spot}`;
   if (table === "round_shares" || table === "round_members") return `${row.round_id}|${row.account_id}`;
   if (table === "club_bag") return `${row.account_id}|${row.club_id}`;
+  if (table === "range_sessions") return `${row.account_id}|${row.session_id}`;
+  if (table === "range_clubs") return `${row.account_id}|${row.session_id}|${row.club_id}`;
   if (table === "round_entries") return `${row.round_id}|${row.player_id}`;
   if (table === "scores" || table === "hole_stats") return `${row.round_id}|${row.player_id}|${row.hole}`;
   if (table === "courses") return row.slug;
@@ -758,7 +776,8 @@ export function restamp(row) {
 const CARD_TABLES = { rounds: "id", round_entries: "round_id", scores: "round_id", hole_stats: "round_id", events: "id" };
 // any other table's refused rows go back the same way, read one key at a time (refusals are few); where on the phone each is kept
 const OWN_ROWS = { players: ["players", ["id"]], leagues: ["leagues", ["id"]], courses: ["courses", ["slug"]], league_rounds: ["leagueRounds", ["league_id", "round_id"]],
-  league_table: ["leagueTable", ["league_id", "golfer_id"]], club_bag: ["bag", ["account_id", "club_id"]], player_course_handicap: ["pch", ["player_id", "course", "tee"]] };
+  league_table: ["leagueTable", ["league_id", "golfer_id"]], club_bag: ["bag", ["account_id", "club_id"]], range_sessions: ["rangeSessions", ["account_id", "session_id"]],
+  range_clubs: ["rangeClubs", ["account_id", "session_id", "club_id"]], player_course_handicap: ["pch", ["player_id", "course", "tee"]] };
 // and one the server never had is taken off the phone only where nothing else hangs on it: a course handicap
 const DROPS = new Set(["player_course_handicap"]);
 async function putBackOwn(table, keys) {

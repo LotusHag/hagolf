@@ -114,15 +114,15 @@ export async function bagSheet(r, c, h) {
   const tee = (mine && mine.tee) || r.defaultTee;
   const m = c.tees[tee] && c.tees[tee].metres ? c.tees[tee].metres[h] : null;
   const par = c.par[h];
-  const bag = [...S.bag()].sort((a, b) => (b.carry_m || 0) - (a.carry_m || 0));
+  const u = S.units(), list = S.bag();
   const near = par === 3 ? S.nearestClub(m) : null;
-  const u = S.units();
+  const bag = list.map(x => ({ x, k: S.carryOf(x) })).sort((a, b) => (b.k.carry || 0) - (a.k.carry || 0));
+  const rows = `<div class="bagrows">${bag.map(({ x, k }) => `<div class="bagrow ${near && near.club_id === x.club_id ? "on" : ""}"><b>${esc(S.clubLabel(x, list))}</b>
+        <span class="num">${k.carry ? `${S.lengthIn(k.carry)}` : "–"}<small>${k.total ? ` / ${S.lengthIn(k.total)}` : ""} ${u}</small></span>${x.note ? `<small class="muted">${esc(x.note)}</small>` : ""}</div>`).join("")}</div>
+        ${near ? `<p class="muted small">Nearest carry to the hole: ${esc(S.clubLabel(near, list))}.</p>` : ""}`;
   await sheet({ title: `Hole ${c.first_hole + h} · par ${par}`, lead: m ? `${S.lengthIn(m)} ${u} from the ${tee} tee` : "No length for this hole",
-    body: bag.length ? `<div class="bagrows">${bag.map(x => `<div class="bagrow ${near && near.club_id === x.club_id ? "on" : ""}"><b>${esc(x.club)}</b>
-        <span class="num">${x.carry_m ? `${S.lengthIn(x.carry_m)}` : "–"}<small>${x.total_m ? ` / ${S.lengthIn(x.total_m)}` : ""} ${u}</small></span>${x.note ? `<small class="muted">${esc(x.note)}</small>` : ""}</div>`).join("")}</div>
-        ${near ? `<p class="muted small">Nearest carry to the hole: ${esc(near.club)}.</p>` : ""}`
-      : `<p class="muted">No clubs yet. Note your distances once and they're here on every hole.</p>`,
-    actions: [{ label: bag.length ? "Edit my bag" : "Set up my bag", value: "edit" }, { label: "Close", value: "no", kind: "primary" }] })
+    body: list.length ? rows : `<p class="muted">No clubs yet. Note your distances once and they're here on every hole.</p>`,
+    actions: [{ label: list.length ? "Edit my bag" : "Set up my bag", value: "edit" }, { label: "Close", value: "no", kind: "primary" }] })
     .then(v => { if (v === "edit") go("#bag"); });
 }
 

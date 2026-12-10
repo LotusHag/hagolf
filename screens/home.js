@@ -12,6 +12,7 @@ import { noteLine } from "./updates.js";
 import { comingUp, eventRow, newEvent, settingUp } from "./event.js";
 import { pchOf } from "./players.js";
 import { placed } from "../flights.js";
+import { dailyRow } from "./daily.js";
 
 // the kinds a new card offers; stroke stays only for society stroke days and older cards
 export const ROUND_FORMATS = PLAY_KINDS;
@@ -250,6 +251,7 @@ export function home() {
       return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc([courseTitle(courseBy(r.course) || { name: r.course }), dayIs(r), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(" · "))}</span></span>
         ${seated ? `<a class="btn small" href="${resumeHash(r)}">Open</a>` : `<button class="btn small primary" data-act="dayjoin" data-rid="${esc(r.id)}">I'm playing</button>`}</div>`;
     }).join("")}</div>`) : ""}
+    ${dailyRow()}
     <p class="center quietlinks">${!rounds.length && !events.length && !days.length && !waiting.length ? `Played with someone on Hagolf? Ask them for the card's link.<br>` : ""}<button class="linkish" data-act="have-link">Have a link or a code?</button>${events.length || setup ? "" : ` · <button class="linkish" data-act="new-event">New event</button>`}${atDoor() ? ` · <a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,
     { back: "", tabs: "home", brand: "center" });
   if (ui.playSheet) { ui.playSheet = false; formatSheet(); }

@@ -315,7 +315,8 @@ export function review(rid, keep = false) {
       if (act === "sign-group") S.signGroup(r, myGroup); else { r.status = "done"; S.saveRound(r); }
       toast(r.status === "done" ? "Saved" : `Group ${myGroup} is in. The day ends when every group is.`, 3500);
       if (r.status === "done") ui.justSaved = { rid, shown: false };
-      return review(rid);
+      review(rid);
+      return eloHandIn(rid);
     }
     if (act === "close-day" && !fixtureCard(r)) {
       const out = [...new Set(r.entries.filter(x => !x.signed).map(S.groupOf))];
@@ -323,10 +324,14 @@ export function review(rid, keep = false) {
       r.status = "done"; S.saveRound(r);
       toast("The day is closed", 3500);
       ui.justSaved = { rid, shown: false };
-      return review(rid);
+      review(rid);
+      return eloHandIn(rid);
     }
   });
 }
+
+// loaded only on a hand-in; a card in no society with an Elo table opens nothing
+const eloHandIn = rid => import("./elocalc.js").then(m => m.handInSheet(rid)).catch(e => console.error("hand-in Elo", e));
 
 /**
  * Two scorers who wrote different numbers for the same hole without either seeing the other's: the card asks

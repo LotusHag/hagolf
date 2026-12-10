@@ -119,10 +119,22 @@ export function seasonRounds(g, season = currentSeason(g)) {
 }
 
 /** Computed rounds attached to a league (finished ones), the players in them, and the standings. */
-export function leagueResults(g, season = currentSeason(g)) {
+export const leagueResults = (g, season = currentSeason(g)) => resultsOf(g, seasonRounds(g, season));
+
+/**
+ * The season as it stands the moment `r` is handed in. A day with groups still out counts only the groups already
+ * in, so the first group in sees its games against each other, and everyone else's come as their groups hand in.
+ */
+export function handedIn(g, r) {
+  const season = g.seasonStart ? seasonOf(g, r.date || S.today()) : null;
+  const now = r.status === "done" ? r : { ...r, status: "done", entries: r.entries.filter(e => e.signed) };
+  return resultsOf(g, [...seasonRounds(g, season).filter(x => x.id !== r.id), now]);
+}
+
+function resultsOf(g, rounds) {
   const matches = S.cleanFormats(g.formats).some(readsMatches);
   const Ms = [];
-  for (const r of seasonRounds(g, season)) {
+  for (const r of rounds) {
     const facts = majorFacts(g, r);
     // a society with no table for match play still has a major decided in match play
     if (!matches && isMatchFormat(r.format) && !decidesMajor(facts)) continue;
@@ -285,13 +297,19 @@ export function eloDay(h) {
   const keys = Object.keys(ELO_PART_NAMES).filter(k => k in h.parts);
   const floored = Math.round(h.delta) !== h.change && h.rating === 0;
   const target = floored ? Math.round(h.delta) : h.change;
-  const whole = keys.map(k => Math.floor(h.parts[k]));
-  let left = target - whole.reduce((a, b) => a + b, 0);
-  const byFrac = keys.map((k, i) => [i, h.parts[k] - whole[i]]).sort((a, b) => b[1] - a[1]);
-  for (let j = 0; left > 0 && j < byFrac.length; j++, left--) whole[byFrac[j][0]]++;
-  for (let j = byFrac.length - 1; left < 0 && j >= 0; j--, left++) whole[byFrac[j][0]]--;
+  const whole = toWhole(keys.map(k => h.parts[k]), target);
   const parts = keys.map((k, i) => [ELO_PART_NAMES[k], whole[i]]).filter(([, v]) => v !== 0);
   return { change: h.change, parts: parts.length > 1 || floored ? parts : [], floored };
+}
+
+/** Whole numbers for `values` that add up to `target`, by largest remainder. */
+export function toWhole(values, target) {
+  const whole = values.map(v => Math.floor(v));
+  let left = target - whole.reduce((a, b) => a + b, 0);
+  const byFrac = values.map((v, i) => [i, v - whole[i]]).sort((a, b) => b[1] - a[1]);
+  for (let j = 0; left > 0 && j < byFrac.length; j++, left--) whole[byFrac[j][0]]++;
+  for (let j = byFrac.length - 1; left < 0 && j >= 0; j--, left++) whole[byFrac[j][0]]--;
+  return whole;
 }
 
 

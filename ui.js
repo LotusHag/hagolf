@@ -237,6 +237,8 @@ export const monthShort = dateIn({ month: "short" });
 /** "Sat 5 Sep 2026" from an ISO date; the raw text if it is not a date. */
 export const fmtDate = d => { const t = d ? new Date(d + "T12:00:00") : null; return t && !isNaN(t) ? longDay(t) : (d || ""); };
 export const shortDate = d => { const t = d ? new Date(d + "T12:00:00") : null; return t && !isNaN(t) ? dayMon(t) : (d || "–"); };
+const monYear = dateIn({ month: "short", year: "numeric" });
+export const monthYear = d => { const t = d ? new Date(d + "T12:00:00") : null; return t && !isNaN(t) ? monYear(t) : (d || ""); };
 /** "just now", "3 h ago", "Tue", "5 Sep": how long ago something was, briefly. */
 export function ago(iso) {
   const t = iso ? new Date(iso).getTime() : 0;

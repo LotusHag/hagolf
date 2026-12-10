@@ -11,12 +11,12 @@ import { home } from "./screens/home.js";
 
 const onHome = () => !location.hash || location.hash === "#home";
 
-// a redraw is rude in the middle of typing, scoring, or a sheet full of rendered images
+// a redraw is rude in the middle of typing, scoring, a sheet full of rendered images, or a hole of Dale's Hole
 // the score screen takes another scorer's numbers too, but never under a thumb that is still tapping
 let lastTap = 0;
 document.addEventListener("pointerdown", () => { lastTap = Date.now(); }, true);
 const undisturbed = () => !(document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName))
-  && !(document.querySelector(".thumbs, .progress, .sheet-wrap") || location.hash.startsWith("#join/"))
+  && !(document.querySelector(".thumbs, .progress, .sheet-wrap, .dh-stage") || location.hash.startsWith("#join/"))
   && !(location.hash.startsWith("#score/") && Date.now() - lastTap < 2500);
 
 // A change held back while a sheet is open or a box is being typed in is drawn once that is over: the sheet closing

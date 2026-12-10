@@ -338,6 +338,17 @@ details.card[open] > summary::after { transform: rotate(-90deg); }
 .sl.sl-on > i { opacity: 0; filter: blur(4px); transform: scale(.8); }
 .sl.sl-on > b { opacity: 1; filter: none; transform: none; }
 .sl.sl-now > b, .sl.sl-ans.sl-on > b { color: var(--green); }
+.handin { cursor: pointer; }
+.hi-tbl td { font-size: 0.9375rem; }
+.hi-tbl .m { text-align: center; }
+.hi-tbl .hi-w > b { color: var(--green); }
+.hi-tbl .hi-l > b { color: var(--ink3); }
+.hi-tbl .hi-h > b { color: var(--ink2); }
+.hi-tbl .hi-major td { color: var(--ink2); white-space: normal; }
+.hi-sum { display: flex; align-items: baseline; gap: 10px; margin: 16px 0 4px; font-size: 1.5rem; font-weight: 700; }
+.hi-sum > .sl:last-child { font-size: 1rem; }
+.hi-sum .hi-w > b { color: var(--green); }
+.hi-sum .hi-l > b { color: var(--ink3); }
 /* a switch row: the words on the left, the toggle on the right, the whole row tappable */
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); margin: 0; font-size: 1rem; font-weight: 500; color: var(--ink); cursor: pointer; }
 .switch:first-of-type { border-top: 0; }
@@ -1460,6 +1471,116 @@ a.dayl:active { color: var(--green); }
 .bagrow small.muted { grid-column: 1 / -1; font-size: 0.75rem; }
 .bagrow.on { background: var(--green-soft); }
 .bagrow.on b { color: var(--green); }
+
+/* range sessions: the logging screen and a club's page */
+.chips-wrap.ticks { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.ticks .pchip { min-height: 48px; }
+.ticks .pchip > span { white-space: normal; }
+.temps { margin: 0 0 10px; }
+.temps .filter { margin: 4px 0 0; gap: 2px; }
+.temps .filter button { padding: 0; font-size: 0.875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rclubs { margin: 4px 0 16px; }
+.rclub { border-top: 1px solid var(--line); }
+.rclub:first-child { border-top: 0; }
+.rhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 10px 2px; background: none; border: 0; color: var(--ink); font: inherit; text-align: left; }
+.rhead .name { font-size: 1rem; }
+.rhead .rfig { font-size: 1.25rem; color: var(--ink); }
+.rhead .rfig small { font-family: var(--ft); font-size: 0.75rem; color: var(--ink3); }
+.rclub.open .rhead .name { font-weight: 700; }
+.rbody { padding: 0 2px 16px; }
+.rshots { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); margin: 4px 0; }
+.rshots .pchip { min-height: 40px; align-items: center; padding: 6px 8px; font-variant-numeric: tabular-nums; }
+.rshots .pchip > span { overflow: visible; }
+.rshots .pchip small { display: inline; font-family: var(--ft); font-size: 0.75rem; }
+.rshotf { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+.rshotf > label { min-width: 0; }
+.rshotf > .btn { min-height: 50px; }
+.rclub input:invalid { border-color: var(--danger); outline-color: var(--danger); }
+.clubfig { display: flex; justify-content: center; align-items: baseline; gap: 24px; margin: 8px 0 2px; }
+.clubfig b { font-family: var(--fd); font-size: 2.5rem; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.clubfig small { font-family: var(--ft); font-size: 0.875rem; font-weight: 500; color: var(--ink3); }
+.list > a.faded .name, .list > a.faded .bagnum { color: var(--ink3); }
+.freshline { padding: 10px 2px 6px; border-top: 1px dashed var(--line2); }
+.tdot.hollow { fill: var(--card); stroke: var(--ink3); stroke-width: 1.5; opacity: 1; }
+.tdot.faded { opacity: 0.2; }
+.tmark { stroke: var(--line2); stroke-width: 1; stroke-dasharray: 3 4; }
+.tmarktext { font-size: 9px; fill: var(--ink3); }
+
+/* Dale's Hole. The hole and what floats over it wear the game's own woods palette whatever the theme (the overlays sit
+   on the picture, not on the page); everything under it is the theme's. */
+.dh { --dh-panel: oklch(0.22 0.04 155 / 0.84); --dh-ink: oklch(0.96 0.02 130); --dh-ink2: oklch(0.82 0.03 140);
+  --dh-you: oklch(0.86 0.15 88); --dh-you-ink: oklch(0.22 0.05 95); --dh-dale: oklch(0.78 0.14 50); --dh-friend: oklch(0.83 0.1 225);
+  --dh-flag: oklch(0.6 0.19 28); --dh-paper: oklch(0.95 0.04 95); margin: 0 -4px; }
+.dh-stage { position: relative; height: min(68dvh, 720px); min-height: 380px; border-radius: var(--r); overflow: hidden; background: oklch(0.82 0.05 225); user-select: none; -webkit-user-select: none; color: var(--dh-ink); font-variant-numeric: tabular-nums; }
+.dh-stage.dh-wait { display: grid; place-items: center; padding: 24px; text-align: center; background: var(--card); color: var(--ink2); }
+.dh-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.dh-nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; margin: 0; text-align: center; color: oklch(0.25 0.03 150); }
+.dh-hud { position: absolute; left: 10px; right: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
+.dh-hud.dh-top { top: 10px; align-items: start; }
+.dh-hud.dh-bottom { bottom: 10px; align-items: end; }
+.dh-stack { display: flex; flex-direction: column; gap: 6px; align-items: start; }
+.dh-chip { background: var(--dh-panel); border-radius: var(--r-xs); padding: 5px 10px; font-size: 0.875rem; font-weight: 600; color: var(--dh-ink); }
+.dh-chip b { font-family: var(--fd); font-size: 1.375rem; font-weight: 600; margin-right: 5px; }
+.dh-wind { display: flex; align-items: center; gap: 8px; }
+.dh-wind svg { width: 24px; height: 24px; fill: var(--dh-ink); }
+.dh-mini { width: 92px; height: 148px; border-radius: var(--r-xs); background: var(--dh-panel); padding: 3px; }
+.dh-mini canvas { width: 100%; height: 100%; display: block; }
+.dh-mid { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; pointer-events: none; text-align: center; max-width: calc(100% - 210px); }
+.dh-target { top: 10px; }
+.dh-hint { bottom: 150px; max-width: 86%; font-weight: 400; color: var(--dh-ink2); }
+.dh-clubs { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
+.dh-clubs button { min-height: 40px; padding: 0 12px; border: 1px solid oklch(1 0 0 / 0.14); border-radius: var(--r-xs); background: var(--dh-panel); color: var(--dh-ink); font: 600 0.875rem var(--ft); }
+.dh-clubs button[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); border-color: transparent; }
+.dh-hit { pointer-events: auto; min-height: 60px; min-width: 104px; border: 0; border-radius: var(--r-s); background: var(--dh-you); color: var(--dh-you-ink); font: 600 1.5rem var(--fd); letter-spacing: 0.02em; }
+.dh-meter { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(560px, 84%); height: 32px; pointer-events: none; }
+.dh-bar { position: absolute; inset: 0; border-radius: 16px; background: var(--dh-panel); border: 2px solid oklch(1 0 0 / 0.8); overflow: hidden; }
+.dh-fill { position: absolute; top: 0; bottom: 0; left: 0; background: linear-gradient(in oklch to right, var(--dh-you), oklch(0.74 0.17 52)); }
+.dh-zone { position: absolute; top: 0; bottom: 0; left: 0; width: 12%; background: oklch(1 0 0 / 0.92); }
+.dh-zone::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 2px); width: 4px; background: oklch(0.6 0.14 148); }
+.dh-mark { position: absolute; top: -8px; bottom: -8px; width: 4px; margin-left: -2px; background: oklch(1 0 0); border-radius: 2px; box-shadow: 0 0 0 2px var(--dh-you-ink); }
+.dh-needle { position: absolute; top: -10px; bottom: -10px; width: 6px; margin-left: -3px; background: var(--dh-flag); border-radius: 3px; box-shadow: 0 0 0 2px oklch(1 0 0); }
+.dh-say { position: absolute; left: -20%; right: -20%; top: -32px; text-align: center; font-weight: 600; color: var(--dh-ink); text-shadow: 0 1px 3px oklch(0 0 0 / 0.8); }
+.dh-tip { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); width: min(440px, calc(100% - 124px)); background: var(--dh-paper); color: var(--dh-you-ink); border-radius: var(--r-s); padding: 9px 36px 9px 12px; font-size: 0.9375rem; line-height: 1.4; }
+.dh-x { position: absolute; right: 2px; top: 2px; width: 32px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font-size: 1.125rem; }
+.dh-go { display: block; margin-top: 8px; min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-xs); background: var(--dh-you-ink); color: var(--dh-paper); font-weight: 600; }
+.dh-intro { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(400px, calc(100% - 28px)); display: grid; gap: 3px; padding: 14px 16px; border-radius: var(--r-s); background: var(--dh-panel); text-align: center; }
+.dh-intro em { font-style: normal; font-size: 0.75rem; font-weight: 700; color: var(--dh-you); text-transform: uppercase; letter-spacing: 0.06em; }
+.dh-intro b { font: 600 1.75rem var(--fd); }
+.dh-intro span { color: var(--dh-ink2); font-size: 0.875rem; text-wrap: pretty; }
+.dh-intro button { margin-top: 10px; min-height: 52px; border: 0; border-radius: var(--r-xs); background: var(--dh-you); color: var(--dh-you-ink); font: 600 1.25rem var(--fd); }
+.dh-stage.opening .dh-hud.dh-bottom, .dh-stage.opening .dh-hint, .dh-stage.opening .dh-target { visibility: hidden; }
+.dh-note { min-height: 1.4em; margin: 8px 4px 0; color: var(--ink2); font-size: 0.875rem; }
+.dh-field { margin: 4px 4px 0; }
+.dh-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.dh-steps .btn { min-width: 44px; font-variant-numeric: tabular-nums; }
+.dh-steps .btn[aria-pressed="true"] { background: var(--green); color: var(--green-ink); border-color: var(--green); }
+.dh-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; font-size: 0.8125rem; color: var(--ink2); }
+.dh-key i { display: inline-block; width: 20px; border-top: 4px solid; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.dh-key .you { border-color: var(--dh-you); } .dh-key .dale { border-color: var(--dh-dale); } .dh-key .friend { border-color: var(--dh-friend); } .dh-key .others { border-color: var(--line2); }
+.dh-stepnote { margin: 6px 0 0; font-size: 0.8125rem; color: var(--ink3); }
+.dh-vs { display: flex; gap: 28px; align-items: baseline; }
+.dh-vs b { display: block; font: 500 2.75rem/1 var(--fd); font-variant-numeric: tabular-nums; }
+.dh-vs b.you { color: var(--green); }
+.dh-vs span { font-size: 0.8125rem; color: var(--ink3); }
+.dh-quote { margin: 12px 0 0; font-style: italic; text-wrap: pretty; }
+.dh-place, .dh-dh { margin: 6px 0 0; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.dh-dh b { color: var(--ink); }
+.dh-hist { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; align-items: end; height: 120px; margin-top: 14px; }
+.dh-hist div { display: flex; flex-direction: column; justify-content: end; height: 100%; text-align: center; font-size: 0.75rem; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.dh-hist i { display: block; min-height: 2px; border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.dh-hist small { height: 16px; font-weight: 700; color: var(--ink2); }
+.dh-hist .mine small, .dh-hist .mine span { color: var(--green); font-weight: 700; }
+.dh-like { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; color: var(--ink2); }
+.dh-like.done { display: block; font-size: 0.875rem; color: var(--ink3); }
+.dh-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.dh-brow .n { flex: none; width: 2.2em; font-family: var(--fd); color: var(--ink3); font-variant-numeric: tabular-nums; }
+.dh-brow.me .t b { font-weight: 700; }
+/* a phone: the readout goes down above the clubs and the tip under the wind and the map, clear of each other */
+@media (max-width: 640px) {
+  .dh-target { top: auto; bottom: 80px; max-width: calc(100% - 20px); }
+  .dh-hint { bottom: 124px; }
+  .dh-tip { top: 168px; width: calc(100% - 20px); }
+}
 
 /* a laptop: the tabs become a rail down the left, and the organiser's screens spread out */
 @media (min-width: 900px) {
