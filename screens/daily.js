@@ -2,10 +2,10 @@
 // practice hole to play again. A day's hole is built from keys the Worker hands out only once that day has come, so
 // this screen asks for them; a round is sent shot by shot and replayed there, and kept on the phone until it is.
 import * as A from "../auth.js";
-import * as E from "../daily/engine.js";
-import * as B from "../daily/bot.js";
-import * as H from "../daily/handicap.js";
-import { dateWords, scoreWord } from "../daily/words.js";
+import * as E from "../dales/engine.js";
+import * as B from "../dales/bot.js";
+import * as H from "../dales/handicap.js";
+import { dateWords, scoreWord } from "../dales/words.js";
 import { page, bind, esc, go, toast, panel, ordinal, redraw, app } from "../ui.js";
 
 // ---------------------------------------------------------------- what the phone keeps, per account
@@ -133,7 +133,7 @@ const loadThree = () => three ||= new Promise((ok, no) => {
   el.onerror = () => { three = null; el.remove(); no(new Error("Couldn't load the 3D drawing. Check the connection and try again.")); };
   document.head.append(el);
 });
-const loadGame = async () => { await loadThree(); return import("../daily/game.js"); };
+const loadGame = async () => { await loadThree(); return import("../dales/game.js"); };
 
 let cur = null;   // the hole on screen: { day, hole, handle, kind }
 
