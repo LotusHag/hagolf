@@ -1511,26 +1511,27 @@ a.dayl:active { color: var(--green); }
 .dh { --dh-panel: oklch(0.22 0.04 155 / 0.84); --dh-ink: oklch(0.96 0.02 130); --dh-ink2: oklch(0.82 0.03 140);
   --dh-you: oklch(0.86 0.15 88); --dh-you-ink: oklch(0.22 0.05 95); --dh-dale: oklch(0.78 0.14 50); --dh-friend: oklch(0.83 0.1 225);
   --dh-flag: oklch(0.6 0.19 28); --dh-paper: oklch(0.95 0.04 95); margin: 0 -4px; }
-.dh-stage { position: relative; height: min(68dvh, 720px); min-height: 380px; border-radius: var(--r); overflow: hidden; background: oklch(0.82 0.05 225); user-select: none; -webkit-user-select: none; color: var(--dh-ink); font-variant-numeric: tabular-nums; }
+.dh-stage { scroll-margin-top: calc(64px + var(--sat)); position: relative; height: min(68dvh, 720px); min-height: 380px; border-radius: var(--r); overflow: hidden; background: oklch(0.82 0.05 225); user-select: none; -webkit-user-select: none; color: var(--dh-ink); font-variant-numeric: tabular-nums; }
 .dh-stage.dh-wait { display: grid; place-items: center; padding: 24px; text-align: center; background: var(--card); color: var(--ink2); }
 .dh-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .dh-nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; margin: 0; text-align: center; color: oklch(0.25 0.03 150); }
 .dh-hud { position: absolute; left: 10px; right: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
 .dh-hud.dh-top { top: 10px; align-items: start; }
 .dh-hud.dh-bottom { bottom: 10px; align-items: end; }
-.dh-stack { display: flex; flex-direction: column; gap: 6px; align-items: start; }
+.dh-stack { display: flex; flex-direction: column; gap: 6px; align-items: start; min-width: 0; }
 .dh-chip { background: var(--dh-panel); border-radius: var(--r-xs); padding: 5px 10px; font-size: 0.875rem; font-weight: 600; color: var(--dh-ink); }
 .dh-chip b { font-family: var(--fd); font-size: 1.375rem; font-weight: 600; margin-right: 5px; }
 .dh-wind { display: flex; align-items: center; gap: 8px; }
 .dh-wind svg { width: 24px; height: 24px; fill: var(--dh-ink); }
 .dh-mini { width: 92px; height: 148px; border-radius: var(--r-xs); background: var(--dh-panel); padding: 3px; }
 .dh-mini canvas { width: 100%; height: 100%; display: block; }
-.dh-mid { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; pointer-events: none; text-align: center; max-width: calc(100% - 210px); }
-.dh-target { top: 10px; }
-.dh-hint { bottom: 150px; max-width: 86%; font-weight: 400; color: var(--dh-ink2); }
+.dh-target { font-weight: 400; }
 .dh-clubs { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
 .dh-clubs button { min-height: 40px; padding: 0 12px; border: 1px solid oklch(1 0 0 / 0.14); border-radius: var(--r-xs); background: var(--dh-panel); color: var(--dh-ink); font: 600 0.875rem var(--ft); }
 .dh-clubs button[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); border-color: transparent; }
+.dh-acts { display: flex; flex-direction: column; align-items: end; gap: 6px; }
+.dh-look { pointer-events: auto; min-height: 40px; padding: 0 12px; border: 1px solid oklch(1 0 0 / 0.14); border-radius: var(--r-xs); background: var(--dh-panel); color: var(--dh-ink); font: 600 0.875rem var(--ft); }
+.dh-look[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); border-color: transparent; }
 .dh-hit { pointer-events: auto; min-height: 60px; min-width: 104px; border: 0; border-radius: var(--r-s); background: var(--dh-you); color: var(--dh-you-ink); font: 600 1.5rem var(--fd); letter-spacing: 0.02em; }
 .dh-meter { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(560px, 84%); height: 32px; pointer-events: none; }
 .dh-bar { position: absolute; inset: 0; border-radius: 16px; background: var(--dh-panel); border: 2px solid oklch(1 0 0 / 0.8); overflow: hidden; }
@@ -1540,15 +1541,16 @@ a.dayl:active { color: var(--green); }
 .dh-mark { position: absolute; top: -8px; bottom: -8px; width: 4px; margin-left: -2px; background: oklch(1 0 0); border-radius: 2px; box-shadow: 0 0 0 2px var(--dh-you-ink); }
 .dh-needle { position: absolute; top: -10px; bottom: -10px; width: 6px; margin-left: -3px; background: var(--dh-flag); border-radius: 3px; box-shadow: 0 0 0 2px oklch(1 0 0); }
 .dh-say { position: absolute; left: -20%; right: -20%; top: -32px; text-align: center; font-weight: 600; color: var(--dh-ink); text-shadow: 0 1px 3px oklch(0 0 0 / 0.8); }
-.dh-tip { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); width: min(440px, calc(100% - 124px)); background: var(--dh-paper); color: var(--dh-you-ink); border-radius: var(--r-s); padding: 9px 36px 9px 12px; font-size: 0.9375rem; line-height: 1.4; }
+/* help sits under the hole, never over it */
+.dh-tip { position: relative; margin: 8px 0 0; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-s); padding: 9px 36px 9px 12px; font-size: 0.9375rem; line-height: 1.4; }
 .dh-x { position: absolute; right: 2px; top: 2px; width: 32px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font-size: 1.125rem; }
-.dh-go { display: block; margin-top: 8px; min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-xs); background: var(--dh-you-ink); color: var(--dh-paper); font-weight: 600; }
+.dh-go { display: block; margin-top: 8px; min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-xs); background: var(--green); color: var(--green-ink); font-weight: 600; }
 .dh-intro { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(400px, calc(100% - 28px)); display: grid; gap: 3px; padding: 14px 16px; border-radius: var(--r-s); background: var(--dh-panel); text-align: center; }
 .dh-intro em { font-style: normal; font-size: 0.75rem; font-weight: 700; color: var(--dh-you); text-transform: uppercase; letter-spacing: 0.06em; }
 .dh-intro b { font: 600 1.75rem var(--fd); }
 .dh-intro span { color: var(--dh-ink2); font-size: 0.875rem; text-wrap: pretty; }
 .dh-intro button { margin-top: 10px; min-height: 52px; border: 0; border-radius: var(--r-xs); background: var(--dh-you); color: var(--dh-you-ink); font: 600 1.25rem var(--fd); }
-.dh-stage.opening .dh-hud.dh-bottom, .dh-stage.opening .dh-hint, .dh-stage.opening .dh-target { visibility: hidden; }
+.dh-stage.opening .dh-hud.dh-bottom, .dh-stage.opening .dh-target { visibility: hidden; }
 .dh-note { min-height: 1.4em; margin: 8px 4px 0; color: var(--ink2); font-size: 0.875rem; }
 .dh-field { margin: 4px 4px 0; }
 .dh-steps { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1576,12 +1578,6 @@ a.dayl:active { color: var(--green); }
 .dh-brow .n { flex: none; width: 2.2em; font-family: var(--fd); color: var(--ink3); font-variant-numeric: tabular-nums; }
 .dh-brow.me .t b { font-weight: 700; }
 /* a phone: the readout goes down above the clubs and the tip under the wind and the map, clear of each other */
-@media (max-width: 640px) {
-  .dh-target { top: auto; bottom: 80px; max-width: calc(100% - 20px); }
-  .dh-hint { bottom: 124px; }
-  .dh-tip { top: 168px; width: calc(100% - 20px); }
-}
-
 /* a laptop: the tabs become a rail down the left, and the organiser's screens spread out */
 @media (min-width: 900px) {
   .tabs { top: 0; right: auto; width: 96px; flex-direction: column; justify-content: flex-start; gap: 6px; padding: 24px 6px; border-top: 0; border-right: 1px solid var(--line); }

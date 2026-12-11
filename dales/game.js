@@ -236,7 +236,8 @@ const TREES = [
 ];
 const trunkGeo = shared(new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0));
 TREES.forEach(t => t.leafL = t.leaf.map(lin));
-const KEEP = new Set([grain, ripples]);
+const dotTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.beginPath(); g.arc(16, 16, 14, 0, 7); g.fill(); return canvasTex(c); })();
+const KEEP = new Set([grain, ripples, dotTex]);
 function dispose(g) {
   g.traverse(o => {
     if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
@@ -444,7 +445,7 @@ function paintPlane(box, kMax, maxPx, paint, seg = 2) {
   return { canvas: c, geo, pw, ph, box };
 }
 
-let terrain = [], world = null, base = null, gridMesh = null, slopeArrows = null, slopeBase = [];
+let detBox = [0, 0, 0, 0], terrain = [], world = null, base = null, gridMesh = null, slopeArrows = null, slopeBase = [];
 const flag = new THREE.Group();
 {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.3 + CUP_D, 8).translate(0, 1.15 - CUP_D / 2, 0), toon({ color: lin("#f6f6ef") }));
@@ -464,6 +465,8 @@ const cup = new THREE.Group();
   cup.add(wall, floor); scene.add(cup);
 }
 const R = 0.042;
+// the ground round the green is drawn this far over the true ground, and the rest can sit a centimetre over it between vertices
+const DET_UP = 0.04, onDrawn = (x, y) => x > detBox[0] && x < detBox[2] && y > detBox[1] && y < detBox[3] ? DET_UP + 0.006 : 0.012;
 const ballTex = (() => {
   const c = document.createElement("canvas"); c.width = 128; c.height = 64; const g = c.getContext("2d");
   g.fillStyle = "#fff"; g.fillRect(0, 0, 128, 64); g.fillStyle = "#e5483b"; g.fillRect(0, 28, 128, 8);
@@ -514,11 +517,11 @@ function buildWorld(h) {
   for (const l of h.layers) if (l.s === E.GREEN) { gb[0] = Math.min(gb[0], l.bb[0]); gb[1] = Math.min(gb[1], l.bb[1]); gb[2] = Math.max(gb[2], l.bb[2]); gb[3] = Math.max(gb[3], l.bb[3]); }
   const box = [gb[0] - 12000, gb[1] - 12000, gb[2] + 12000, gb[3] + 12000];
   const det = paintPlane(box, 60, 2048, g => paintGround(g, h, { shadeCell: 500, area: box }), 0.5);
-  det.geo.translate(0, 0.04, 0);
+  det.geo.translate(0, DET_UP, 0); detBox = box.map(v => v / 1000);
   const detMesh = new THREE.Mesh(det.geo, groundMaterial(canvasTex(det.canvas), det.pw / 2.5, det.ph / 2.5)); detMesh.receiveShadow = true;
   detMesh.material.polygonOffset = true; detMesh.material.polygonOffsetFactor = -2; detMesh.material.polygonOffsetUnits = -2;
   const grid = paintPlane(box, 60, 2048, g => paintGrid(g, h), 0.5);
-  grid.geo.translate(0, 0.055, 0);
+  grid.geo.translate(0, DET_UP + 0.005, 0);
   gridMesh = new THREE.Mesh(grid.geo, new THREE.MeshBasicMaterial({ map: canvasTex(grid.canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   gridMesh.material.onBeforeCompile = sh => cutCup(sh);
   gridMesh.renderOrder = 2;
@@ -560,7 +563,7 @@ function buildWorld(h) {
 
 let opts = null, els = {}, stage = null, mounted = false, learning = false;
 let hole = null, st = null, inputs = [], club = 0, mode = "play", lines = [], friends = [], stepK = 1, dale = null;
-let aimRad = 0, tgt = 100, drag = null, flight = null, fly = null, goal = null, swing = null, line = [];
+let look = false, aimRad = 0, tgt = 100, drag = null, flight = null, fly = null, goal = null, swing = null, line = [];
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const orbit = { theta: 0, phi: 0.9, r: 400, target: new THREE.Vector3() };
 let W = 1, H = 1, awake = 0;
@@ -610,6 +613,12 @@ function blocked(ax, ay, bx, by, near) {
 }
 function addressGoal() {
   const [bx, by] = ballM(), b = W3(bx, by), dir = new THREE.Vector3(Math.sin(aimRad), 0, -Math.cos(aimRad));
+  if (look && !putting()) {
+    // high over where the ball comes down, still facing down the line, above any crowns there
+    const ux = Math.sin(aimRad), uy = Math.cos(aimRad), tx = bx + ux * tgt, ty = by + uy * tgt;
+    const up = Math.max(34, ...treesNear(tx, ty, 36).map(t => t[3] + 10));
+    return { pos: W3(tx - ux * 30, ty - uy * 30, up), look: W3(tx + ux * 4, ty + uy * 4, 0), rate: 3 };
+  }
   if (putting()) {
     // higher and looking down the line, so the dots, the grid and the cup all show
     const L = Math.max(1, tgt), back = 2.2 + L * 0.42, up = clamp(1.4 + L * 0.4, 1.6, 9);
@@ -619,8 +628,9 @@ function addressGoal() {
   const near = treesNear(bx, by, 12), woods = st.lie === E.OFF;
   let back = woods ? 4 : 7;
   for (const k of woods ? [4, 3, 2.2, 1.5, 1] : [7, 5, 3.5, 2.2]) { back = k; if (!blocked(bx - Math.sin(aimRad) * k, by - Math.cos(aimRad) * k, bx, by, near)) break; }
-  const side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(woods ? 0 : -1.1);
-  const lk = b.clone().addScaledVector(dir, woods ? 30 : 55);
+  // looking down a little, so the ball stands clear of the buttons along the bottom
+  const side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(woods ? 0 : -0.6);
+  const lk = b.clone().addScaledVector(dir, woods ? 30 : 12);
   return { pos: b.clone().addScaledVector(dir, -back).add(side).setY(b.y + (woods ? 1.4 : 2.6)), look: W3(lk.x, -lk.z, woods ? 0.9 : 0), rate: 4 };
 }
 const snapAddress = () => { goal = null; const g = addressGoal(); camPos.copy(g.pos); camLook.copy(g.look); wake(); };
@@ -637,12 +647,13 @@ function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!hole) return;
   const putView = aiming() && putting();
-  if (!(now < awake || flight || fly || goal || swing || ripple.visible || (putView && slopeArrows && !reduce))) return;
+  if (!(now < awake || flight || fly || goal || swing || ripple.visible || fieldMoving() || (putView && slopeArrows && !reduce))) return;
   clock += dt;
   if (fly) stepFly(now);
   if (flight) stepFlight(now, dt);
   stepRipple(now);
   if (swing) stepSwing(now);
+  if (mode === "field") stepField(now);
   if (goal) {
     const k = reduce ? 1 : 1 - Math.exp(-dt * goal.rate);
     camPos.lerp(goal.pos, k); camLook.lerp(goal.look, k);
@@ -667,8 +678,10 @@ function loop(now) {
     slopeArrows.visible = putView;
     if (putView) {
       const a = hole.slope.dir * 2 * Math.PI / 4096, ux = Math.sin(a), uy = Math.cos(a), sp = 0.25 + hole.slope.level * 0.25;
-      slopeBase.forEach(([x, y], i) => { const t = reduce ? 0.75 : ((clock * sp + (i % 3) * 0.5) % 1.5); tmp.position.copy(W3(x + ux * t, y + uy * t, 0.06)); tmp.rotation.set(0, -a, 0); tmp.updateMatrix(); slopeArrows.setMatrixAt(i, tmp.matrix); });
-      slopeArrows.instanceMatrix.needsUpdate = true;
+      // an arrow passing the ball is left out, so it never draws across it
+      const [bx, by] = ballM();
+      slopeBase.forEach(([x, y], i) => { const t = reduce ? 0.75 : ((clock * sp + (i % 3) * 0.5) % 1.5), ax = x + ux * t, ay = y + uy * t; tmp.position.copy(W3(ax, ay, 0.06)); tmp.rotation.set(0, -a, 0); tmp.scale.setScalar(Math.hypot(ax - bx, ay - by) < 0.3 ? 0 : 1); tmp.updateMatrix(); slopeArrows.setMatrixAt(i, tmp.matrix); });
+      tmp.scale.setScalar(1); slopeArrows.instanceMatrix.needsUpdate = true;
     }
   }
   preview();
@@ -677,7 +690,8 @@ function loop(now) {
   flag.scale.setScalar(Math.max(1, camera.position.distanceTo(flag.position) / 32));
   // the ball sits on the ground at any size, and turns as it rolls
   const s = Math.max(1, camera.position.distanceTo(ballAt) / 12);
-  ball.scale.setScalar(s); ball.position.set(ballAt.x, ballAt.y + R * s, ballAt.z);
+  const under = G(ballAt.x, -ballAt.z) - ballAt.y, lift = onDrawn(ballAt.x, -ballAt.z) * clamp(1 - under / 0.02, 0, 1);   // gone once it drops in the cup
+  ball.scale.setScalar(s); ball.position.set(ballAt.x, ballAt.y + R * s + lift, ballAt.z);
   if (st.holed && !flight) ball.visible = mode === "play" && s < 1.5;   // from far off a grown ball would not fit the cup
   const dx = ballAt.x - lastBall.x, dz = ballAt.z - lastBall.z, moved = Math.hypot(dx, dz);
   if (moved > 1e-5 && moved < 20 && ballAt.y - G(ballAt.x, -ballAt.z) < 0.02) ballSpin.rotateOnWorldAxis(new THREE.Vector3(dz, 0, -dx).normalize(), moved / (R * s));
@@ -813,7 +827,7 @@ function hops(arr, landIdx, n, putt) {
 }
 
 function hit(input, note) {
-  coach.aimed = false; coach.line = false; tipKey = null;
+  look = false; coach.aimed = false; coach.line = false; tipKey = null;
   const { before, arr } = shotFrames(input, true), s = st.shots.at(-1), n = arr.length / 3;
   opts.onShot?.(inputs.slice(), st);
   const done = () => {
@@ -910,8 +924,8 @@ function hud() {
   const s = $("status"), busy = !!(flight || fly || swing);
   $("hit").hidden = mode !== "play" || !st || st.over || busy;
   $("hit").textContent = putting() ? "Putt" : "Hit";
-  $("hint").hidden = $("hit").hidden || inputs.length > 1 || learning;
-  $("hint").textContent = putting() ? "Tap the green where the putt should stop · Putt, then tap at the mark" : "Tap where it should land, or drag to adjust · Hit, then tap twice";
+  $("look").hidden = $("hit").hidden || putting();
+  $("look").setAttribute("aria-pressed", String(look)); $("look").textContent = look ? "View the ball" : "View landing";
   $("fieldbar").hidden = mode !== "field";
   if (mode === "field") { s.textContent = `Shot ${stepK}`; $("clubs").innerHTML = ""; return; }
   // while the ball is moving, the status still shows the shot being played: the result waits for the ball
@@ -948,30 +962,70 @@ function label(text, at) {
   sp.center.set(0.5, -0.3); sp.scale.set(0.05 * w / 48, 0.05, 1); sp.position.copy(at); sp.renderOrder = 30;
   return sp;
 }
+// every line is cut into the same SEGS pieces and laid out piece by piece across the players, so drawing the first k
+// pieces grows all of them together; a ball rides each line's tip
+const SEGS = 25, FLY_MS = 2600, HOLD_MS = 1100;
+let anim = null, autoplay = true;
+function arcFixed(s) {
+  const p = arcPts(s, SEGS - 1);
+  while (p.length < SEGS + 1) p.push(p.at(-1));
+  return p;
+}
+const tipOf = (p, j) => { const i = Math.min(SEGS - 1, Math.floor(j)); return p[i].clone().lerp(p[i + 1], Math.min(1, j - i)); };
+function heads(colour, size, n) {
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const m = new THREE.Points(g, new THREE.PointsMaterial({ color: colour, size, map: dotTex, alphaTest: 0.5, sizeAttenuation: false, transparent: true, opacity: 0.95, depthTest: false }));
+  m.frustumCulled = false; m.renderOrder = 40; return m;
+}
 function buildField() {
   while (fieldG.children.length) dispose(fieldG.children[0]);
-  const segs = [], ends = [];
-  for (const shots of lines) {
-    const s = shots[stepK - 1]; if (!s) continue;
-    const p = arcPts(s, 14); polySegs(p, segs); ends.push(p.at(-1));
+  const crowd = lines.map(shots => shots[stepK - 1]).filter(Boolean).map(arcFixed), named = [];
+  for (const f of friends.slice(0, 30)) { const s = f.shots[stepK - 1]; if (s) named.push({ pts: arcFixed(s), colour: FRIEND, width: 3.5, name: f.name }); }
+  const ds = dale?.state.shots[stepK - 1]; if (ds) named.push({ pts: arcFixed(ds), colour: DALE, width: 5 });
+  const ms = st.shots[stepK - 1]; if (ms) named.push({ pts: arcFixed(ms), colour: YOU, width: 6 });
+  anim = { t0: null, last: 0, crowd, named, line: null, dots: null };
+  if (crowd.length) {
+    const segs = [];
+    for (let j = 0; j < SEGS; j++) for (const p of crowd) segs.push(p[j].x, p[j].y, p[j].z, p[j + 1].x, p[j + 1].y, p[j + 1].z);
+    anim.line = fatLine(segs, fatMaterial("#ffffff", 2.2, 0.32, false)); anim.dots = heads(0xffffff, 6, crowd.length);
+    fieldG.add(anim.line, anim.dots);
   }
-  if (segs.length) fieldG.add(fatLine(segs, fatMaterial("#ffffff", 2.2, 0.32, false)));
-  if (ends.length) fieldG.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(ends), new THREE.PointsMaterial({ color: 0xffffff, size: 6, sizeAttenuation: false, transparent: true, opacity: 0.8, depthTest: false })));
-  for (const f of friends.slice(0, 30)) {
-    const s = f.shots[stepK - 1]; if (!s) continue;
-    const p = arcPts(s, 30); fieldG.add(fatLine(polySegs(p), fatMaterial(FRIEND, 3.5, 1, false)), label(f.name, p.at(-1)));
+  for (const n of named) {
+    n.line = fatLine(polySegs(n.pts), fatMaterial(n.colour, n.width, 1, false)); n.dot = heads(new THREE.Color(n.colour), n.width + 6, 1);
+    fieldG.add(n.line, n.dot);
+    if (n.name) { n.label = label(n.name, n.pts.at(-1)); fieldG.add(n.label); }
   }
-  const ds = dale?.state.shots[stepK - 1];
-  if (ds) fieldG.add(fatLine(polySegs(arcPts(ds, 40)), fatMaterial(DALE, 5, 1, false)));
-  const ms = st.shots[stepK - 1];
-  if (ms) fieldG.add(fatLine(polySegs(arcPts(ms, 40)), fatMaterial(YOU, 6, 1, false)));
   fieldG.children.forEach((c, i) => { if (c.renderOrder < 30) c.renderOrder = 10 + i; });
+  stepField(null);
   wake();
 }
+// how far the lines have drawn, then on to the next shot while playing; reduced motion shows each shot drawn
+function stepField(now) {
+  const a = anim; if (!a) return;
+  // a frame that comes late (the first, drawing the whole hole) holds the flight rather than skipping it
+  if (now !== null) { if (a.t0 === null) a.t0 = now; else if (now - a.last > 250) a.t0 += now - a.last - 17; a.last = now; }
+  const u = reduce ? 1 : now === null ? 0 : clamp((now - a.t0) / FLY_MS, 0, 1), e = 1 - (1 - u) * (1 - u), j = e * SEGS;
+  const put = (pts, m) => { const v = tipOf(pts, j); m.geometry.attributes.position.setXYZ(0, v.x, v.y, v.z); m.geometry.attributes.position.needsUpdate = true; return v; };
+  if (a.line) {
+    a.line.geometry.setDrawRange(0, Math.ceil(j) * a.crowd.length * 6);
+    const pos = a.dots.geometry.attributes.position;
+    a.crowd.forEach((p, i) => { const v = tipOf(p, j); pos.setXYZ(i, v.x, v.y, v.z); });
+    pos.needsUpdate = true;
+  }
+  for (const n of a.named) {
+    n.line.geometry.setDrawRange(0, Math.ceil(j) * 6);
+    const v = put(n.pts, n.dot); if (n.label) n.label.position.copy(v);
+  }
+  if (reduce || !autoplay || now === null || now - a.t0 < FLY_MS + HOLD_MS) return;
+  if (stepK >= fieldMost()) { autoplay = false; fieldPanel(); return; }
+  stepK++; fieldPanel(); buildField(); hud();
+}
+const fieldMost = () => Math.max(1, st.shots.length, dale?.state.shots.length || 0, ...lines.map(r => r.length), ...friends.map(f => f.shots.length));
+const fieldMoving = () => !!(mode === "field" && anim && !reduce && (autoplay || anim.t0 === null || performance.now() - anim.t0 < FLY_MS));
 function fieldPanel() {
   const n = k => lines.filter(r => r.length >= k).length + friends.filter(f => f.shots.length >= k).length;
-  const most = Math.max(st.shots.length, dale?.state.shots.length || 0, ...lines.map(r => r.length), ...friends.map(f => f.shots.length));
-  $("steps").innerHTML = Array.from({ length: Math.max(1, most) }, (_, i) => `<button type="button" class="btn small" data-step="${i + 1}" aria-pressed="${i + 1 === stepK}" ${n(i + 1) || st.shots[i] || dale?.state.shots[i] ? "" : "disabled"}>${i + 1}</button>`).join("");
+  const most = fieldMost();
+  $("steps").innerHTML = (reduce ? "" : `<button type="button" class="btn small" data-play aria-pressed="${autoplay}">${autoplay ? "Pause" : "Play"}</button>`) + Array.from({ length: Math.max(1, most) }, (_, i) => `<button type="button" class="btn small" data-step="${i + 1}" aria-pressed="${i + 1 === stepK}" ${n(i + 1) || st.shots[i] || dale?.state.shots[i] ? "" : "disabled"}>${i + 1}</button>`).join("");
   const shown = lines.length + friends.length;
   $("stepnote").textContent = shown ? `Shot ${stepK}: ${n(stepK)} of the ${shown} shown took one.${dale && !dale.state.shots[stepK - 1] ? " Dale was already in." : ""}` : "Nobody else has finished yet.";
 }
@@ -1012,10 +1066,12 @@ function showTip() {
   else {
     if (!tipKey) { tipKey = tipFor(); if (tipKey) opts.onTip?.(tipKey); }
     text = tipKey && !(flight || swing) ? TIPS[tipKey] : null;
+    // the first shots of a round get how to play, when no tip is due
+    if (!text && mode === "play" && $("intro").hidden && !st.over && !(flight || fly || swing) && inputs.length < 2) text = putting() ? "Tap the green where the putt should stop, then Putt and tap at the mark." : "Tap where it should land, or drag to adjust. Then Hit, and tap twice.";
   }
   $("tip").hidden = !text; if (text) $("tiptext").textContent = text;
   $("tipgo").hidden = !(learning && st.over && opts.onNext);
-  $("tipx").hidden = learning;
+  $("tipx").hidden = learning || !tipKey;
 }
 
 const windWord = w => w < 10 ? "Calm" : w < 25 ? "A light breeze" : w < 38 ? "Breezy" : "Windy";
@@ -1136,24 +1192,23 @@ const MARKUP = `<div class="dh-stage" data-el="stage">
     <div class="dh-stack">
       <div class="dh-chip dh-wind"><svg viewBox="0 0 24 24" data-el="windarrow" aria-hidden="true"><path d="M12 3l6 8h-4v10h-4V11H6z"/></svg><span data-el="windtxt">calm</span></div>
       <div class="dh-chip" data-el="status"></div>
+      <div class="dh-chip dh-target" data-el="target" hidden></div>
     </div>
     <div class="dh-mini"><canvas data-el="mini" aria-label="The whole hole from above"></canvas></div>
   </div>
-  <div class="dh-chip dh-mid dh-target" data-el="target" hidden></div>
-  <div class="dh-chip dh-mid dh-hint" data-el="hint" hidden></div>
   <div class="dh-meter" data-el="meter" hidden>
     <div class="dh-say" data-el="msay"></div>
     <div class="dh-bar"><div class="dh-fill" data-el="mfill"></div><div class="dh-zone" data-el="mzone"></div></div>
     <div class="dh-mark" data-el="mmark"></div>
     <div class="dh-needle" data-el="mneedle"></div>
   </div>
-  <div class="dh-tip" data-el="tip" role="status" hidden><span data-el="tiptext"></span><button type="button" class="dh-x" data-el="tipx" aria-label="Close the tip">×</button><button type="button" class="dh-go" data-el="tipgo" hidden>Play today's hole</button></div>
   <div class="dh-intro" data-el="intro" hidden><em data-el="introtag"></em><b data-el="introtitle"></b><span data-el="introlevel"></span><span data-el="introsub"></span><button type="button" data-el="introplay">Play</button></div>
   <div class="dh-hud dh-bottom">
     <div class="dh-clubs" data-el="clubs"></div>
-    <button type="button" class="dh-hit" data-el="hit" hidden>Hit</button>
+    <div class="dh-acts"><button type="button" class="dh-look" data-el="look" aria-pressed="false" hidden>View landing</button><button type="button" class="dh-hit" data-el="hit" hidden>Hit</button></div>
   </div>
 </div>
+<div class="dh-tip" data-el="tip" role="status" hidden><span data-el="tiptext"></span><button type="button" class="dh-x" data-el="tipx" aria-label="Close the tip">×</button><button type="button" class="dh-go" data-el="tipgo" hidden>Play today's hole</button></div>
 <p class="dh-note" data-el="note" aria-live="polite"></p>
 <div class="dh-field" data-el="fieldbar" hidden>
   <div class="dh-steps" data-el="steps"></div>
@@ -1190,6 +1245,8 @@ export function mountGame(root, o) {
   $("tipx").addEventListener("click", () => { tipKey = null; $("tip").hidden = true; });
   $("tipgo").addEventListener("click", () => opts.onNext?.());
   $("introplay").addEventListener("click", startPlay);
+  $("look").addEventListener("pointerdown", e => e.preventDefault());   // no focus from a tap, so Space still swings
+  $("look").addEventListener("click", () => { look = !look; goal = addressGoal(); hud(); wake(); });
   $("hit").addEventListener("pointerdown", e => { e.preventDefault(); showIntro(false); startSwing(); });
   $("hit").addEventListener("click", e => { if (e.detail === 0) startSwing(); });
   $("clubs").addEventListener("click", e => {
@@ -1199,10 +1256,18 @@ export function mountGame(root, o) {
     if (was !== E.PUTTER && !putting()) aimRad = keepAim;
     aimKey = ""; goal = addressGoal(); hud(); wake();
   });
-  $("steps").addEventListener("click", e => { const b = e.target.closest("[data-step]"); if (b) { stepK = +b.dataset.step; fieldPanel(); buildField(); hud(); } });
+  $("steps").addEventListener("click", e => {
+    if (e.target.closest("[data-play]")) {
+      // Play on a finished shot moves on, and from the last one starts again
+      autoplay = !autoplay;
+      if (autoplay && (!anim || (anim.t0 !== null && performance.now() - anim.t0 >= FLY_MS))) { stepK = stepK >= fieldMost() ? 1 : stepK + 1; buildField(); hud(); }
+      fieldPanel(); wake(); return;
+    }
+    const b = e.target.closest("[data-step]"); if (b) { stepK = +b.dataset.step; autoplay = false; fieldPanel(); buildField(); hud(); }
+  });
 
   hole = o.hole; st = E.start(hole); inputs = []; dale = o.dale; lines = []; friends = []; stepK = 1;
-  coach = { aimed: false, line: false }; tipKey = null;
+  coach = { aimed: false, line: false }; tipKey = null; look = false;
   flight = null; fly = null; goal = null; drag = null; swing = null; aimKey = ""; mode = "play";
   line = centreline(); buildWorld(hole);
   while (fieldG.children.length) dispose(fieldG.children[0]);
@@ -1229,7 +1294,7 @@ export function mountGame(root, o) {
       fly = null; mode = md; showIntro(false);
       fieldG.visible = md === "field";
       if (md === "field") {
-        fieldPanel(); buildField();
+        stepK = 1; autoplay = !reduce; fieldPanel(); buildField();
         const [tx, ty] = [hole.tee[0] / 1e6, hole.tee[1] / 1e6], [px, py] = pinM(), bx = base.box.map(v => v / 1000);
         orbit.target.copy(W3((tx + px) / 2, (ty + py) / 2, 0));
         orbit.theta = Math.atan2(-(px - tx), py - ty); orbit.phi = 0.9;
@@ -1239,7 +1304,7 @@ export function mountGame(root, o) {
     },
     // the field's lines: each an unpacked path (E.unpackPath); friends as { name, shots }
     showField(rows, named) {
-      lines = rows; friends = named; stepK = 1;
+      lines = rows; friends = named; stepK = 1; autoplay = !reduce;
       if (mounted && mode === "field") { fieldPanel(); buildField(); hud(); }
     },
   };

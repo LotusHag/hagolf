@@ -360,6 +360,7 @@ async function onTap(ev) {
         cur.handle.showField(cur.field.lines, cur.field.friends);
       }
       cur.field.on = true; cur.handle.setMode("field"); below();
+      app.querySelector(".dh-stage")?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     } catch (e) { toast(e.message, 4000); b.disabled = false; }
   }
 }
