@@ -2,7 +2,8 @@
 // keep. Stats is one row of tabs over the same numbers.
 import * as S from "../store.js";
 import * as A from "../auth.js";
-import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, emptyState, ordinal, sheet, subtabs } from "../ui.js";
+import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, emptyState, ordinal, sheet, formSheet, confirmSheet, subtabs } from "../ui.js";
+import { condWords, unitsSwitch, freshSession } from "./range.js";
 import { computeLeaving, fix, STAT_SWITCHES, matchWith } from "../model.js";
 import { myGame, gameBody } from "./stats.js";
 import { dayBlock, nowCard, formatLabel } from "./home.js";
@@ -30,7 +31,7 @@ function tiles(p) {
   const a = A.account();
   const hi = a && a.hi !== null && a.hi !== undefined ? a.hi : null;
   const tile = (big, small) => `<div><b class="num">${big}</b><small>${small}</small></div>`;
-  return `<div class="mecard"><div class="stats">${hi !== null ? tile(fix(hi), "hcp") : ""}${tile(fix(p.avgPts), "avg pts")}${tile(p.bestPts, "best")}${tile(p.played, plural(p.played, "round").split(" ")[1])}</div></div>`;
+  return `<div class="mecard"><div class="stats">${hi !== null ? tile(fix(hi), "index") : ""}${tile(fix(p.avgPts), "avg pts")}${tile(p.bestPts, "best")}${tile(p.played, plural(p.played, "round").split(" ")[1])}</div></div>`;
 }
 
 /** The rounds of mine these numbers leave out, and why: a round played with no index is not silently missing. `none`: nothing is counted yet. */
@@ -114,72 +115,192 @@ function roundsList() {
       ${val}</a>`;
   };
   const list = shown.filter(hit);
+  // a round of an event that was called off went with the event: it is not this phone's to bring back
+  const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
   page("Stats", `
     ${tabRow("rounds")}
     ${open.length ? `<h2>Playing now</h2>${open.map(nowCard).join("")}` : ""}
     <div class="filter mini"><button data-act="rf" data-v="all" class="${f === "all" ? "on" : ""}">All</button><button data-act="rf" data-v="mine" class="${f === "mine" ? "on" : ""}">Mine</button><button data-act="rf" data-v="shared" class="${f === "shared" ? "on" : ""}">Shared</button></div>
     ${finished.length > 6 ? `<input id="q" class="search" placeholder="Search by date, course or player" value="${esc(ui.search || "")}" autocomplete="off">` : ""}
-    ${list.length ? `<div class="rows rlist">${list.map(row).join("")}</div>` : (finished.length ? `<p class="muted center small">Nothing here.</p>` : emptyState("golf", "No rounds yet", "Press Play, or scan an old paper card."))}`,
+    ${list.length ? `<div class="rows rlist">${list.map(row).join("")}</div>` : (finished.length ? `<p class="muted center small">Nothing here.</p>` : emptyState("golf", "No rounds yet", "Press Play, or scan an old paper card."))}
+    ${gone.length ? `<h2>Recently deleted</h2>
+    <div class="list">${gone.map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="restore" data-rid="${r.id}">Restore</button></div>`).join("")}</div>` : ""}`,
     { back: "", tabs: "stats", actions: `<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>` });
   const qEl = document.getElementById("q");
   if (qEl) qEl.addEventListener("input", () => { ui.search = qEl.value; const y = scrollPos(); roundsList(); scrollAt(y); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   bind(ev => {
     const b = ev.target.closest("[data-act=rf]");
     if (b) { ui.roundsFilter = b.dataset.v; return roundsList(); }
+    const rs = ev.target.closest("[data-act=restore]");
+    if (rs) { S.restoreRound(rs.dataset.rid); toast("Restored on every phone"); return roundsList(); }
     const t = ev.target.closest("[data-act=stab]");
     if (t) go(t.dataset.t === "rounds" ? "#stats/rounds" : t.dataset.t === "scoring" ? "#stats" : `#stats/t/${t.dataset.t}`);
   });
 }
 
 // ---------------------------------------------------------------- my bag
+/** Metres or yards, for the bag and every hole's length; kept on the account so another phone follows. */
+export function setUnits(v) {
+  S.setSetting("units", v);
+  if (A.signedIn()) A.update({ units: v }).catch(() => {});
+}
+
 export function bagPage() {
-  const clubs = S.bag();
-  const u = S.units();
+  const clubs = S.bag(), u = S.units(), sessions = S.rangeSessions(), retired = S.retiredClubs();
+  const row = c => {
+    const k = S.carryOf(c);
+    const sub = k.from === "fresh" ? `Fresh from ${shortDate(c.fresh_from)}` : c.note;
+    return `<button data-act="club" data-id="${esc(c.club_id)}"><div><div class="name">${esc(S.clubLabel(c, clubs))}</div>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</div>
+      <span class="num bagnum">${k.carry ? S.lengthIn(k.carry) : "–"}<small>${k.total ? ` / ${S.lengthIn(k.total)}` : ""} ${u}</small></span></button>`;
+  };
   page("My bag", `
-    <div class="filter seg2"><button data-act="units" data-v="m" class="${u === "m" ? "on" : ""}">Metres</button><button data-act="units" data-v="yd" class="${u === "yd" ? "on" : ""}">Yards</button></div>
-    ${clubs.length ? `<div class="list bag">${clubs.map(c => `<button data-act="edit" data-id="${esc(c.club_id)}"><div><div class="name">${esc(c.club)}</div>${c.note ? `<div class="muted small">${esc(c.note)}</div>` : ""}</div>
-        <span class="num bagnum">${c.carry_m ? S.lengthIn(c.carry_m) : "–"}<small>${c.total_m ? ` / ${S.lengthIn(c.total_m)}` : ""} ${u}</small></span></button>`).join("")}</div>
-        <p class="muted small center">Carry, then total. The bag button on the scoring screen shows these on every hole.</p>`
+    ${unitsSwitch()}
+    ${clubs.length ? `<button class="btn primary wide" data-act="log">Log a range session</button>
+      <div class="list bag">${clubs.map(row).join("")}</div>
+      <p class="muted small center">Carry, then total. The bag button on the scoring screen shows these on every hole.</p>`
       : `${emptyState("bag", "Your clubs and how far they go", "Note them once; they're one tap away on every hole.")}<button class="btn primary wide" data-act="starter">Start with a usual bag</button>`}
-    <button class="btn wide" data-act="add">+ Add a club</button>`,
+    <button class="btn wide" data-act="add">+ Add a club</button>
+    ${sessions.length ? `<h2>Range sessions</h2><div class="list">${sessions.map(x => {
+      const n = S.rangeEntries(x.session_id).length;
+      return `<a href="#range/${esc(x.session_id)}"><div><div class="name">${esc([shortDate(x.date), x.place].filter(Boolean).join(" · "))}</div>${x.conditions.length ? `<div class="muted small">${esc(condWords(x.conditions))}</div>` : ""}</div>
+        <span class="muted small">${plural(n, "club")}</span></a>`;
+    }).join("")}</div>` : ""}
+    ${retired.length ? `<h2>Retired</h2><div class="list">${retired.map(c => `<a href="#club/${esc(c.club_id)}"><div><div class="name">${esc(fullName(c))}</div>
+      <div class="muted small">${esc(bagDates(c))}</div></div><span class="chev">›</span></a>`).join("")}</div>` : ""}`,
     { back: "#me", bell: false });
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;
-    if (act === "units") { S.setSetting("units", b.dataset.v); if (A.signedIn()) A.update({ units: b.dataset.v }).catch(() => {}); return bagPage(); }
+    if (act === "units") { setUnits(b.dataset.v); return bagPage(); }
+    if (act === "log") { freshSession(); return go("#range/new"); }
     if (act === "starter") { S.STARTER_BAG.forEach((club, i) => S.saveClub({ club, sort: i })); return bagPage(); }
     if (act === "add") { await clubSheet(null); return bagPage(); }
-    if (act === "edit") { await clubSheet(clubs.find(c => c.club_id === b.dataset.id)); return bagPage(); }
+    if (act === "club") return go(`#club/${b.dataset.id}`);
   });
 }
 
+const fullName = c => c.name ? `${c.club} · ${c.name}` : c.club;
+/** "Mar 2025 – Nov 2026": from its first session to the day it left the bag. */
+function bagDates(c) {
+  const first = S.learned().clubs.get(c.club_id)?.first;
+  return first ? `${monthYear(first)} – ${monthYear(c.retired)}` : `until ${monthYear(c.retired)}`;
+}
+
 async function clubSheet(c) {
-  const u = S.units();
-  const v = await sheet({ title: c ? c.club : "A club", body: `<form id="clubf">
-      <label>Club<input name="club" value="${esc(c ? c.club : "")}" placeholder="7 iron" autocapitalize="words"></label>
-      <div class="two"><label>Carry (${u})<input name="carry" inputmode="numeric" value="${c && c.carry_m ? S.lengthIn(c.carry_m) : ""}"></label>
-        <label>Total (${u}) <span class="muted">optional</span><input name="total" inputmode="numeric" value="${c && c.total_m ? S.lengthIn(c.total_m) : ""}"></label></div>
-      <label>Note <span class="muted">optional</span><input name="note" value="${esc(c ? c.note || "" : "")}" placeholder="into the wind: one more club"></label>
-      ${c ? `<div class="clubplace"><span>Place in the bag</span><div><span class="muted" id="clubat">${clubAt(c.club_id)}</span>
-        <button type="button" class="btn small" data-move="-1" aria-label="Move up">↑</button><button type="button" class="btn small" data-move="1" aria-label="Move down">↓</button></div></div>` : ""}</form>`,
-    actions: [{ label: "Save", value: "ok", kind: "primary" }, ...(c ? [{ label: "Take it out of the bag", value: "del", kind: "danger" }] : []), { label: "Cancel", value: "no" }],
+  const u = S.units(), x = c ? S.learned().clubs.get(c.club_id) : null, learnt = x && x.any;
+  const k = c && learnt ? S.carryOf(c) : null;
+  const [v, d] = await formSheet({ title: c ? fullName(c) : "A club", body: `
+      <label>Club<input name="club" value="${esc(c ? c.club : "")}" maxlength="40" placeholder="7 iron" autocapitalize="words"></label>
+      <label>Name <span class="muted">optional</span><input name="name" value="${esc(c ? c.name || "" : "")}" maxlength="60" placeholder="Qi10, the old Ping"></label>
+      ${learnt ? `<p class="muted small">${k.carry ? `${S.lengthIn(k.carry)} ${u} carry, from ${plural(x.sessions, "session")}` : `Fresh from ${shortDate(c.fresh_from)}: no session since`}</p>`
+        : `<div class="two"><label>Carry (${u})<input name="carry" inputmode="numeric" value="${c && c.carry_m ? S.lengthIn(c.carry_m) : ""}"></label>
+        <label>Total (${u}) <span class="muted">optional</span><input name="total" inputmode="numeric" value="${c && c.total_m ? S.lengthIn(c.total_m) : ""}"></label></div>`}
+      <label>Note <span class="muted">optional</span><input name="note" value="${esc(c ? c.note || "" : "")}" maxlength="200" placeholder="into the wind: one more club"></label>
+      ${c && !c.retired ? `<div class="clubplace"><span>Place in the bag</span><div><span class="muted" id="clubat">${clubAt(c.club_id)}</span>
+        <button type="button" class="btn small" data-move="-1" aria-label="Move up">↑</button><button type="button" class="btn small" data-move="1" aria-label="Move down">↓</button></div></div>` : ""}`,
+    actions: [{ label: "Save", value: "ok", kind: "primary" }, ...(c ? [{ label: "Delete", value: "del", kind: "danger" }] : []), { label: "Cancel", value: "no" }],
     onOpen: el => {
-      const f = el.querySelector("#clubf"); const k = () => { window.__club = Object.fromEntries(new FormData(f)); }; f.addEventListener("input", k); k(); f.club.focus();
-      // Moves take effect at once, so the list behind is already in its new order whichever way the sheet shuts.
+      const f = el.querySelector("#formsheet");
+      f.club.focus();
+      // moves take effect at once, so the list behind is already in its new order whichever way the sheet shuts
       f.addEventListener("click", ev => { const m = ev.target.closest("[data-move]"); if (!m) return; S.moveClub(c.club_id, +m.dataset.move); f.querySelector("#clubat").textContent = clubAt(c.club_id); });
     } });
-  const d = window.__club; window.__club = null;
-  if (v === "del" && c) return S.removeClub(c.club_id);
-  if (v !== "ok" || !d || !d.club.trim()) return;
-  const carry = S.lengthOut(d.carry);
-  const x = S.saveClub({ club_id: c ? c.club_id : undefined, club: d.club.trim(), carry_m: carry, total_m: S.lengthOut(d.total), note: d.note.trim() });
-  if (carry && !(c && c.carry_m)) S.placeByCarry(x.club_id);
+  if (v === "del" && c) return deleteClub(c, x);
+  const kind = d && String(d.get("club") || "").trim();
+  if (v !== "ok" || !kind) return;
+  const typed = learnt ? { carry_m: c.carry_m, total_m: c.total_m } : { carry_m: S.lengthOut(d.get("carry")), total_m: S.lengthOut(d.get("total")) };
+  const saved = S.saveClub({ club_id: c ? c.club_id : undefined, club: kind, name: String(d.get("name") || "").trim(), note: String(d.get("note") || "").trim(), ...typed });
+  if (typed.carry_m && !(c && c.carry_m)) S.placeByCarry(saved.club_id);
+  if (!c) await offerToRetire(saved);
+}
+
+/** A new club of a kind already in the bag: the old one can retire, and the new one takes its place. */
+async function offerToRetire(nu) {
+  const old = S.bag().find(y => y !== nu && y.club.trim().toLowerCase() === nu.club.trim().toLowerCase());
+  if (!old) return;
+  const v = await sheet({ title: `Retire ${fullName(old)}?`, lead: `Your new ${nu.club} takes its place in the bag. Its sessions stay with it.`,
+    actions: [{ label: "Retire it", value: "ok", kind: "primary" }, { label: "Keep both", value: "no" }] });
+  if (v === "ok") S.replaceClub(old.club_id, nu.club_id);
+}
+
+/** For a club typed by mistake. One with sessions is better retired, which keeps them. */
+async function deleteClub(c, x) {
+  if (!x || !x.any) { S.removeClub(c.club_id); return go("#bag"); }
+  const n = new Set(x.points.map(p => p.session)).size;
+  const v = await sheet({ title: `Delete ${fullName(c)}?`, lead: `It also comes out of ${plural(n, "range session")}. Retire it instead to keep them.`,
+    actions: [...(c.retired ? [] : [{ label: "Retire it", value: "retire", kind: "primary" }]), { label: "Delete", value: "del", kind: "danger" }, { label: "Cancel", value: "no" }] });
+  if (v === "retire") S.retireClub(c.club_id);
+  if (v === "del") { S.removeClub(c.club_id); go("#bag"); }
 }
 
 function clubAt(id) {
   const list = S.bag();
   return `${list.findIndex(x => x.club_id === id) + 1} of ${list.length}`;
+}
+
+// ---------------------------------------------------------------- one club: its carry over time and its sessions
+export function clubPage(id) {
+  const c = S.clubById(id);
+  if (!c) return go("#bag");
+  const x = S.learned().clubs.get(id), k = S.carryOf(c), u = S.units();
+  const sessions = new Map(S.rangeSessions().map(s => [s.session_id, s]));
+  const rows = x.points.slice().reverse();
+  const cut = rows.findIndex(p => !p.counts);
+  const sessionRow = p => { const s = sessions.get(p.session);
+    return `<a href="#range/${esc(p.session)}" class="${p.counts ? "" : "faded"}"><div><div class="name">${esc(shortDate(p.date))}</div>${s && s.conditions.length ? `<div class="muted small">${esc(condWords(s.conditions))}</div>` : ""}</div>
+      <span class="num bagnum">${S.lengthIn(p.carry)}<small> ${p.shots ? plural(p.shots, "shot") : "roughly"}</small></span></a>`; };
+  const facts = [k.from === "sessions" ? plural(x.sessions, "session") : k.from === "fresh" ? `Fresh from ${shortDate(c.fresh_from)}: no session since` : "As typed: no sessions yet",
+    x.shots ? plural(x.shots, "shot") : ""].filter(Boolean).join(" · ");
+  page(c.club, `
+    ${c.name ? `<p class="muted center">${esc(c.name)}</p>` : ""}
+    <div class="clubfig"><b class="num">${k.carry ? S.lengthIn(k.carry) : "–"}<small> ${u} carry</small></b>${x.spread ? `<b class="num">± ${S.lengthIn(x.spread)}<small> ${u}</small></b>` : ""}</div>
+    <p class="muted small center">${esc(facts)}${c.retired ? ` · retired ${esc(shortDate(c.retired))}` : ""}</p>
+    ${x.points.length > 1 ? `<h2>Carry over time</h2>${carryChart(c, x)}` : ""}
+    ${rows.length ? `<h2>Sessions</h2><div class="list bag">${rows.map((p, i) => `${i === cut && i > 0 ? `<div class="freshline muted small">Fresh from ${esc(shortDate(c.fresh_from))}</div>` : ""}${sessionRow(p)}`).join("")}</div>` : ""}
+    <button class="btn wide" data-act="edit">Edit</button>
+    ${c.retired ? `<button class="btn wide" data-act="back">Back in the bag</button>`
+      : `<button class="btn wide" data-act="fresh">${c.fresh_from ? `Fresh from ${esc(shortDate(c.fresh_from))}` : "Start fresh from a date"}</button><button class="btn wide" data-act="retire">Retire it</button>`}`,
+    { back: "#bag", bell: false });
+  bind(async ev => {
+    const b = ev.target.closest("[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === "edit") { await clubSheet(c); return S.clubById(id) ? clubPage(id) : null; }
+    if (act === "back") { S.unretireClub(id); return clubPage(id); }
+    if (act === "retire" && await confirmSheet(`Retire ${fullName(c)}?`, "It leaves the bag today. Its sessions stay with it, and it can come back.", { label: "Retire it" })) { S.retireClub(id); return go("#bag"); }
+    if (act === "fresh") { await freshSheet(c); return clubPage(id); }
+  });
+}
+
+async function freshSheet(c) {
+  const [v, d] = await formSheet({ title: "Start fresh", lead: `Sessions before this day stop counting for ${c.club}. They stay in its history.`,
+    body: `<label>From<input name="from" type="date" value="${esc(c.fresh_from || S.today())}" max="${S.today()}"></label>`,
+    actions: [{ label: "Start fresh", value: "ok", kind: "primary" }, ...(c.fresh_from ? [{ label: "Count every session again", value: "clear" }] : []), { label: "Cancel", value: "no" }] });
+  if (v === "ok" && d.get("from")) S.startFresh(c.club_id, d.get("from") > S.today() ? S.today() : d.get("from"));
+  if (v === "clear") S.startFresh(c.club_id, null);
+}
+
+/** Each session's figure as a dot (hollow with conditions ticked), what the bag said as the line, a fresh start and a retirement marked. */
+function carryChart(c, x) {
+  const W = 300, H = 110, T = 14, B = 8, L = 4, R = 8;
+  const day = d => Date.parse(d + "T12:00:00Z") / 864e5;
+  const marks = [c.fresh_from && { date: c.fresh_from, label: "fresh" }, c.retired && { date: c.retired, label: "retired" }].filter(Boolean);
+  const dates = [...x.points.map(p => p.date), ...marks.map(m => m.date)].map(day);
+  const d0 = Math.min(...dates), d1 = Math.max(...dates);
+  const vs = [...x.points.map(p => p.carry), ...x.line.map(p => p.carry)];
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  if (hi - lo < 10) { const mid = (hi + lo) / 2; lo = mid - 5; hi = mid + 5; }
+  const px = d => L + (d1 === d0 ? (W - L - R) / 2 : ((day(d) - d0) / (d1 - d0)) * (W - L - R));
+  const py = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const u = S.units();
+  const dots = x.points.map(p => `<circle class="tdot${p.ticked ? " hollow" : ""}${p.counts ? "" : " faded"}" cx="${px(p.date).toFixed(1)}" cy="${py(p.carry).toFixed(1)}" r="3"><title>${esc(`${shortDate(p.date)} · ${S.lengthIn(p.carry)} ${u}`)}</title></circle>`).join("");
+  const line = x.line.map((p, i) => `${i ? "L" : "M"}${px(p.date).toFixed(1)},${py(p.carry).toFixed(1)}`).join(" ");
+  const flags = marks.map(m => `<line class="tmark" x1="${px(m.date).toFixed(1)}" x2="${px(m.date).toFixed(1)}" y1="${T - 4}" y2="${H - B}"></line><text class="tmarktext" x="${(px(m.date) + 3).toFixed(1)}" y="${T - 4}">${m.label}</text>`).join("");
+  const span = [...x.points.map(p => p.date), ...marks.map(m => m.date)].sort(), first = span[0], last = span[span.length - 1];
+  return `<svg class="tchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${c.club}: carry from ${shortDate(first)} to ${shortDate(last)}`)}">${flags}${dots}
+    ${line ? `<path class="tline" d="${line}"></path>` : ""}</svg>
+    <div class="tdates muted"><span>${esc(shortDate(first))}</span><span>${esc(shortDate(last))}</span></div>`;
 }
 
 // ---------------------------------------------------------------- which extras I keep

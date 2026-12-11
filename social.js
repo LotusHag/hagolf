@@ -89,9 +89,11 @@ export const unclaimSeat = (roundId, seat) => A.api(`/round/${encodeURIComponent
 
 // ---------------------------------------------------------------- leagues
 export const inviteFriend = (leagueId, accountId) => A.api(`/league/${encodeURIComponent(leagueId)}/invite`, { forAccount: accountId });
-export const inviteLink = (leagueId, reusable = false, forPlayer = null) => A.api(`/league/${encodeURIComponent(leagueId)}/invite`, { reusable, forPlayer });
+export const groupLink = leagueId => A.api(`/league/${encodeURIComponent(leagueId)}/invite`, {});
+export const playerLink = (leagueId, forPlayer) => A.api(`/league/${encodeURIComponent(leagueId)}/invite`, { forPlayer });
 export const invitesOf = leagueId => A.api(`/league/${encodeURIComponent(leagueId)}/invites`);
 export const revokeInvite = (leagueId, id) => A.api(`/league/${encodeURIComponent(leagueId)}/revoke`, { id });
+export const resetGroupLink = leagueId => A.api(`/league/${encodeURIComponent(leagueId)}/reset-link`, {});
 export const joinLeague = token => A.api("/league/join", { token });
 export const declineInvite = token => A.api("/league/decline", { token });
 export const leaveLeague = leagueId => A.api(`/league/${encodeURIComponent(leagueId)}/leave`, {});
@@ -129,7 +131,7 @@ export const setLayout = (leagueId, layout) => A.api(`/league/${encodeURICompone
 // ---------------------------------------------------------------- what a link says before anybody signs in
 async function open(path) {
   const origin = A.origin();
-  if (!origin) throw new Error("This phone is not connected to a backend.");
+  if (!origin) throw new Error("This phone is not connected to Hagolf's server.");
   const res = await fetch(`${origin}${path}`);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || `${res.status}`), { status: res.status });

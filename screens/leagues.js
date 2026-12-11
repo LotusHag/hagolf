@@ -5,7 +5,7 @@ import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, toast, plural, ordinal, ICONS, emptyState, sheet, promptSheet, leagueBadge } from "../ui.js";
-import { FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, leagueResults, standingsFor, standingValue, myRow, placeOrdinal } from "./formats.js";
+import { FORMAT_NAMES, leagueResults, standingsFor, standingValue, myRow, placeOrdinal, daysPlayed } from "./formats.js";
 
 export function leagues() {
   const me = S.me();
@@ -17,7 +17,7 @@ export function leagues() {
     const Sx = standingsFor(g, Ms, members, kind);
     const mine = myRow(Sx.rows, me);
     const fmts = S.cleanFormats(g.formats).map(f => FORMAT_NAMES[f]).join(" · ");
-    return `<a href="#league/${g.id}"><span class="lead">${leagueBadge(g)}<div><div class="name">${esc(g.name)}</div><div class="muted small">${plural(S.leagueRoundIds(g.id).length, "round")} · ${fmts}${Sx.rows[0] ? ` · leads: ${esc(Sx.rows[0].name)}` : ""}</div></div></span>
+    return `<a href="#league/${g.id}"><span class="lead">${leagueBadge(g)}<div><div class="name">${esc(g.name)}</div><div class="muted small">${daysPlayed(g, Ms)} · ${fmts}${Sx.rows[0] ? ` · leads: ${esc(Sx.rows[0].name)}` : ""}</div></div></span>
       ${mine ? `<span class="pill done">${placeOrdinal(mine)} · ${standingValue(kind, mine)}</span>` : `<span class="chev">›</span>`}</a>`;
   }).join("");
   page("Societies", `
@@ -45,13 +45,12 @@ export function leagues() {
   });
 }
 
-/** Name it, choose how it is scored, done. Everything else lives under the league's Settings. `brand` presets a partner's look. */
+/** Name it, done: it starts with the standard tables, and everything else lives under its Settings. `brand` presets a partner's look. */
 export async function newLeagueSheet(brand = null) {
   if (!A.signedIn()) return toast("Sign in to make a society");
   let made = null;
   await sheet({ title: "New society", body: `<form id="newg"><label style="margin-top:0">Name<input name="name" maxlength="80" placeholder="e.g. Thursday society" required></label>
-      ${brandField("gbrand", brand)}
-      <label>Scored by</label><div class="fmtlist">${S.FORMATS.map(f => `<label><input type="checkbox" name="fmt" value="${f}" ${f === "stableford" ? "checked" : ""}> <span><b>${FORMAT_NAMES[f]}</b><small>${FORMAT_MODE[f]} · ${FORMAT_BLURB[f]}</small></span></label>`).join("")}</div></form>`,
+      ${brandField("gbrand", brand)}</form>`,
     actions: [{ label: "Create", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }],
     onOpen: (el, close) => {
       const f = el.querySelector("#newg");
@@ -59,8 +58,7 @@ export async function newLeagueSheet(brand = null) {
       const submit = () => {
         const name = f.name.value.trim();
         if (!name) return toast("Give the society a name");
-        const fmts = [...f.querySelectorAll("input[name=fmt]:checked")].map(i => i.value);
-        made = S.createLeague(name, 0, S.me() ? S.me().name : null, fmts);
+        made = S.createLeague(name, 0, S.me() ? S.me().name : null);
         const look = f.querySelector("select[name=gbrand]");
         if (look && look.value) { made.brand = look.value; S.saveLeague(made); }
         close("ok");

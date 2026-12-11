@@ -511,11 +511,11 @@ export function compute(courseIn, round) {
 }
 
 // ---------------------------------------------------------------- round formats
-// every way a card can be scored; a new card picks a group, then one of its kinds, then strokes or points on the setup screen.
-// Stroke play and Stableford are one card, the standard one; a society's stroke day keeps "stroke" so its board ranks on strokes taken.
+// every way a card can be scored; a new card picks one of the kinds, and strokes or points under the round's Options.
+// Stroke play and Stableford are one card; a society's stroke day keeps "stroke" so its board ranks on strokes taken.
 export const FORMATS_ROUND = [
-  { key: "stableford", label: "Standard card", blurb: "Stroke / Stableford" },
-  { key: "stroke", label: "Standard card", blurb: "Stroke / Stableford" },
+  { key: "stableford", label: "Stableford / stroke play", blurb: "points, net and gross on one card" },
+  { key: "stroke", label: "Stroke play", blurb: "ranked on strokes taken" },
   { key: "match", label: "Match play", blurb: "hole by hole, fewest strokes, no handicap" },
   { key: "matchpts", label: "Match play on points", blurb: "hole by hole, most Stableford points, no handicap" },
   { key: "scramble", label: "Scramble", blurb: "teams, one ball, net strokes" },
@@ -527,7 +527,7 @@ export const FORMATS_ROUND = [
 // a group is how the ball is played; a group with no kinds yet is not offered
 export const PLAY_GROUPS = [
   { key: "individual", label: "Individual", blurb: "everyone plays their own ball", kinds: [
-    { key: "stableford", label: "Standard card", blurb: "Stroke / Stableford" },
+    { key: "stableford", label: "Stableford / stroke play", blurb: "points, net and gross on one card" },
     { key: "match", label: "Match play", blurb: "hole by hole, one or two a side, no handicap" }] },
   { key: "team", label: "Team", blurb: "one ball a team", kinds: [
     { key: "scramble", label: "Scramble", blurb: "every team for itself, play the best ball" },
@@ -814,17 +814,21 @@ export function drawGroups(ids, { size = 4, perSide = 0, squadOf = null, rand = 
   return { groups: shuffled(groups, rand), left };
 }
 
+const pointsSaid = (n, w = "pt") => `${n} ${w}${n === 1 ? "" : "s"}`;
+// the side behind reads its own end of the match: "lost 3&2", "lost 1 DOWN", "2 DOWN thru 6"
+const trailing = m => { const down = `${Math.abs(m.up)} DOWN`; return m.result ? `lost ${m.left ? m.margin : down}` : `${down} thru ${m.thru}`; };
+
 export function roundRanking(courseIn, round) {
   const format = round.format || "stableford";
   if (!FORMATS_ROUND.some(f => f.key === format)) throw new Error(`'${format}' is not a round format`);
   if (isMatchFormat(format)) {
     const matches = matchesOf(courseIn, round), many = matches.length > 1;
-    const rows = matches.flatMap(m => ["A", "B"].map(k => ({ place: !m.leader || m.leader === k ? 1 : 2, tied: !m.leader, id: many ? `${m.group}${k}` : k, name: m.sides[k].join(" & "), main: m.status,
-      sub: many ? `group ${m.group}` : null, group: m.group })).sort((a, b) => a.place - b.place));
+    const rows = matches.flatMap(m => ["A", "B"].map(k => ({ place: !m.leader || m.leader === k ? 1 : 2, tied: !m.leader, id: many ? `${m.group}${k}` : k, name: m.sides[k].join(" & "),
+      main: m.leader && m.leader !== k ? trailing(m) : m.status, sub: many ? `group ${m.group}` : null, group: m.group })).sort((a, b) => a.place - b.place));
     return { format, rows, matches, match: many ? null : matches[0] };
   }
   const M = compute(courseIn, round);
-  if (format === "groupmatch") return { format, rows: groupRanking(M, round.size || 0, round.final === true).map(x => ({ ...x, main: `${x.pts} match pts`, sub: round.size ? `group ${x.group}` : null })) };
+  if (format === "groupmatch") return { format, rows: groupRanking(M, round.size || 0, round.final === true).map(x => ({ ...x, main: pointsSaid(x.pts, "match pt"), sub: round.size ? `group ${x.group}` : null })) };
   const row = (p, place, tied, main, sub) => ({ place, tied: !!tied, id: p.id ?? p.name, name: p.name, main, sub });
   const entryOf = p => (round.entries || []).find(e => p.id !== null ? e.id === p.id : String(e.name || "").trim() === p.name) || {};
   // two members of one name on the card (every erased one is "Removed player") are told apart, (1) and (2) in card order
@@ -832,7 +836,7 @@ export function roundRanking(courseIn, round) {
   for (const n of (round.entries || []).flatMap(e => e.members || [])) count.set(n, (count.get(n) || 0) + 1);
   const said = new Map((round.entries || []).map(e => [e, (e.members || []).map(n => count.get(n) < 2 ? n : `${n} (${seen.set(n, (seen.get(n) || 0) + 1).get(n)})`)]));
   const team = p => (said.get(entryOf(p)) || []).join(" · ");
-  if (format === "stableford" || format === "scramblepts") return { format, rows: M.stbl_board.map(p => row(p, p.splace, p.stied, `${p.pts} pts`, format === "scramblepts" ? team(p) : null)) };
+  if (format === "stableford" || format === "scramblepts") return { format, rows: M.stbl_board.map(p => row(p, p.splace, p.stied, pointsSaid(p.pts), format === "scramblepts" ? team(p) : null)) };
   const n = M.n;
   const sub = p => format === "scramble" ? team(p) : p.nr ? `${p.holes_played} of ${n} holes` : `gross ${p.gross}`;
   return { format, rows: netBoard(M).map(p => row(p, p.nplace, p.ntied, p.nr ? "NR" : `net ${p.net}`, sub(p))) };
@@ -1483,7 +1487,8 @@ function oneCard(key, Ms) {
   }
   const card = { ...(strokeMs[0] || Ms[0]), id: key, key, rounds: Ms, players, field: players.length, match: null,
     matches: Ms.flatMap(M => (M.matches || []).map(m => ({ ...m, roundId: M.id, date: M.date }))),
-    name: [...new Set(Ms.map(M => M.name))].join(" · "), major: majorOfDay(Ms), playoffs: (Ms.find(M => M.playoffs) || {}).playoffs ?? null };
+    name: [...new Set(Ms.map(M => M.name))].join(" · "), major: majorOfDay(Ms), playoffs: (Ms.find(M => M.playoffs) || {}).playoffs ?? null,
+    champions: (Ms.find(M => M.champions) || {}).champions ?? null };
   // a card of one round is that round's board again; several need the countback run over the lot. The
   // per-hole field figures (`holes`, and each player's `vsrest`) stay as the round computed them: nothing
   // a league reads goes through them, and every table below works off the players and the boards.
@@ -1773,8 +1778,14 @@ export function playoffRun(M, basis, tied) {
     winner: alive.length === 1 ? alive[0] : null, stale: !!P && !same };
 }
 
-// still in (or the winner) share 1st with no countback; those out go last-out first, a drop shared by two split on countback
+// still in (or the winner) share 1st with no countback; those out go last-out first, a drop shared by two split on countback.
+// A society site's confirmed champions (M.champions[basis], golfer ids) hold 1st whatever the card says.
 export function titlePlaces(M, basis, rows, key, inTitle = () => true) {
+  const named = M.champions && M.champions[basis];
+  if (Array.isArray(named) && named.length) {
+    const won = rows.filter(p => named.includes(String(p.id))), rest = sharedPlaces(rows.filter(p => !won.includes(p)), key);
+    return [...won.map(p => ({ ...p, place: 1, tied: won.length > 1 })), ...rest.map(p => ({ ...p, place: p.place + Math.max(won.length, 1) }))];
+  }
   const eligible = rows.filter(inTitle), top = eligible.length ? key(eligible[0])[0] : null;
   const run = playoffRun(M, basis, eligible.filter(p => key(p)[0] === top));
   if (!run) return sharedPlaces(rows, key);
@@ -1824,7 +1835,7 @@ export function boardRounds(P, courseOf = slug => { const k = (P.courses || []).
     const teams = String(r.format || "").startsWith("scramblematch");
     try {
       const M = buildRound(P, r, P.entries.filter(e => e.roundId === r.id && (teams || e.role !== "team")), P.scores.filter(s => s.roundId === r.id), course);
-      Ms.push(Object.assign(M, { major: Number(r.major) || 0, playoffs: r.playoffs || null }));
+      Ms.push(Object.assign(M, { major: Number(r.major) || 0, playoffs: r.playoffs || null, champions: r.champions || null }));
     } catch (e) { console.warn("board: round left out", r.id, e.message); }
   }
   return Ms;
@@ -1969,7 +1980,15 @@ export const majorSetting = x => ({ weight: MAJOR_WEIGHTS.includes(Number(x && x
   stages: x && x.stages === "final" ? "final" : "all" });
 
 /** A round as the tables that count no handicap read it (`M.gross`, golfers with no index played off scratch), its day's facts kept. */
-export const grossRound = M => M.gross ? { ...M.gross, id: M.id, major: M.major, playoffs: M.playoffs } : M;
+export const grossRound = M => M.gross ? { ...M.gross, id: M.id, major: M.major, playoffs: M.playoffs, champions: M.champions } : M;
+
+/**
+ * A round's mark in a society as every table counts it (0, MAJOR_DECIDES or MAJOR_LEAD): every day of a society of majors
+ * alone; else its organisers' mark, and in a society with a site only once the site has announced or recorded the day's
+ * fixture (`row.fixture`, the Worker's). The app, the public board and the Worker all decide it here.
+ */
+export const majorMarkOf = (layout, site, row) => layout === "majors" ? Number(row && row.major) || MAJOR_DECIDES
+  : !row || !Number(row.major) || (site && !(row.fixture && !row.fixture.draft)) ? 0 : Number(row.major);
 
 /**
  * One pair's verdict in one currency: `s` is 1, ½ or 0 for `pa`, `d` the margin in strokes, points or holes

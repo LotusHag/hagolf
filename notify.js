@@ -67,7 +67,7 @@ export const pushState = () => (pushPossible() ? Notification.permission : "unav
 export async function enablePush() {
   if (!pushPossible()) throw new Error("This phone cannot show notifications.");
   const cfg = await A.config();
-  if (!cfg.push) throw new Error("Notifications are not set up on this backend yet.");
+  if (!cfg.push) throw new Error("Notifications are not set up on this server yet.");
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error(permission === "denied"
     ? "Notifications are blocked for Hagolf. Turn them back on in the phone's settings for this app."

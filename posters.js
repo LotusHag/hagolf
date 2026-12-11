@@ -642,8 +642,8 @@ function dateSpan(dates) {
 
 /** Season standings for a group: `S` from model.standings, `group` the group record. */
 export const STANDINGS_TITLES = {
-  stableford: "Season standings", stroke: "Stroke play standings", match: "Matchplay standings",
-  matchpts: "Matchplay standings, Stableford", soccer: "League table", soccerpts: "League table, Stableford",
+  stableford: "Standings", stroke: "Stroke play standings", match: "Matchplay standings",
+  matchpts: "Matchplay standings, Stableford", soccer: "Football table", soccerpts: "Football table, Stableford",
   gp: "Grand Prix standings", gpstroke: "Grand Prix standings, stroke play",
   elo: "Elo ratings", elopts: "Elo ratings, Stableford", elostroke: "Elo ratings, stroke play", elomatch: "Elo ratings, matchplay",
   majors: "Roll of honour",
@@ -660,7 +660,7 @@ export function standingsPoster(S, group, T, kind = "stableford") {
   const rounds = S.rounds || [];
   const dates = rounds.map(r => r.date).filter(Boolean).sort();
   const span = dateSpan(dates);
-  const sub = [`${rounds.length} round${rounds.length === 1 ? "" : "s"}`, span].filter(Boolean).join("  ·  ");
+  const sub = [`${rounds.length} ${kind === "majors" ? "major" : "day"}${rounds.length === 1 ? "" : "s"}`, span].filter(Boolean).join("  ·  ");
   const pos = col("Pos", 0.15, 0.95, (ax, c, y, r) => posChip(ax, cx(c), y, r.place, 0.8, 12));
   const num = (title, x0, x1, fn) => col(title, x0, x1, dVal(fn, 12, (r, T) => T.INK_2));
   const players = `${rows.length} player${rows.length === 1 ? "" : "s"}`;
@@ -669,15 +669,15 @@ export function standingsPoster(S, group, T, kind = "stableford") {
   if (kind === "stroke") {
     const lead = rows.length ? rows[0].counted : 0;
     cols = [pos, col("Player", 1.15, 4.6, dName, "left"),
-      num("Rounds", 4.6, 5.4, r => String(r.played)), num("Wins", 5.5, 6.2, r => String(r.wins)),
+      num("Days", 4.6, 5.4, r => String(r.played)), num("Wins", 5.5, 6.2, r => String(r.wins)),
       num("Best", 6.3, 7.1, r => r.best === null ? "–" : fmtToPar(r.best)),
       num("Avg", 7.2, 8.1, r => r.played ? fmtParAvg(r.avg) : "–"),
       col(S.bestN > 0 ? `Best ${S.bestN}` : "To par", 8.2, 9.95, dVal(r => r.played ? fmtParAvg(r.counted) : "–", 22, (r, T) => T.ACCENT, "display"))];
     total = [S.bestN > 0 ? `Best ${S.bestN}` : "To par", r => r.played ? fmtParAvg(r.counted) : "–"];
-    pairs = r => [["rounds", r.played], ["wins", r.wins], ["best", r.best === null ? "–" : fmtToPar(r.best)],
+    pairs = r => [["days", r.played], ["wins", r.wins], ["best", r.best === null ? "–" : fmtToPar(r.best)],
       ["avg", r.played ? fmtParAvg(r.avg) : "–"]];
     right = "Strokes against par per 18 holes, no handicap";
-    tiles = [[rows.length, "players"], [rounds.length, "rounds"], [rows.length && rows[0].played ? fmtParAvg(lead) : "–", "the leader", T.ACCENT]];
+    tiles = [[rows.length, "players"], [rounds.length, "days"], [rows.length && rows[0].played ? fmtParAvg(lead) : "–", "the leader", T.ACCENT]];
   } else if (kind.startsWith("match") || kind.startsWith("soccer")) {
     const maxPts = Math.max(1, ...rows.map(r => r.points));
     const scaleMax = 5 * Math.ceil((maxPts + 1) / 5);
@@ -689,7 +689,7 @@ export function standingsPoster(S, group, T, kind = "stableford") {
       col("Pts", 7.95, 8.7, dVal(r => String(r.points), 22, (r, T) => T.ACCENT, "display")),
       col(`Points, 0 to ${scaleMax}`, 8.9, 9.95, pointsMeter(scaleMax, null, "points"), "left")];
     right = `${w} points a win, ${d} a draw\n${S.basis === "points" ? "Stableford" : "strokes taken"}`;
-    tiles = [[rows.length, "players"], [rounds.length, "rounds"], [maxPts, "the leader", T.ACCENT]];
+    tiles = [[rows.length, "players"], [rounds.length, "days"], [maxPts, "the leader", T.ACCENT]];
   } else if (kind.startsWith("elo")) {
     const elo = r => String(Math.round(r.score));
     const moved = r => r.last === null ? "–" : (Math.round(r.last) > 0 ? "+" : "") + Math.round(r.last);
@@ -704,7 +704,7 @@ export function standingsPoster(S, group, T, kind = "stableford") {
     pairs = r => [["days", r.played], ["", `${r.won}–${r.drawn}–${r.lost}`], ["peak", Math.round(r.peak)], ["last", moved(r)]];
     right = `Elo rating
 ${how}`;
-    tiles = [[rows.length, "players"], [rounds.length, "rounds"], [lead, "the leader", T.ACCENT]];
+    tiles = [[rows.length, "players"], [rounds.length, "days"], [lead, "the leader", T.ACCENT]];
   } else if (kind === "majors") {
     cols = [pos, col("Player", 1.15, 4.6, dName, "left"),
       num("Majors", 4.6, 5.6, r => String(r.played)), num("Stableford", 5.7, 7.0, r => String(r.stbl)),
@@ -719,30 +719,30 @@ ${how}`;
     const maxPts = Math.max(1, ...rows.map(r => r.counted));
     const scaleMax = 25 * Math.ceil((maxPts + 1) / 25);
     cols = [pos, col("Player", 1.15, 4.1, dName, "left"),
-      num("Rounds", 4.1, 4.9, r => String(r.played)), num("Wins", 5.0, 5.6, r => String(r.wins)),
+      num("Days", 4.1, 4.9, r => String(r.played)), num("Wins", 5.0, 5.6, r => String(r.wins)),
       num("Best", 5.7, 6.3, r => String(r.best)), num("Avg", 6.4, 7.0, r => fix(r.avg)),
       col(S.bestN > 0 ? `Best ${S.bestN}` : "Points", 7.1, 7.9, dVal(r => String(r.counted), 22, (r, T) => T.ACCENT, "display")),
       col(`Points, 0 to ${scaleMax}`, 8.15, 9.95, pointsMeter(scaleMax, null, "counted"), "left")];
     total = [S.bestN > 0 ? `Best ${S.bestN}` : "Points", r => String(r.counted)];
-    pairs = r => [["rounds", r.played], ["wins", r.wins], ["best", r.best], ["avg", fix(r.avg)]];
+    pairs = r => [["days", r.played], ["wins", r.wins], ["best", r.best], ["avg", fix(r.avg)]];
     right = `Points by finishing position\n${S.basis === "net" ? "net against par" : S.basis === "gross" ? "strokes against par" : "Stableford"}`;
-    tiles = [[rows.length, "players"], [rounds.length, "rounds"], [maxPts, "the leader", T.ACCENT]];
+    tiles = [[rows.length, "players"], [rounds.length, "days"], [maxPts, "the leader", T.ACCENT]];
   } else {
     const maxPts = Math.max(1, ...rows.map(r => r.counted));
     const scaleMax = 10 * Math.ceil((maxPts + 1) / 10);
     cols = [pos, col("Player", 1.15, 4.1, dName, "left"),
-      num("Rounds", 4.1, 4.9, r => String(r.played)), num("Wins", 5.0, 5.6, r => String(r.wins)),
+      num("Days", 4.1, 4.9, r => String(r.played)), num("Wins", 5.0, 5.6, r => String(r.wins)),
       num("Best", 5.7, 6.3, r => String(r.best)), num("Avg", 6.4, 7.0, r => fix(r.avg)),
       col(S.bestN > 0 ? `Best ${S.bestN}` : "Points", 7.1, 7.9, dVal(r => String(r.counted), 22, (r, T) => T.ACCENT, "display")),
       col(`Points, 0 to ${scaleMax}`, 8.15, 9.95, pointsMeter(scaleMax, null, "counted"), "left")];
     total = [S.bestN > 0 ? `Best ${S.bestN}` : "Points", r => String(r.counted)];
-    pairs = r => [["rounds", r.played], ["wins", r.wins], ["best", r.best], ["avg", fix(r.avg)]];
-    right = "Stableford points across rounds";
-    tiles = [[rows.length, "players"], [rounds.length, "rounds"], [maxPts, "the leader", T.ACCENT]];
+    pairs = r => [["days", r.played], ["wins", r.wins], ["best", r.best], ["avg", fix(r.avg)]];
+    right = "Stableford points across days";
+    tiles = [[rows.length, "players"], [rounds.length, "days"], [maxPts, "the leader", T.ACCENT]];
   }
   const [tc, to] = isPhone(T) ? standingsPhone(kind, total, pairs) : [cols, {}];
   return sheet(T, {
-    title: brandTitle("standings", STANDINGS_TITLES[kind] || STANDINGS_TITLES.stableford), kicker: group.name, sub,
+    title: brandTitle("standings", kind === "stableford" && group.seasonStart ? "Season standings" : STANDINGS_TITLES[kind] || STANDINGS_TITLES.stableford), kicker: group.name, sub,
     right: `${right}\n${players}`, tiles,
   }, [tableBlock(T, tc, rows.map(r => ({ ...r, penalty_total: 0 })), W, { minW: 8.4, ...to })], { maxCols: 1, minInner: 9.4 });
 }

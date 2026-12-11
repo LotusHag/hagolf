@@ -493,13 +493,13 @@ export function statsFieldPoster(St, group, T, { extras = false } = {}) {
   ].filter(Boolean);
   return sheet(T, {
     title: "How this society scores", kicker: group.name,
-    sub: `${F.cards} cards  ·  ${F.rounds} rounds  ·  ${dateSpan(St.rounds)}`,
+    sub: `${F.cards} day${F.cards === 1 ? "" : "s"}  ·  ${dateSpan(St.rounds)}`,
     right: `${F.players} players  ·  ${F.holes} holes walked\nA round is worth ${fix(F.avgPts)} points`,
     tiles: [
       [`${share(parOrBetter(F.counts), F.holes)}%`, "par or better", T.ACCENT],
       [fmtSigned(F.vspar, 2), "a hole against par"],
       [fix(F.pts, 2), "points a hole"],
-      [fix(F.avgPts), "points a card"],
+      [fix(F.avgPts), "points a round"],
     ],
   }, [
     distributionBlock(T, F.counts, "Every hole walked"),
@@ -667,10 +667,10 @@ export function statsPlayerPoster(St, p, group, T, { extras = false } = {}) {
 
   return sheet(T, {
     title: p.name, kicker: group.name,
-    sub: `${p.played} round${p.played === 1 ? "" : "s"}  ·  ${p.holes} holes  ·  ${dateSpan(p.rounds)}`,
+    sub: `${p.played} day${p.played === 1 ? "" : "s"}  ·  ${p.holes} holes  ·  ${dateSpan(p.rounds)}`,
     right: right.filter(Boolean).join("\n"), 
     tiles: [
-      [p.played, `round${p.played === 1 ? "" : "s"}`],
+      [p.played, `day${p.played === 1 ? "" : "s"}`],
       [fix(p.avgPts), "points a round", T.ACCENT],
       [p.bestPts === null ? "–" : p.bestPts, "best round"],
       [p.returns ? fmtToPar(Math.round(p.avgTopar)) : "–", "gross to par"],

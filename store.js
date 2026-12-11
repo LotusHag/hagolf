@@ -5,6 +5,7 @@ import { DATA } from "./data.js";
 import { STAT_SWITCH_KEYS, emptyStat, blankStat, UNLISTED_TEE, playStart, missedHole, tableCounting, FORMATS_ROUND } from "./model.js";
 import { mirror } from "./idb.js";
 import { crestOf, crestKey } from "./avatar.js";
+import { learn } from "./distances.js";
 
 const KEY = "hagolf-v2";
 const OLD_KEYS = ["hagolf-v1", "apeliotes-golf-v1"];
@@ -38,6 +39,7 @@ function load() {
   s = s || {};
   const st = { players: s.players || [], rounds: s.rounds || [], leagues: s.leagues || [], leagueRounds: s.leagueRounds || [],
     leagueMembers: s.leagueMembers || [], leagueTable: s.leagueTable || [], events: s.events || [], eventSpots: s.eventSpots || [], roundShares: s.roundShares || [], roundMembers: s.roundMembers || [], bag: s.bag || [],
+    rangeSessions: s.rangeSessions || [], rangeClubs: s.rangeClubs || [],
     courses: s.courses || [], pch: s.pch || [], orphanScores: s.orphanScores || [], orphanStats: s.orphanStats || [], held: s.held || [], aside: s.aside || [], quarantine: s.quarantine || [],
     base: s.base || null, settings: s.settings || {} };
   st.settings.holes = st.settings.holes || {};  // the hole each round is open at, on this phone only
@@ -1081,7 +1083,10 @@ export function myMembership(leagueId) {
 export const FORMATS = ["stableford", "stroke", "majors", "match", "matchpts", "soccer", "soccerpts", "gp", "gpstroke", "elo", "elopts", "elostroke", "elomatch"];
 export const cleanFormats = f => { const x = Array.isArray(f) ? [...new Set(f)].filter(k => FORMATS.includes(k)) : []; return x.length ? x : ["stableford"]; };
 
-export function createLeague(name, bestN = 0, createdBy = null, formats = ["stableford"]) {
+// the tables a new society starts with; Settings adds or takes off the rest
+export const STARTING_FORMATS = ["stableford", "stroke", "elo", "match"];
+
+export function createLeague(name, bestN = 0, createdBy = null, formats = STARTING_FORMATS) {
   const g = { id: uid(), owner: myAccount(), name, bestN: Number(bestN) || 0, createdBy, created: today(), deleted: false, formats: cleanFormats(formats),
     layout: cleanFormats(formats).join() === "majors" ? "majors" : "season", majorElo: null, theme: null, icon: null, brand: null };
   g.icon = crestKey(crestOf(g));   // decided now and kept, so a later rename never changes it
@@ -1182,24 +1187,47 @@ export function setPlayoff(leagueId, roundIds, basis, P) {
 // ---------------------------------------------------------------- my bag: club distances, in metres, mine alone
 export const STARTER_BAG = ["Driver", "3 wood", "5 wood", "4 hybrid", "5 iron", "6 iron", "7 iron", "8 iron", "9 iron", "PW", "50°", "54°", "58°"];
 
+const mine = list => { const me = myAccount() || ""; return list.filter(x => !x.deleted && x.account_id === me); };
+const bagKey = x => `${x.account_id}|${x.club_id}`;
+const bySort = (a, b) => (a.sort || 0) - (b.sort || 0);
+
+/** The clubs in the bag now, in the bag's order. */
 export function bag() {
-  const me = myAccount() || "";
-  return state.bag.filter(x => !x.deleted && x.account_id === me).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  return mine(state.bag).filter(x => !x.retired).sort(bySort);
+}
+export const retiredClubs = () => mine(state.bag).filter(x => x.retired).sort((a, b) => b.retired.localeCompare(a.retired));
+export const clubById = id => mine(state.bag).find(x => x.club_id === id) || null;
+
+/** "Driver · Qi10" where another club in `list` is a Driver too, else "Driver". */
+export function clubLabel(c, list = bag()) {
+  const twin = c.name && list.some(y => y !== c && y.club.trim().toLowerCase() === c.club.trim().toLowerCase());
+  return twin ? `${c.club} · ${c.name}` : c.club;
 }
 
 export function saveClub(c) {
   const me = myAccount() || "";
   let x = state.bag.find(y => y.account_id === me && y.club_id === c.club_id);
   if (!x) { x = { account_id: me, club_id: c.club_id || uid().slice(0, 8), deleted: false }; state.bag.push(x); }
-  Object.assign(x, { club: c.club, carry_m: c.carry_m ?? null, total_m: c.total_m ?? null, note: c.note || "", sort: c.sort ?? x.sort ?? bag().length, deleted: false });
-  touch("club_bag", x, `${me}|${x.club_id}`);
+  Object.assign(x, { club: c.club, name: c.name ?? x.name ?? "", carry_m: c.carry_m ?? null, total_m: c.total_m ?? null, note: c.note || "", sort: c.sort ?? x.sort ?? bag().length, deleted: false });
+  touch("club_bag", x, bagKey(x));
   save();
   return x;
 }
 
+function setClub(clubId, fields) {
+  const x = clubById(clubId);
+  if (!x) return;
+  Object.assign(x, fields);
+  touch("club_bag", x, bagKey(x));
+  save();
+}
+export const retireClub = (clubId, date = today()) => setClub(clubId, { retired: date });
+// back at the end of the bag, where placeByCarry finds it a place
+export const unretireClub = clubId => { setClub(clubId, { retired: null, sort: Math.max(-1, ...bag().map(x => x.sort || 0)) + 1 }); placeByCarry(clubId); };
+export const startFresh = (clubId, date) => setClub(clubId, { fresh_from: date || null });
+
 function reorderBag(list) {
-  const me = myAccount() || "";
-  list.forEach((x, i) => { if (x.sort !== i) { x.sort = i; touch("club_bag", x, `${me}|${x.club_id}`); } });
+  list.forEach((x, i) => { if (x.sort !== i) { x.sort = i; touch("club_bag", x, bagKey(x)); } });
   save();
 }
 
@@ -1210,16 +1238,25 @@ export function moveClub(clubId, step) {
   reorderBag(list);
 }
 
+/** A new club in the place of an old one: the old one retires today, the new one takes its slot. */
+export function replaceClub(oldId, newId) {
+  const list = bag(), i = list.findIndex(x => x.club_id === oldId), nu = list.find(x => x.club_id === newId);
+  if (i < 0 || !nu) return;
+  retireClub(oldId);
+  reorderBag([...list.slice(0, i).filter(x => x !== nu), nu, ...list.slice(i + 1).filter(x => x !== nu)]);
+}
+
 // A club that gets its carry for the first time slots in below the longer clubs and above the shorter ones;
 // clubs with no carry yet don't count, so filling in a starter bag in any order leaves it where it is.
 export function placeByCarry(clubId) {
   const list = bag(), i = list.findIndex(x => x.club_id === clubId), x = list[i];
-  if (!x || !x.carry_m) return;
+  const far = y => carryOf(y).carry;
+  if (!x || !far(x)) return;
   const rest = list.filter(y => y !== x);
   let longer = -1, shorter = rest.length;
   rest.forEach((y, k) => {
-    if (y.carry_m > x.carry_m) longer = k;
-    else if (y.carry_m && y.carry_m < x.carry_m && shorter === rest.length) shorter = k;
+    if (far(y) > far(x)) longer = k;
+    else if (far(y) && far(y) < far(x) && shorter === rest.length) shorter = k;
   });
   const at = i <= longer ? longer + 1 : i > shorter ? shorter : i;
   if (at === i) return;
@@ -1227,20 +1264,98 @@ export function placeByCarry(clubId) {
   reorderBag(rest);
 }
 
+/** A club typed by mistake: gone, with its place in every session. Retiring is how a real club leaves. */
 export function removeClub(clubId) {
-  const me = myAccount() || "";
-  const x = state.bag.find(y => y.account_id === me && y.club_id === clubId);
+  const x = clubById(clubId);
   if (!x) return;
   x.deleted = true;
-  touch("club_bag", x, `${me}|${x.club_id}`);
+  touch("club_bag", x, bagKey(x));
+  const touched = new Set();
+  for (const e of mine(state.rangeClubs).filter(e => e.club_id === clubId)) { e.deleted = true; touch("range_clubs", e, entryKey(e)); touched.add(e.session_id); }
+  // a session that held only this club has nothing left in it
+  for (const id of touched) if (!rangeEntries(id).length) removeSession(id);
   save();
+}
+
+// ---------------------------------------------------------------- range sessions
+const sessionKey = x => `${x.account_id}|${x.session_id}`;
+const entryKey = x => `${x.account_id}|${x.session_id}|${x.club_id}`;
+
+/** Newest first. */
+export const rangeSessions = () => mine(state.rangeSessions).sort((a, b) => b.date.localeCompare(a.date) || (b.updated_at || "").localeCompare(a.updated_at || ""));
+export const rangeSession = id => mine(state.rangeSessions).find(x => x.session_id === id) || null;
+export const rangeEntries = sessionId => mine(state.rangeClubs).filter(e => e.session_id === sessionId);
+export const rangeEntry = (sessionId, clubId) => rangeEntries(sessionId).find(e => e.club_id === clubId) || null;
+
+export function saveSession(f) {
+  const me = myAccount() || "";
+  let x = state.rangeSessions.find(y => y.account_id === me && y.session_id === f.session_id);
+  if (!x) { x = { account_id: me, session_id: f.session_id || uid().slice(0, 8), deleted: false }; state.rangeSessions.push(x); }
+  Object.assign(x, { date: f.date || today(), place: f.place || "", conditions: f.conditions || [], deleted: false });
+  touch("range_sessions", x, sessionKey(x));
+  save();
+  return x;
+}
+
+export function removeSession(id) {
+  const x = rangeSession(id);
+  if (!x) return;
+  x.deleted = true;
+  touch("range_sessions", x, sessionKey(x));
+  for (const e of rangeEntries(id)) { e.deleted = true; touch("range_clubs", e, entryKey(e)); }
+  save();
+}
+
+/** One club in one session: `{shots}` or `{rough_m}`; neither takes it out of the session. */
+export function setEntry(sessionId, clubId, { shots = null, rough_m = null }) {
+  const me = myAccount() || "";
+  let x = state.rangeClubs.find(y => y.account_id === me && y.session_id === sessionId && y.club_id === clubId);
+  const empty = !(shots && shots.length) && !rough_m;
+  if (!x && empty) return null;
+  if (!x) { x = { account_id: me, session_id: sessionId, club_id: clubId }; state.rangeClubs.push(x); }
+  Object.assign(x, { shots: shots && shots.length ? shots : null, rough_m: shots && shots.length ? null : rough_m || null, deleted: empty });
+  touch("range_clubs", x, entryKey(x));
+  save();
+  return x;
+}
+
+/** The mode a club was logged in last: "shots" or "rough". */
+export function lastMode(clubId) {
+  const days = new Map(mine(state.rangeSessions).map(s => [s.session_id, s.date]));
+  const last = mine(state.rangeClubs).filter(e => e.club_id === clubId && days.has(e.session_id)).sort((a, b) => days.get(b.session_id).localeCompare(days.get(a.session_id)))[0];
+  return last && last.shots ? "shots" : "rough";
+}
+
+let learnt = null, learntSig = "";
+/** What the sessions say about every club, worked out again only when a row or the day changed. */
+export function learned() {
+  const clubs = mine(state.bag), sessions = mine(state.rangeSessions), entries = mine(state.rangeClubs);
+  const sig = today() + [clubs, sessions, entries].map(l => l.map(x => x.updated_at).join()).join("/");
+  if (!learnt || sig !== learntSig) { learnt = learn(clubs, sessions, entries, today()); learntSig = sig; }
+  return learnt;
+}
+
+/**
+ * How far a club carries: from its range sessions once it has any, otherwise as typed.
+ * `from` is "sessions", "typed", or "fresh" (sessions, none since its fresh start).
+ */
+export function carryOf(c) {
+  const x = learned().clubs.get(c.club_id);
+  if (x && x.any) {
+    if (x.carry === null) return { carry: null, total: null, from: "fresh" };
+    return { carry: x.carry, total: x.total, from: "sessions", sessions: x.sessions };
+  }
+  return { carry: c.carry_m || null, total: c.total_m || null, from: "typed" };
 }
 
 /** The club whose carry is nearest a length, for a par 3. */
 export function nearestClub(metres) {
   if (!metres) return null;
-  let best = null;
-  for (const c of bag()) if (c.carry_m && (!best || Math.abs(c.carry_m - metres) < Math.abs(best.carry_m - metres))) best = c;
+  let best = null, gap = Infinity;
+  for (const c of bag()) {
+    const v = carryOf(c).carry;
+    if (v && Math.abs(v - metres) < gap) { best = c; gap = Math.abs(v - metres); }
+  }
   return best;
 }
 

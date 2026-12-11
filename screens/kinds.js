@@ -6,4 +6,5 @@ export const KINDS_WORDS = {
   league_round: "Rounds are added to my society",
   contact_linked: "Somebody I kept score for joins Hagolf",
   friend_request: "Somebody wants to be my friend",
+  course_request: "Hagolf answers a course I asked for",
 };

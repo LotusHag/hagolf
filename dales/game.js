@@ -1,0 +1,1410 @@
+// Dale's Daily, drawn: a hole in three.js as a cartoon, the swing meter, the putting view and the field's shots
+// in the air. The engine decides everything; this draws it and turns taps into [club, aim, power]. One renderer lives
+// for the app's life and its canvas moves into whichever screen shows a hole. Needs window.THREE loaded first.
+import * as E from "./engine.js";
+import { LIBRARY } from "./library.js";
+import { dateWords, scoreWord } from "./words.js";
+
+const THREE = window.THREE;
+const SURF = ["off", "rough", "fairway", "tee", "green", "sand", "water", "sea"];
+const LIE = { rough: "Rough", fairway: "Fairway", tee: "Tee", green: "Green", sand: "Bunker", water: "Water", sea: "The sea" };
+const OFF_NAME = { floor: "Woods floor", heather: "Heather", hardpan: "Hardpan" };
+const lieName = s => s === E.OFF ? OFF_NAME[hole.env.off.name] || "Rough" : LIE[SURF[s]] || "Rough";
+const CLUB = ["Driver", "Iron", "Wedge", "Putter"];
+// the scene's own palette: the hole wears the woods, whatever the app's theme
+const YOU = "#f5c84c", DALE = "#ff9a5c", FRIEND = "#7fd3ff";
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const m1 = mm => (mm / 1000).toFixed(mm < 10000 ? 1 : 0);
+
+// ------------------------------------------------------------ painting the ground (2D, in mm, y up)
+
+const polyOn = (g, pts) => { g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); };
+function paintGround(g, h, { shadeCell = 2000, area = null } = {}) {
+  const c = h.env.colours, b = h.bounds, r = E.prng(E.hash32(h.day, 77)), poly = pts => polyOn(g, pts);
+  g.fillStyle = c.off; g.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+  for (let i = 0; i < 2600; i++) {
+    const x = b[0] + r() % (b[2] - b[0]), y = b[1] + r() % (b[3] - b[1]), k = r() % 3;
+    g.fillStyle = k === 0 ? "rgba(0,0,0,.10)" : k === 1 ? "rgba(255,240,180,.08)" : c.speck;
+    g.beginPath(); g.ellipse(x, y, 600 + r() % 1800, 400 + r() % 1000, (r() % 314) / 100, 0, 7); g.fill();
+  }
+  for (const l of [...h.layers].reverse()) {
+    const nm = SURF[l.s];
+    if (nm === "green" || nm === "tee") { g.strokeStyle = c.fairway; g.lineWidth = 2600; g.lineJoin = "round"; poly(l.pts); g.stroke(); }
+    // under the sea the ground drops away as a cliff: rock, with a band of it along the top
+    if (nm === "sea") { g.fillStyle = g.strokeStyle = c.rock; g.lineWidth = 4500; g.lineJoin = "round"; poly(l.pts); g.fill(); g.stroke(); continue; }
+    g.fillStyle = nm === "tee" ? c.green : c[nm] || c.fairway;
+    poly(l.pts); g.fill();
+    g.save(); poly(l.pts); g.clip();
+    if (nm === "fairway" || nm === "green" || nm === "tee") {
+      const w = nm === "fairway" ? 9000 : 3000;
+      g.fillStyle = "rgba(255,255,255,.075)";
+      for (let y = Math.floor(l.bb[1] / (2 * w)) * 2 * w; y < l.bb[3]; y += 2 * w) g.fillRect(l.bb[0] - 9000, y, l.bb[2] - l.bb[0] + 18000, w);
+    }
+    if (nm === "rough") for (let i = 0; i < 500; i++) {
+      const x = l.bb[0] + r() % (l.bb[2] - l.bb[0] + 1), y = l.bb[1] + r() % (l.bb[3] - l.bb[1] + 1);
+      g.fillStyle = i % 2 ? "rgba(0,40,0,.08)" : "rgba(255,255,200,.05)"; g.beginPath(); g.arc(x, y, 500 + r() % 1500, 0, 7); g.fill();
+    }
+    if (nm === "sand") {
+      g.strokeStyle = "rgba(120,90,40,.18)"; g.lineWidth = 120;
+      for (let y = l.bb[1]; y < l.bb[3]; y += 700) { g.beginPath(); g.moveTo(l.bb[0], y); g.bezierCurveTo(l.bb[0] + 4000, y + 500, l.bb[2] - 4000, y - 500, l.bb[2], y); g.stroke(); }
+    }
+    g.restore();
+    if (nm === "water") { g.strokeStyle = "rgba(240,230,190,.9)"; g.lineWidth = 900; poly(l.pts); g.stroke(); }
+    if (nm === "sand") { g.strokeStyle = "rgba(90,70,30,.35)"; g.lineWidth = 450; poly(l.pts); g.stroke(); }
+  }
+  // light from the north-west on every slope, so the map reads the hills too
+  if (h.hillGrid) {
+    const cs = shadeCell, ar = area || b;
+    for (let x = ar[0]; x < ar[2]; x += cs) for (let y = ar[1]; y < ar[3]; y += cs) {
+      const fx = E.heightAt(h, x + cs, y) - E.heightAt(h, x - cs, y), fy = E.heightAt(h, x, y + cs) - E.heightAt(h, x, y - cs);
+      if (!fx && !fy) continue;
+      const lit = (-fx + fy) / (2 * cs) * 1.6;
+      g.fillStyle = lit > 0 ? `rgba(255,250,215,${Math.min(0.2, lit * 0.5)})` : `rgba(20,30,10,${Math.min(0.26, -lit * 0.6)})`;
+      g.fillRect(x - cs / 2, y - cs / 2, cs + 30, cs + 30);
+    }
+  }
+}
+function paintGrid(g, h) {
+  for (const l of h.layers.filter(l => l.s === E.GREEN)) {
+    g.save(); polyOn(g, l.pts); g.clip();
+    g.strokeStyle = "rgba(255,255,255,.32)"; g.lineWidth = 35;
+    for (let x = Math.floor(l.bb[0] / 1000) * 1000; x <= l.bb[2]; x += 1000) { g.beginPath(); g.moveTo(x, l.bb[1]); g.lineTo(x, l.bb[3]); g.stroke(); }
+    for (let y = Math.floor(l.bb[1] / 1000) * 1000; y <= l.bb[3]; y += 1000) { g.beginPath(); g.moveTo(l.bb[0], y); g.lineTo(l.bb[2], y); g.stroke(); }
+    g.restore();
+  }
+}
+
+// ------------------------------------------------------------ the 3D world: metres, x east, y up, z = -north
+
+const cv = document.createElement("canvas");
+cv.className = "dh-cv";
+cv.setAttribute("aria-label", "The hole in 3D, seen from behind the ball");
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+} catch { renderer = null; }
+export const canDraw = () => !!renderer;
+
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(46, 1, 0.2, 5000);
+const HORIZON = "#cfe3ea";
+scene.fog = new THREE.Fog(HORIZON, 320, 1500);
+let groundHole = null;
+const G = (xm, ym) => groundHole ? E.heightAt(groundHole, Math.round(xm * 1000), Math.round(ym * 1000)) / 1000 : 0;
+const W3 = (xm, ym, h = 0) => new THREE.Vector3(xm, h + G(xm, ym), -ym);
+const A3 = (xm, ym, y) => new THREE.Vector3(xm, y, -ym);
+const U3 = (x, y, z = 0) => W3(x / 1e6, y / 1e6, z / 1e6);
+const pxCtx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+const srgb = css => { pxCtx.fillStyle = "#000"; pxCtx.fillStyle = css; pxCtx.fillRect(0, 0, 1, 1); const d = pxCtx.getImageData(0, 0, 1, 1).data; return new THREE.Color(d[0] / 255, d[1] / 255, d[2] / 255); };
+const lin = css => srgb(css).convertSRGBToLinear();
+const canvasTex = (c, colour = true) => { const t = new THREE.CanvasTexture(c); if (colour) t.encoding = THREE.sRGBEncoding; if (renderer) t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t; };
+const YOU_L = lin(YOU);
+
+const sky = (() => {
+  const c = document.createElement("canvas"); c.width = 2048; c.height = 512;
+  const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, "#3d86d6"); gr.addColorStop(0.7, "#8fc3ee"); gr.addColorStop(1, HORIZON);
+  g.fillStyle = gr; g.fillRect(0, 0, 2048, 256); g.fillStyle = HORIZON; g.fillRect(0, 256, 2048, 256);
+  const r = E.prng(0xc10d);
+  for (let i = 0; i < 26; i++) {
+    const cx = r() % 2048, cy = 150 + r() % 85, w = 60 + r() % 120;
+    for (let k = 0; k < 7; k++) {
+      const x = cx + (k - 3) * w * 0.28, y = cy - Math.sin(k / 6 * Math.PI) * w * 0.22, rr = w * (0.18 + (r() % 100) / 700);
+      g.fillStyle = "rgba(214,228,240,.95)"; g.beginPath(); g.ellipse(x, y + rr * 0.25, rr, rr * 0.62, 0, 0, 7); g.fill();
+      g.fillStyle = "#fff"; g.beginPath(); g.ellipse(x, y, rr * 0.92, rr * 0.55, 0, 0, 7); g.fill();
+    }
+  }
+  const m = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), new THREE.MeshBasicMaterial({ map: canvasTex(c), side: THREE.BackSide, fog: false, depthWrite: false }));
+  m.renderOrder = -1; scene.add(m); return m;
+})();
+
+const SUN = new THREE.Vector3(-0.55, 1, 0.45).normalize();
+scene.add(new THREE.HemisphereLight(0xdcecff, 0x5d6b3a, 0.5));
+const sun = new THREE.DirectionalLight(0xfff2dc, 0.62);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+scene.add(sun, sun.target);
+function shadowOver(x, z, half) {
+  sun.target.position.set(x, 0, z); sun.position.set(x + SUN.x * 300, SUN.y * 300, z + SUN.z * 300);
+  const sc = sun.shadow.camera; sc.left = sc.bottom = -half; sc.right = sc.top = half; sc.near = 1; sc.far = 700; sc.updateProjectionMatrix();
+}
+
+const toonRamp = (() => { const t = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 170, 170, 170, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; })();
+const toon = (o = {}) => new THREE.MeshToonMaterial({ gradientMap: toonRamp, ...o });
+
+// grass grain multiplied over the painted ground, so it holds up close to the camera
+const grain = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  g.fillStyle = "rgb(228,228,228)"; g.fillRect(0, 0, 256, 256);
+  const r = E.prng(0x67726e);
+  for (let i = 0; i < 5000; i++) {
+    const x = r() % 256, y = r() % 256, v = 190 + r() % 66, l = 3 + r() % 6;
+    g.strokeStyle = `rgba(${v},${v},${v},.7)`; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() % 3) - 1, y - l); g.stroke();
+  }
+  const t = canvasTex(c, false); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+})();
+// the cup is a real hole: every ground layer throws away what lies inside it
+const CUP_R = 0.1, CUP_D = 0.11, cupU = { cupC: { value: new THREE.Vector2(0, 1e6) }, cupR: { value: CUP_R } };
+function cutCup(sh) {
+  Object.assign(sh.uniforms, cupU);
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vCupW;")
+    .replace("#include <project_vertex>", "#include <project_vertex>\nvCupW = (modelMatrix * vec4(transformed, 1.0)).xz;");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vCupW; uniform vec2 cupC; uniform float cupR;")
+    .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (distance(vCupW, cupC) < cupR) discard;");
+}
+function groundMaterial(map, rx, ry) {
+  const m = new THREE.MeshLambertMaterial({ map });
+  m.onBeforeCompile = sh => {
+    cutCup(sh);
+    sh.uniforms.grain = { value: grain }; sh.uniforms.grep = { value: new THREE.Vector2(rx, ry) };
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D grain; uniform vec2 grep;")
+      .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= texture2D(grain, vUv * grep).rgb * 1.13;");
+  };
+  return m;
+}
+
+const ripples = (() => {
+  const n = 128, hgt = new Float32Array(n * n), r = E.prng(0x77617465);
+  for (let k = 0; k < 40; k++) { const cx = r() % n, cy = r() % n, f = 0.15 + (r() % 100) / 300; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) hgt[y * n + x] += Math.sin(Math.hypot(x - cx, y - cy) * f) * 0.5; }
+  const c = document.createElement("canvas"); c.width = c.height = n; const g = c.getContext("2d"), img = g.createImageData(n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const dx = hgt[y * n + (x + 1) % n] - hgt[y * n + (x + n - 1) % n], dy = hgt[((y + 1) % n) * n + x] - hgt[((y + n - 1) % n) * n + x], i = (y * n + x) * 4;
+    img.data[i] = 128 + clamp(dx * 40, -127, 127); img.data[i + 1] = 128 + clamp(dy * 40, -127, 127); img.data[i + 2] = 255; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = canvasTex(c, false); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(0.08, 0.08); return t;
+})();
+
+// screen-space thick lines: each segment a quad widened in clip space, so the width is in pixels at any distance
+const res = new THREE.Vector2(1, 1);
+function fatMaterial(colour, width, opacity, depthTest = true) {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(colour) }, opacity: { value: opacity }, width: { value: width }, res: { value: res } },
+    vertexShader: `attribute vec3 pb; attribute vec2 sd; uniform vec2 res; uniform float width;
+      void main() {
+        vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.0), b = projectionMatrix * modelViewMatrix * vec4(pb, 1.0);
+        if (a.w < 0.05 || b.w < 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        vec2 d = (b.xy / b.w - a.xy / a.w) * res; d = length(d) > 0.0001 ? normalize(d) : vec2(1.0, 0.0);
+        vec4 c = sd.y < 0.5 ? a : b;
+        c.xy += vec2(-d.y, d.x) * sd.x * width / res * c.w;
+        gl_Position = c;
+      }`,
+    fragmentShader: `uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color, opacity); }`,
+    transparent: true, depthTest, depthWrite: false, side: THREE.DoubleSide,
+  });
+}
+function fatGeometry(segs) {
+  const n = segs.length / 6, P = new Float32Array(n * 12), Q = new Float32Array(n * 12), S = new Float32Array(n * 8), I = new Uint32Array(n * 6);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 4; k++) { P.set(segs.subarray(i * 6, i * 6 + 3), (i * 4 + k) * 3); Q.set(segs.subarray(i * 6 + 3, i * 6 + 6), (i * 4 + k) * 3); S[(i * 4 + k) * 2] = k & 1 ? 1 : -1; S[(i * 4 + k) * 2 + 1] = k >> 1; }
+    const v = i * 4; I.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * 6);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(P, 3)); g.setAttribute("pb", new THREE.BufferAttribute(Q, 3)); g.setAttribute("sd", new THREE.BufferAttribute(S, 2));
+  g.setIndex(new THREE.BufferAttribute(I, 1));
+  return g;
+}
+const polySegs = (pts, out = []) => { for (let i = 1; i < pts.length; i++) out.push(pts[i - 1].x, pts[i - 1].y, pts[i - 1].z, pts[i].x, pts[i].y, pts[i].z); return out; };
+function fatLine(segs, mat) { const m = new THREE.Mesh(fatGeometry(new Float32Array(segs)), mat); m.frustumCulled = false; m.renderOrder = 5; return m; }
+
+const shared = g => (g.userData.shared = true, g);
+// merge parts into one geometry; a part given as [geometry, "#colour"] gets that colour as vertex colour
+function merge(list) {
+  const parts = list.map(x => Array.isArray(x) ? x : [x, null]).map(([g, c]) => [g.index ? g.toNonIndexed() : g, c]);
+  const coloured = parts.some(([, c]) => c), n = parts.reduce((s, [p]) => s + p.attributes.position.count, 0);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = coloured ? new Float32Array(n * 3) : null;
+  let o = 0;
+  for (const [p, c] of parts) {
+    const k = p.attributes.position.count;
+    pos.set(p.attributes.position.array, o * 3); nor.set(p.attributes.normal.array, o * 3);
+    if (col) { const cc = lin(c || "#ffffff"); for (let i = 0; i < k; i++) col.set([cc.r, cc.g, cc.b], (o + i) * 3); }
+    o += k;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  if (col) g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  return shared(g);
+}
+const TAU = Math.PI * 2;
+// unit trees: crown spans y 0..1 and radius about 1, scaled per tree to the engine's radius and height; each place has
+// its own, and a kind with no trunk is all crown
+const sphere = (r, x, y, z, sy = 1) => new THREE.SphereGeometry(r, 9, 7).scale(1, sy, 1).translate(x, y, z);
+const TREES = { woods: [
+  { name: "oak", base: 0.3, weight: 40, trunk: "#7a5232", leaf: ["#3f9f3b", "#4cae42", "#2f8c39", "#5bb849"], geo: merge([
+    new THREE.SphereGeometry(0.62, 10, 8).translate(0, 0.42, 0), new THREE.SphereGeometry(0.5, 10, 8).translate(0.45, 0.32, 0.15),
+    new THREE.SphereGeometry(0.5, 10, 8).translate(-0.4, 0.36, -0.2), new THREE.SphereGeometry(0.46, 10, 8).translate(0.05, 0.62, 0.05)]) },
+  { name: "pine", base: 0.14, weight: 32, trunk: "#6b4a2e", leaf: ["#2b7c47", "#236d3e", "#33894f"], geo: merge([
+    new THREE.ConeGeometry(1, 0.5, 9).translate(0, 0.25, 0), new THREE.ConeGeometry(0.78, 0.45, 9).translate(0, 0.55, 0), new THREE.ConeGeometry(0.52, 0.4, 9).translate(0, 0.8, 0)]) },
+  { name: "birch", base: 0.32, weight: 16, trunk: "#efeee6", leaf: ["#8cc63f", "#9fd04b", "#7dbb3a"], geo: merge([
+    new THREE.SphereGeometry(0.55, 9, 8).scale(1, 1.3, 1).translate(0, 0.38, 0), new THREE.SphereGeometry(0.42, 9, 7).translate(0.32, 0.62, 0.1), new THREE.SphereGeometry(0.4, 9, 7).translate(-0.3, 0.7, -0.1)]) },
+  { name: "poplar", base: 0.12, weight: 12, trunk: "#6e5236", leaf: ["#4a9a4a", "#3e8a45"], geo: merge([new THREE.SphereGeometry(0.62, 10, 12).scale(1, 1.62, 1).translate(0, 0.5, 0)]) },
+], cliffs: [
+  { name: "gorse", base: 0, weight: 55, leaf: ["#4f7f33", "#5d8a37", "#46752f"], geo: merge([sphere(0.72, 0, 0.42, 0, 0.75), sphere(0.55, 0.48, 0.36, 0.12, 0.8), sphere(0.52, -0.45, 0.34, -0.2, 0.8)]) },
+  { name: "broom", base: 0, weight: 25, leaf: ["#c9b43c", "#d8c24a", "#b9a535"], geo: merge([sphere(0.68, 0, 0.45, 0, 0.8), sphere(0.5, 0.42, 0.4, -0.18, 0.8), sphere(0.46, -0.38, 0.38, 0.22, 0.8)]) },
+  { name: "boulder", base: 0, weight: 20, flat: true, leaf: ["#8f8b80", "#a09a8c", "#7f7b72"], geo: shared(new THREE.DodecahedronGeometry(0.8, 0).scale(1, 0.62, 0.9).translate(0, 0.42, 0)) },
+], desert: [
+  { name: "saguaro", base: 0, weight: 55, leaf: ["#4f8a4a", "#5a9450", "#467f43"], geo: merge([
+    new THREE.CylinderGeometry(0.2, 0.22, 0.96, 9).translate(0, 0.48, 0), new THREE.SphereGeometry(0.2, 9, 5, 0, TAU, 0, Math.PI / 2).scale(1, 0.25, 1).translate(0, 0.96, 0),
+    new THREE.CylinderGeometry(0.13, 0.13, 0.4, 7).rotateZ(Math.PI / 2).translate(0.32, 0.42, 0), new THREE.CylinderGeometry(0.13, 0.13, 0.36, 7).translate(0.52, 0.6, 0),
+    new THREE.CylinderGeometry(0.12, 0.12, 0.36, 7).rotateZ(Math.PI / 2).translate(-0.3, 0.55, 0), new THREE.CylinderGeometry(0.12, 0.12, 0.26, 7).translate(-0.48, 0.68, 0)]) },
+  { name: "palm", base: 0.78, weight: 20, trunk: "#8a6a44", thin: 0.5, leaf: ["#5f9a3c", "#6aa443", "#558f36"], geo: merge([sphere(0.16, 0, 0.3, 0),
+    ...[0, 1, 2, 3, 4, 5, 6].map(k => new THREE.ConeGeometry(0.16, 1, 4).scale(1, 1, 0.3).rotateZ(-Math.PI / 2 - 0.35).translate(0.48, 0.18, 0).rotateY(k * TAU / 7))]) },
+  { name: "creosote", base: 0, weight: 25, leaf: ["#7d8f45", "#8a9a4a", "#6f8240"], geo: merge([sphere(0.6, 0, 0.4, 0, 0.7), sphere(0.45, 0.42, 0.32, 0.1, 0.7), sphere(0.42, -0.4, 0.3, -0.16, 0.7)]) },
+] };
+const trunkGeo = shared(new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0));
+Object.values(TREES).flat().forEach(t => t.leafL = t.leaf.map(lin));
+const dotTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.beginPath(); g.arc(16, 16, 14, 0, 7); g.fill(); return canvasTex(c); })();
+const KEEP = new Set([grain, ripples, dotTex]);
+function dispose(g) {
+  g.traverse(o => {
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+    for (const m of [].concat(o.material || [])) { if (m.map && !KEEP.has(m.map)) m.map.dispose(); m.dispose(); }
+  });
+  g.parent && g.parent.remove(g);
+}
+
+// trees as the engine sees them: a ball is knocked down anywhere inside the radius and below the height
+function forest(list, env) {
+  const KINDS = TREES[env] || TREES.woods, total = KINDS.reduce((s, t) => s + t.weight, 0), kinds = KINDS.map(() => []);
+  list.forEach((t, i) => { let k = E.hash32(i, Math.round(t[0] * 10), Math.round(t[1] * 10)) % total, j = 0; while (k >= KINDS[j].weight) k -= KINDS[j++].weight; kinds[j].push(t); });
+  const out = [], o = new THREE.Object3D();
+  kinds.forEach((ts, kind) => {
+    const n = ts.length, T = KINDS[kind]; if (!n) return;
+    const crowns = new THREE.InstancedMesh(T.geo, toon({ flatShading: !!T.flat }), n), trunks = T.trunk && new THREE.InstancedMesh(trunkGeo, toon({ color: lin(T.trunk) }), n);
+    ts.forEach(([x, y, r, ht], i) => {
+      o.rotation.set(0, (i * 2.399) % 6.283, 0);
+      const gy = G(x, y);
+      o.position.set(x, gy + ht * T.base, -y); o.scale.set(r, ht * (1 - T.base), r); o.updateMatrix(); crowns.setMatrixAt(i, o.matrix);
+      crowns.setColorAt(i, T.leafL[Math.abs(i * 7 + Math.round(x)) % T.leafL.length]);
+      if (!trunks) return;
+      const tw = T.name === "birch" ? 0.22 : (0.3 + r * 0.03) * (T.thin || 1);
+      o.position.set(x, gy - 0.4, -y); o.scale.set(tw, ht * (T.base + 0.1) + 0.4, tw); o.updateMatrix(); trunks.setMatrixAt(i, o.matrix);
+    });
+    crowns.castShadow = true; crowns.receiveShadow = true;
+    out.push(crowns);
+    if (trunks) { trunks.castShadow = true; out.push(trunks); }
+  });
+  return out;
+}
+
+// ------------------------------------------------------------ set dressing, for the eye only: each piece stands where the
+// engine's ball can't be, or is low and flat enough that a ball passing through it reads as fine
+
+const A = {
+  bush: merge([new THREE.SphereGeometry(0.7, 9, 7).translate(0, 0.45, 0), new THREE.SphereGeometry(0.55, 9, 7).translate(0.55, 0.35, 0.1), new THREE.SphereGeometry(0.5, 9, 7).translate(-0.5, 0.32, -0.15)]),
+  rock: shared(new THREE.DodecahedronGeometry(0.6, 0)),
+  log: merge([[new THREE.CylinderGeometry(0.3, 0.3, 1, 9).rotateZ(Math.PI / 2), "#7a5634"], [new THREE.CircleGeometry(0.29, 9).rotateY(Math.PI / 2).translate(0.501, 0, 0), "#d9b27c"], [new THREE.CircleGeometry(0.29, 9).rotateY(-Math.PI / 2).translate(-0.501, 0, 0), "#d9b27c"]]),
+  mushroom: merge([[new THREE.CylinderGeometry(0.035, 0.045, 0.12, 6).translate(0, 0.06, 0), "#f3ecd9"], [new THREE.SphereGeometry(0.11, 10, 5, 0, TAU, 0, Math.PI / 2).scale(1, 0.7, 1).translate(0, 0.11, 0), "#d8432f"]]),
+  flower: merge([[new THREE.CylinderGeometry(0.008, 0.008, 0.14, 4).translate(0, 0.07, 0), "#3f7f2a"], [new THREE.SphereGeometry(0.045, 7, 4).scale(1, 0.55, 1).translate(0, 0.15, 0), "#ffffff"]]),
+  tuft: merge([0, 1, 2, 3].map(k => new THREE.ConeGeometry(0.03, 0.32, 4).translate(0, 0.16, 0).rotateZ(0.32 * Math.cos(k * 1.7)).rotateX(0.32 * Math.sin(k * 1.7)).translate(0.04 * Math.cos(k * 2.1), 0, 0.04 * Math.sin(k * 2.1)))),
+  reed: merge([0, 1, 2, 3, 4].flatMap(k => { const x = 0.12 * Math.cos(k * 1.3), z = 0.12 * Math.sin(k * 1.3), h = 1.1 + 0.12 * k;
+    return [[new THREE.CylinderGeometry(0.012, 0.018, h, 4).translate(x, h / 2, z), "#5f8f3a"], ...(k % 2 ? [] : [[new THREE.CylinderGeometry(0.04, 0.04, 0.2, 6).translate(x, h - 0.05, z), "#6b4426"]])]; })),
+  pad: shared(new THREE.CircleGeometry(0.42, 14, 0.35, TAU - 0.7).rotateX(-Math.PI / 2)),
+  post: shared(new THREE.CylinderGeometry(0.09, 0.09, 0.8, 8).translate(0, 0.4, 0)),
+};
+function scatter(geo, mat, items) {
+  const m = new THREE.InstancedMesh(geo, mat, Math.max(1, items.length)), o = new THREE.Object3D();
+  items.forEach(({ x, y, h = 0, s = [1, 1, 1], rx = 0, ry = 0, rz = 0, c }, i) => {
+    o.position.copy(W3(x, y, h)); o.rotation.set(rx, ry, rz); o.scale.set(...s); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+    if (c) m.setColorAt(i, c);
+  });
+  m.count = items.length; m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+const boxAt = (w, h, d, x, y, z, colour, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon({ color: lin(colour) })); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; return m; };
+
+// what each place scatters: [how many, colour]; logs and mushrooms only under the woods' trees
+const DRESS = {
+  woods: { bushes: [220, "#3d8f3a"], rocks: [90, "#9a9a8e", 1], logs: 30, shrooms: true, tufts: [3500, "#4f8f37"], flowers: [160, ["#ffffff", "#ffd84a", "#c58ae8", "#ff8fb0"]], far: ["#a9c9b6", "#9bbfae"] },
+  cliffs: { bushes: [90, "#4f7f33"], rocks: [240, "#8f8b80", 1.5], logs: 0, shrooms: false, tufts: [3500, "#7a5a7e"], flowers: [260, ["#b77fc4", "#9a63a8", "#d9a3df"]], far: ["#a8c0b8", "#9ab4ad"] },
+  desert: { bushes: [70, "#8a9a4a"], rocks: [200, "#b4734c", 1.3], logs: 0, shrooms: false, tufts: [1600, "#b8a65a"], flowers: [40, ["#f2c14e", "#e86a4a"]], far: ["#d9a77a", "#c99468"] },
+};
+
+function decorate(h, visTrees, seaSide) {
+  const D = DRESS[h.env.id] || DRESS.woods, g = new THREE.Group(), rnd = E.prng(E.hash32(h.day, 0x646563)), rf = () => (rnd() % 100000) / 100000;
+  const surf = (x, y) => E.surfaceIn(h.layers, h.bounds, Math.round(x * 1000), Math.round(y * 1000));
+  const cell = new Map(), key = (x, y) => `${Math.floor(x / 10)},${Math.floor(y / 10)}`;
+  for (const t of visTrees) { const k = key(t[0], t[1]); if (!cell.has(k)) cell.set(k, []); cell.get(k).push(t); }
+  const nearTree = (x, y, pad) => { for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const [tx, ty, r] of cell.get(key(x + dx * 10, y + dy * 10)) || []) if (Math.hypot(x - tx, y - ty) < r + pad) return true; return false; };
+  const b = h.bounds.map(v => v / 1000), pick = () => [b[0] + rf() * (b[2] - b[0]), b[1] + rf() * (b[3] - b[1])];
+  const nearRough = (x, y, d) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([dx, dy]) => { const s = surf(x + dx, y + dy); return s >= E.ROUGH && !E.wet(s); });
+  const offFree = (x, y, pad) => surf(x, y) === E.OFF && [[pad, 0], [-pad, 0], [0, pad], [0, -pad]].every(([dx, dy]) => surf(x + dx, y + dy) === E.OFF) && !nearTree(x, y, pad * 0.5);
+  const tint = (hex, j) => lin(hex).offsetHSL(0, 0, (rf() - 0.5) * j);
+  const take = (n, tries, ok, make) => { const out = []; for (let i = 0; i < tries && out.length < n; i++) { const [x, y] = pick(); if (ok(x, y)) out.push(make(x, y)); } return out; };
+
+  const bushes = take(D.bushes[0], 6000, (x, y) => offFree(x, y, 1.5) && nearRough(x, y, 14), (x, y) => ({ x, y, s: [0.8 + rf(), 0.7 + rf() * 0.8, 0.8 + rf()], ry: rf() * TAU, c: tint(D.bushes[1], 0.12) }));
+  const rk = D.rocks[2], rocks = take(D.rocks[0], 4000, (x, y) => offFree(x, y, 1.2 * rk), (x, y) => ({ x, y, h: 0.1, s: [(0.6 + rf() * 1.4) * rk, (0.4 + rf() * 0.7) * rk, (0.6 + rf() * 1.2) * rk], rx: rf(), ry: rf() * TAU, c: tint(D.rocks[1], 0.15) }));
+  const logs = take(D.logs, 3000, (x, y) => offFree(x, y, 3), (x, y) => ({ x, y, h: 0.28, s: [2.5 + rf() * 3, 1, 1], ry: rf() * TAU }));
+  const shrooms = [];
+  if (D.shrooms) for (const [tx, ty] of visTrees) if (rf() < 0.12 && surf(tx, ty) === E.OFF) for (let k = 0; k < 1 + rnd() % 3; k++) { const a = rf() * TAU, d = 0.5 + rf() * 1.2; shrooms.push({ x: tx + Math.cos(a) * d, y: ty + Math.sin(a) * d, s: Array(3).fill(0.7 + rf() * 0.9), ry: rf() * TAU }); }
+  g.add(scatter(A.bush, toon(), bushes), scatter(A.rock, toon({ flatShading: true }), rocks), scatter(A.log, toon({ vertexColors: true }), logs), scatter(A.mushroom, toon({ vertexColors: true }), shrooms.slice(0, 400)));
+
+  const tufts = take(D.tufts[0], 9000, (x, y) => surf(x, y) === E.ROUGH || (h.env.id !== "woods" && surf(x, y) === E.OFF), (x, y) => ({ x, y, s: Array(3).fill(0.8 + rf() * 0.8), ry: rf() * TAU, c: tint(D.tufts[1], 0.15) }));
+  const FLOWERS = D.flowers[1];
+  const flowers = [];
+  take(D.flowers[0], 8000, (x, y) => { const s = surf(x, y); return (s === E.OFF || s === E.ROUGH) && nearRough(x, y, 6) && !nearTree(x, y, 0.5); }, (x, y) => [x, y]).forEach(([x, y]) => {
+    const c = lin(FLOWERS[rnd() % FLOWERS.length]);
+    for (let k = 0; k < 6 + rnd() % 10; k++) flowers.push({ x: x + (rf() - 0.5) * 2.4, y: y + (rf() - 0.5) * 2.4, s: Array(3).fill(0.8 + rf() * 0.6), c });
+  });
+  g.add(scatter(A.tuft, toon(), tufts), scatter(A.flower, toon({ vertexColors: true }), flowers));
+
+  const reeds = [], pads = [], bankRocks = [];
+  for (const l of h.layers.filter(l => l.s === E.WATER)) {
+    const pts = []; for (let i = 0; i < l.pts.length; i += 2) pts.push([l.pts[i] / 1000, l.pts[i + 1] / 1000]);
+    let area = 0, per = 0;
+    for (let i = 0; i < pts.length; i++) { const [a, c] = [pts[i], pts[(i + 1) % pts.length]]; area += a[0] * c[1] - c[0] * a[1]; per += Math.hypot(c[0] - a[0], c[1] - a[1]); }
+    const pond = Math.abs(area / 2) / per > 2.2;
+    for (let i = 0; i < pts.length; i++) {
+      const [a, c] = [pts[i], pts[(i + 1) % pts.length]], L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      for (let u = 0; u < L; u += 1.6) {
+        const x = a[0] + (c[0] - a[0]) * u / L, y = a[1] + (c[1] - a[1]) * u / L, nx = (c[1] - a[1]) / L, ny = -(c[0] - a[0]) / L;
+        const inW = surf(x + nx * 0.8, y + ny * 0.8) === E.WATER ? 1 : -1, ix = x + nx * 0.7 * inW, iy = y + ny * 0.7 * inW;
+        if (rf() < (pond ? 0.35 : 0.22)) reeds.push({ x: ix, y: iy, s: [0.8 + rf() * 0.6, 0.8 + rf() * 0.5, 0.8 + rf() * 0.6], ry: rf() * TAU });
+        const out = surf(x - nx * 1.5 * inW, y - ny * 1.5 * inW);
+        if (out === E.OFF && rf() < 0.2 && !nearTree(x - nx * inW, y - ny * inW, 0.3)) bankRocks.push({ x: x - nx * 0.6 * inW, y: y - ny * 0.6 * inW, h: 0.05, s: [0.5 + rf(), 0.35 + rf() * 0.4, 0.5 + rf()], ry: rf() * TAU, c: tint("#8f8f84", 0.12) });
+      }
+    }
+    if (pond) {
+      const bb = l.bb.map(v => v / 1000);
+      for (let k = 0; k < 400 && pads.length < 70; k++) {
+        const x = bb[0] + rf() * (bb[2] - bb[0]), y = bb[1] + rf() * (bb[3] - bb[1]);
+        if ([[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].every(([dx, dy]) => surf(x + dx, y + dy) === E.WATER)) for (let j = 0; j < 1 + rnd() % 3; j++) pads.push({ x: x + rf() - 0.5, y: y + rf() - 0.5, h: 0.07, s: Array(3).fill(0.6 + rf() * 0.7), ry: rf() * TAU, c: tint("#4e9a3c", 0.12) });
+      }
+    }
+  }
+  g.add(scatter(A.reed, toon({ vertexColors: true }), reeds), scatter(A.pad, toon({ side: THREE.DoubleSide }), pads), scatter(A.rock, toon({ flatShading: true }), bankRocks));
+
+  // bunkers: a raised grass lip round the edge and a rake left in the sand
+  const rough = lin(h.env.colours.rough), lipMat = toon({ color: rough.clone().offsetHSL(0, 0, 0.04), side: THREE.DoubleSide }), rakes = new THREE.Group();
+  for (const l of h.layers.filter(l => l.s === E.SAND)) {
+    const pts = []; for (let i = 0; i < l.pts.length; i += 2) pts.push([l.pts[i] / 1000, l.pts[i + 1] / 1000]);
+    let area = 0; for (let i = 0; i < pts.length; i++) { const [a, c] = [pts[i], pts[(i + 1) % pts.length]]; area += a[0] * c[1] - c[0] * a[1]; }
+    const sgn = area > 0 ? 1 : -1, ring = [];
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length], o = pts[(i - 1 + pts.length) % pts.length], dx = q[0] - o[0], dy = q[1] - o[1], d = Math.hypot(dx, dy) || 1, nx = dy / d * sgn, ny = -dx / d * sgn;
+      ring.push([W3(p[0], p[1], 0.03), W3(p[0] + nx * 0.35, p[1] + ny * 0.35, 0.2), W3(p[0] + nx * 1.1, p[1] + ny * 1.1, 0.0)]);
+    });
+    const pos = [];
+    for (let i = 0; i < ring.length; i++) { const A0 = ring[i], B0 = ring[(i + 1) % ring.length]; for (let k = 0; k < 2; k++) pos.push(A0[k], B0[k], A0[k + 1], A0[k + 1], B0[k], B0[k + 1]); }
+    const geo = new THREE.BufferGeometry().setFromPoints(pos); geo.computeVertexNormals();
+    const lip = new THREE.Mesh(geo, lipMat); lip.receiveShadow = true; g.add(lip);
+    const [cx, cy] = pts[rnd() % pts.length], [mx, my] = [(l.bb[0] + l.bb[2]) / 2000, (l.bb[1] + l.bb[3]) / 2000], rx = cx + (mx - cx) * 0.25, ry = cy + (my - cy) * 0.25, a = rf() * TAU;
+    const rake = new THREE.Group();
+    rake.add(boxAt(1.7, 0.04, 0.04, 0, 0.05, 0, "#c9a06a"), boxAt(0.05, 0.05, 0.55, 0.85, 0.05, 0, "#3a3a36"));
+    rake.position.copy(W3(rx, ry, 0)); rake.rotation.y = a; rakes.add(rake);
+  }
+  g.add(rakes);
+
+  // a footbridge where a river crosses the line of play, off to the side in the rough
+  for (const l of h.layers.filter(l => l.s === E.WATER)) {
+    const wet = line.map(([x, y], i) => [x, y, i]).filter(([x, y]) => E.surfaceIn([l], null, Math.round(x * 1000), Math.round(y * 1000)) === E.WATER);
+    if (!wet.length || wet.length > 40) continue;
+    const i = wet[Math.floor(wet.length / 2)][2], [x0, y0] = line[i], [x1, y1] = line[Math.min(line.length - 1, i + 2)], d = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / d, uy = (y1 - y0) / d;
+    for (const side of [24, -24]) {
+      const cx = x0 + uy * side, cy = y0 - ux * side;
+      let a = 0, c = 0; while (a < 20 && E.surfaceIn([l], null, Math.round((cx - ux * a) * 1000), Math.round((cy - uy * a) * 1000)) === E.WATER) a += 0.5;
+      while (c < 20 && E.surfaceIn([l], null, Math.round((cx + ux * c) * 1000), Math.round((cy + uy * c) * 1000)) === E.WATER) c += 0.5;
+      if (a + c < 2 || a + c > 18) continue;
+      const span = a + c + 3, mx = cx + ux * (c - a) / 2, my = cy + uy * (c - a) / 2, br = new THREE.Group(), n = Math.ceil(span / 0.5);
+      for (let k = 0; k < n; k++) { const t = (k + 0.5) / n - 0.5, z = t * span, lift = 0.55 * (1 - 4 * t * t) + 0.15; br.add(boxAt(2.2, 0.08, 0.46, 0, lift, z, k % 2 ? "#a67a4b" : "#9a6f42")); }
+      for (const sx of [-1.05, 1.05]) for (let k = 0; k <= 4; k++) { const t = k / 4 - 0.5, z = t * span, lift = 0.55 * (1 - 4 * t * t) + 0.15; br.add(boxAt(0.1, 0.9, 0.1, sx, lift + 0.45, z, "#7d5634")); }
+      for (const sx of [-1.05, 1.05]) for (let k = 0; k < 8; k++) { const t0 = k / 8 - 0.5, t1 = (k + 1) / 8 - 0.5, z0 = t0 * span, z1 = t1 * span, l0 = 0.55 * (1 - 4 * t0 * t0) + 1.0, l1 = 0.55 * (1 - 4 * t1 * t1) + 1.0, len = Math.hypot(z1 - z0, l1 - l0);
+        const r = boxAt(0.08, 0.08, len, sx, (l0 + l1) / 2, (z0 + z1) / 2, "#8a6038"); r.rotation.x = -Math.atan2(l1 - l0, z1 - z0); br.add(r); }
+      br.position.copy(W3(mx, my, 0)); br.rotation.y = Math.atan2(ux, uy) + Math.PI; g.add(br);
+      break;
+    }
+  }
+
+  // yardage posts 200, 150 and 100 m from the pin, on the edge of the fairway
+  const pinXY = pinM();
+  [[200, "#3d7bd8"], [150, "#f4f4ee"], [100, "#e5483b"]].forEach(([dist, colour]) => {
+    const i = line.findIndex(([x, y]) => Math.hypot(x - pinXY[0], y - pinXY[1]) <= dist);
+    if (i <= 2 || Math.hypot(line[i][0] - h.tee[0] / 1e6, line[i][1] - h.tee[1] / 1e6) < 60) return;
+    const [x0, y0] = line[i], [x1, y1] = line[Math.min(line.length - 1, i + 1)], d = Math.hypot(x1 - x0, y1 - y0) || 1, nx = (y1 - y0) / d, ny = -(x1 - x0) / d;
+    let k = 0; while (k < 30 && surf(x0 + nx * k, y0 + ny * k) === E.FAIRWAY) k += 0.5;
+    const px = x0 + nx * (k + 1.2), py = y0 + ny * (k + 1.2);
+    if (surf(px, py) === E.ROUGH) { const post = new THREE.Mesh(A.post, toon({ color: lin(colour) })); post.position.copy(W3(px, py, 0)); post.castShadow = true; g.add(post); }
+  });
+
+  // the tee: a bench, a ball washer and a sign with the day
+  const [tx, ty] = [h.tee[0] / 1e6, h.tee[1] / 1e6], tee = new THREE.Group();
+  const bench = new THREE.Group();
+  bench.add(boxAt(1.6, 0.06, 0.42, 0, 0.45, 0, "#a67a4b"), boxAt(1.6, 0.36, 0.06, 0, 0.72, -0.2, "#a67a4b"));
+  for (const sx of [-0.7, 0.7]) bench.add(boxAt(0.08, 0.45, 0.4, sx, 0.22, 0, "#4a4a44"));
+  bench.position.copy(W3(tx - 11, ty - 3)); bench.rotation.y = Math.PI / 2; tee.add(bench);
+  const washer = new THREE.Group();
+  washer.add(boxAt(0.08, 1.0, 0.08, 0, 0.5, 0, "#2f5f3a"), boxAt(0.32, 0.3, 0.2, 0, 1.05, 0, "#2f6fd8"), boxAt(0.06, 0.2, 0.06, 0.2, 1.15, 0, "#d9d9cf"));
+  washer.position.copy(W3(tx + 8, ty - 2)); tee.add(washer);
+  const sc = document.createElement("canvas"); sc.width = 256; sc.height = 160; const sg = sc.getContext("2d");
+  sg.fillStyle = "#1e4029"; sg.fillRect(0, 0, 256, 160); sg.strokeStyle = "#f5c84c"; sg.lineWidth = 6; sg.strokeRect(6, 6, 244, 148);
+  sg.fillStyle = "#f5ecd0"; sg.textAlign = "center"; sg.font = "600 50px Oswald, 'Arial Narrow', sans-serif"; sg.fillText(h.no === null ? dateWords(h.day) : `Hole ${h.no + 1}`, 128, 76, 230);
+  sg.font = "600 30px Oswald, 'Arial Narrow', sans-serif"; sg.fillText(`Par ${h.par} · ${h.len} m`, 128, 126, 230);
+  const face = toon({ color: lin("#1e4029") });
+  const sign = new THREE.Group(), board = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.82, 0.06), [face, face, face, face, new THREE.MeshBasicMaterial({ map: canvasTex(sc) }), face]);
+  board.position.y = 1.25; board.castShadow = true;
+  sign.add(board); for (const sx of [-0.5, 0.5]) sign.add(boxAt(0.08, 1.0, 0.08, sx, 0.5, 0, "#7d5634"));
+  sign.position.copy(W3(tx - 7.5, ty + 3)); sign.rotation.y = 0.35; tee.add(sign);
+  g.add(tee);
+
+  // the horizon, pale with distance: hills, or the desert's mesas, and open sea on the cliffs' sea side
+  const hills = new THREE.Group(), [hx, hy] = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], dome = new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI / 2), mesa = new THREE.CylinderGeometry(1, 1.25, 1, 14).translate(0, 0.5, 0);
+  for (let k = 0; k < 22; k++) {
+    const a = k / 22 * TAU + rf() * 0.2, d = 1700 + rf() * 500, r = 260 + rf() * 320, ht = 90 + rf() * 170, flat = h.env.id === "desert" && k % 3 === 0;
+    if (seaSide && Math.cos(a) * seaSide > -0.25) continue;
+    const m = new THREE.Mesh(flat ? mesa : dome, new THREE.MeshBasicMaterial({ color: srgb(D.far[k % 2]).convertSRGBToLinear(), fog: false }));
+    if (flat) m.scale.set(r * 0.45, ht * 0.8, r * 0.4); else m.scale.set(r, h.env.id === "desert" ? ht * 0.35 : ht, r * 0.8);
+    m.position.copy(W3(hx + Math.cos(a) * d, hy + Math.sin(a) * d, -2)); hills.add(m);
+  }
+  g.add(hills);
+  // a lighthouse on the headland past the green
+  if (seaSide) {
+    const lh = new THREE.Group();
+    for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(2.6 - k * 0.22, 2.8 - k * 0.22, 3, 16), toon({ color: lin(k % 2 ? "#d8433a" : "#f4f1e8") })); m.position.y = 1.5 + k * 3; m.castShadow = true; lh.add(m); }
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.2, 12), new THREE.MeshBasicMaterial({ color: lin("#ffe9a8") })), roof = new THREE.Mesh(new THREE.ConeGeometry(2, 2, 12), toon({ color: lin("#2c2c2a") }));
+    lamp.position.y = 19.1; roof.position.y = 21.2; lh.add(lamp, roof);
+    lh.position.copy(W3(seaSide * (b[2] - b[0]) * 0.36 + hx, b[3] + 70)); g.add(lh);
+  }
+  return g;
+}
+
+function paintPlane(box, kMax, maxPx, paint, seg = 2) {
+  const wm = (box[2] - box[0]) / 1000, hm = (box[3] - box[1]) / 1000, k = Math.min(kMax, maxPx / Math.max(wm, hm));
+  const c = document.createElement("canvas"); c.width = Math.ceil(wm * k); c.height = Math.ceil(hm * k);
+  const g = c.getContext("2d");
+  g.setTransform(k / 1000, 0, 0, -k / 1000, -box[0] * k / 1000, box[3] * k / 1000);
+  paint(g);
+  const pw = c.width / k, ph = c.height / k, geo = new THREE.PlaneGeometry(pw, ph, Math.ceil(pw / seg), Math.ceil(ph / seg)).rotateX(-Math.PI / 2);
+  geo.translate(box[0] / 1000 + pw / 2, 0, -(box[3] / 1000 - ph / 2));
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = -pos.getZ(i); pos.setY(i, seaAt(x, y) ? SEA_Y - 3 : G(x, y)); }
+  geo.computeVertexNormals();
+  return { canvas: c, geo, pw, ph, box };
+}
+
+// the sea lies this far below the cliff tops; the engine's ball meets it at the ground's height, the eye sees it fall
+const SEA_Y = -10;
+let seaAt = () => false;
+let detBox = [0, 0, 0, 0], terrain = [], world = null, base = null, gridMesh = null, slopeArrows = null, slopeBase = [];
+const flag = new THREE.Group();
+{
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.3 + CUP_D, 8).translate(0, 1.15 - CUP_D / 2, 0), toon({ color: lin("#f6f6ef") }));
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.46).translate(0.38, 2.06, 0), new THREE.MeshToonMaterial({ gradientMap: toonRamp, side: THREE.DoubleSide, color: 0xffffff }));
+  flag.userData.cloth = cloth;
+  pole.castShadow = cloth.castShadow = true;
+  flag.add(pole, cloth); scene.add(flag);
+}
+const cup = new THREE.Group();
+{
+  const c = document.createElement("canvas"); c.width = 4; c.height = 64; const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 64);
+  gr.addColorStop(0, "#f4f2ea"); gr.addColorStop(0.3, "#e6e3d8"); gr.addColorStop(0.32, "#3a3a30"); gr.addColorStop(1, "#14140f");
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 64);
+  const top = 0.045;   // up to the detailed green, which floats a little over the ground
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(CUP_R, CUP_R, CUP_D + top, 40, 1, true).translate(0, (top - CUP_D) / 2, 0), new THREE.MeshBasicMaterial({ map: canvasTex(c), side: THREE.BackSide }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(CUP_R, 40).rotateX(-Math.PI / 2).translate(0, -CUP_D, 0), new THREE.MeshBasicMaterial({ color: 0x0e0e0a }));
+  cup.add(wall, floor); scene.add(cup);
+}
+// a white ring round the cup while putting, grown with distance so the cup reads from across the green
+const cupMark = new THREE.Mesh(new THREE.RingGeometry(CUP_R + 0.012, CUP_R + 0.05, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }));
+cupMark.renderOrder = 3; scene.add(cupMark);
+const R = 0.042;
+// the ground round the green is drawn this far over the true ground, and the rest can sit a centimetre over it between vertices
+const DET_UP = 0.04, onDrawn = (x, y) => x > detBox[0] && x < detBox[2] && y > detBox[1] && y < detBox[3] ? DET_UP + 0.006 : 0.012;
+const ballTex = (() => {
+  const c = document.createElement("canvas"); c.width = 128; c.height = 64; const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, 128, 64); g.fillStyle = "#e5483b"; g.fillRect(0, 28, 128, 8);
+  g.fillStyle = "rgba(0,0,0,.08)"; for (let y = 4; y < 64; y += 8) for (let x = (y % 16) / 2; x < 128; x += 8) { g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); }
+  return canvasTex(c);
+})();
+const ball = new THREE.Group(), ballSpin = new THREE.Mesh(new THREE.SphereGeometry(R, 24, 16), toon({ map: ballTex }));
+ballSpin.castShadow = true;
+ball.add(ballSpin, new THREE.Mesh(new THREE.SphereGeometry(R * 1.14, 16, 12), new THREE.MeshBasicMaterial({ color: 0x1b2416, side: THREE.BackSide })));
+scene.add(ball);
+const ballAt = new THREE.Vector3(), lastBall = new THREE.Vector3();
+
+// the aim: for full shots a line along the ground to the target, seen over any rise, and the flight faint above it; a row
+// of dots for putts
+let aimLine = null, aimKey = "";
+const aimMat = fatMaterial(YOU, 4, 0.95, false), arcMat = fatMaterial("#ffffff", 2, 0.4);
+const dropAim = () => { if (!aimLine) return; aimLine.children.forEach(c => c.geometry.dispose()); scene.remove(aimLine); aimLine = null; };
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: YOU_L, transparent: true, depthWrite: false, depthTest: false }));
+ring.renderOrder = 4;
+const MAXDOTS = 140;
+const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.045, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false }), MAXDOTS);
+dots.renderOrder = 4; dots.frustumCulled = false;
+const pin3 = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => {
+  const c = document.createElement("canvas"); c.width = 64; c.height = 64; const g = c.getContext("2d");
+  g.fillStyle = YOU; g.strokeStyle = "#1d1a08"; g.lineWidth = 5; g.beginPath(); g.arc(32, 26, 20, 0, 7); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(22, 40); g.lineTo(32, 62); g.lineTo(42, 40); g.fill(); g.stroke();
+  return canvasTex(c);
+})(), depthTest: false, transparent: true }));
+pin3.center.set(0.5, 0); pin3.renderOrder = 6;
+pin3.geometry.userData.shared = true;   // every sprite shares this one geometry
+scene.add(ring, dots, pin3);
+const fieldG = new THREE.Group();
+scene.add(fieldG);
+
+function buildWorld(h) {
+  if (world) dispose(world);
+  world = new THREE.Group(); scene.add(world);
+  const c = h.env.colours, b = h.bounds, bm = b.map(v => v / 1000), cx = (bm[0] + bm[2]) / 2, cy = (bm[1] + bm[3]) / 2, inset = 1;
+  // the sea: the side it lies on, and where the ground drops under it (to the hole's edge, and all the way out past it)
+  const seas = h.layers.filter(l => l.s === E.SEA), side = Math.sign(seas.reduce((t, l) => t + l.bb[0] + l.bb[2], 0)), edge = side > 0 ? bm[2] : bm[0];
+  const inSea = (x, y) => E.surfaceIn(seas, null, Math.round(x * 1000), Math.round(y * 1000)) === E.SEA;
+  seaAt = !side ? () => false : (x, y) => y < bm[1] || y > bm[3] ? side * x > side * edge : inSea(side > 0 ? Math.min(x, 89.5) : Math.max(x, -89.5), y);
+  // the world past the hole, in four strips round it (none on the sea side), open where the hole's own ground lies so hollows show through
+  const fm = new THREE.MeshLambertMaterial({ color: lin(c.off) }), far = 3500;
+  const strips = [[cx - far, bm[0] + inset, cy - far, cy + far], [bm[2] - inset, cx + far, cy - far, cy + far],
+    [side < 0 ? edge : bm[0] + inset, side > 0 ? edge : bm[2] - inset, cy - far, bm[1] + inset], [side < 0 ? edge : bm[0] + inset, side > 0 ? edge : bm[2] - inset, bm[3] - inset, cy + far]];
+  if (side) strips.splice(side > 0 ? 1 : 0, 1);
+  for (const [x0, x1, y0, y1] of strips) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -0.08, -(y0 + y1) / 2), fm);
+    m.receiveShadow = true; world.add(m);
+  }
+  groundHole = h;
+  if (side) {
+    const sm = new THREE.MeshPhongMaterial({ color: lin(c.water), specular: 0x9fc8e8, shininess: 50, normalMap: ripples, normalScale: new THREE.Vector2(0.6, 0.6) });
+    for (const l of seas) {
+      const sh = new THREE.Shape(); for (let i = 0; i < l.pts.length; i += 2) sh[i ? "lineTo" : "moveTo"](l.pts[i] / 1000, l.pts[i + 1] / 1000);
+      world.add(new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, SEA_Y, 0), sm));
+    }
+    const open = side > 0 ? [89, cx + far] : [cx - far, -89];
+    world.add(new THREE.Mesh(new THREE.PlaneGeometry(open[1] - open[0], 2 * far).rotateX(-Math.PI / 2).translate((open[0] + open[1]) / 2, SEA_Y, -cy), sm));
+    // the cliff face along the hole's edge, where the land runs up to it, and on past the hole both ways
+    const ys = [];
+    for (let y = cy - far; y < bm[1]; y += 50) ys.push(y);
+    for (let y = bm[1]; y < bm[3]; y += 2) ys.push(y);
+    for (let y = bm[3]; y <= cy + far; y += 50) ys.push(y);
+    const top = y => y < bm[1] || y > bm[3] ? -0.08 : seaAt(edge - side * 0.5, y) ? SEA_Y - 3 : G(edge, y), pos = [];
+    for (let i = 1; i < ys.length; i++) {
+      const [y0, y1] = [ys[i - 1], ys[i]], t0 = top(y0), t1 = top(y1), d = SEA_Y - 3;
+      if (t0 <= d && t1 <= d) continue;
+      pos.push(A3(edge, y0, t0), A3(edge, y0, d), A3(edge, y1, t1), A3(edge, y1, t1), A3(edge, y0, d), A3(edge, y1, d));
+    }
+    const wall = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(pos), toon({ color: lin(c.rock), side: THREE.DoubleSide }));
+    wall.geometry.computeVertexNormals(); world.add(wall);
+  }
+  base = paintPlane(b, 8, 4096, g => paintGround(g, h), 2);
+  const baseMesh = new THREE.Mesh(base.geo, groundMaterial(canvasTex(base.canvas), base.pw / 2.5, base.ph / 2.5)); baseMesh.receiveShadow = true;
+  const gb = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const l of h.layers) if (l.s === E.GREEN) { gb[0] = Math.min(gb[0], l.bb[0]); gb[1] = Math.min(gb[1], l.bb[1]); gb[2] = Math.max(gb[2], l.bb[2]); gb[3] = Math.max(gb[3], l.bb[3]); }
+  const box = [gb[0] - 12000, gb[1] - 12000, gb[2] + 12000, gb[3] + 12000];
+  const det = paintPlane(box, 60, 2048, g => paintGround(g, h, { shadeCell: 500, area: box }), 0.5);
+  det.geo.translate(0, DET_UP, 0); detBox = box.map(v => v / 1000);
+  const detMesh = new THREE.Mesh(det.geo, groundMaterial(canvasTex(det.canvas), det.pw / 2.5, det.ph / 2.5)); detMesh.receiveShadow = true;
+  detMesh.material.polygonOffset = true; detMesh.material.polygonOffsetFactor = -2; detMesh.material.polygonOffsetUnits = -2;
+  const grid = paintPlane(box, 60, 2048, g => paintGrid(g, h), 0.5);
+  grid.geo.translate(0, DET_UP + 0.005, 0);
+  gridMesh = new THREE.Mesh(grid.geo, new THREE.MeshBasicMaterial({ map: canvasTex(grid.canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  gridMesh.material.onBeforeCompile = sh => cutCup(sh);
+  gridMesh.renderOrder = 2;
+  world.add(baseMesh, detMesh, gridMesh);
+  terrain = [baseMesh, detMesh];
+  for (const l of h.layers.filter(l => l.s === E.WATER)) {
+    const sh = new THREE.Shape(); for (let i = 0; i < l.pts.length; i += 2) sh[i ? "lineTo" : "moveTo"](l.pts[i] / 1000, l.pts[i + 1] / 1000);
+    const w = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, 0.05 + E.heightAt(h, l.pts[0], l.pts[1]) / 1000, 0), new THREE.MeshPhongMaterial({ color: lin("#3f9fd8"), specular: 0xbfe4ff, shininess: 70, normalMap: ripples, normalScale: new THREE.Vector2(0.5, 0.5), transparent: true, opacity: 0.9 }));
+    w.receiveShadow = true; world.add(w);
+  }
+  // slope arrows that drift downhill, shown only when putting
+  slopeArrows = null; slopeBase = [];
+  if (h.slope.level) {
+    const greens = h.layers.filter(l => l.s === E.GREEN);
+    for (let x = gb[0]; x <= gb[2]; x += 1500) for (let y = gb[1]; y <= gb[3]; y += 1500) if (greens.some(l => E.surfaceIn([l], null, Math.round(x), Math.round(y)) === E.GREEN)) slopeBase.push([x / 1000, y / 1000]);
+    const s = new THREE.Shape(); s.moveTo(0, 0.18); s.lineTo(0.13, -0.04); s.lineTo(0.05, -0.02); s.lineTo(0.05, -0.16); s.lineTo(-0.05, -0.16); s.lineTo(-0.05, -0.02); s.lineTo(-0.13, -0.04);
+    slopeArrows = new THREE.InstancedMesh(new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }), Math.max(1, slopeBase.length));
+    slopeArrows.renderOrder = 3; slopeArrows.frustumCulled = false; world.add(slopeArrows);
+  }
+  const trees = h.trees.map(([x, y, r, ht]) => [x / 1000, y / 1000, r / 1000, ht / 1000]);
+  // trees past the hole's edge, for the eye only: the engine never reaches them. [share kept %, radius, its spread, height, its spread]
+  const rnd = E.prng(E.hash32(h.day, 0x6661)), M = 170, [keepPct, r0, rs, h0, hs] = { woods: [78, 3, 2, 14, 9], cliffs: [14, 1.5, 1.5, 1.5, 1.5], desert: [7, 1, 1, 3, 4] }[h.env.id] || [78, 3, 2, 14, 9];
+  for (let x = bm[0] - M; x < bm[2] + M; x += 10) for (let y = bm[1] - M; y < bm[3] + M; y += 10) {
+    const tx = x + (rnd() % 700) / 100, ty = y + (rnd() % 700) / 100, keep = rnd() % 100, r = r0 + (rnd() % 100) / 100 * rs, ht = h0 + (rnd() % 100) / 100 * hs;
+    if ((tx > bm[0] && tx < bm[2] && ty > bm[1] && ty < bm[3]) || (side && side * tx > side * edge - 4)) continue;
+    if (keep < keepPct) trees.push([tx, ty, r, ht]);
+  }
+  world.add(...forest(trees, h.env.id));
+  world.add(decorate(h, trees, side));
+  for (const dx of [-2.5, 2.5]) { const t = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), toon({ color: lin("#2f6fd8") })); t.position.copy(W3(h.tee[0] / 1e6 + dx, h.tee[1] / 1e6 + 1.5, 0.1)); t.castShadow = true; world.add(t); }
+  flag.position.copy(U3(h.pin[0], h.pin[1]));
+  cup.position.copy(flag.position); cupU.cupC.value.set(flag.position.x, flag.position.z);
+  cupMark.position.copy(flag.position).setY(flag.position.y + DET_UP + 0.008);
+  const fc = document.createElement("canvas"); fc.width = 128; fc.height = 82; const fg = fc.getContext("2d");
+  fg.fillStyle = "#e5483b"; fg.fillRect(0, 0, 128, 82); fg.fillStyle = "#fff"; fg.textAlign = "center"; fg.font = "600 52px Oswald, 'Arial Narrow', sans-serif"; fg.fillText(String(h.no === null ? +E.dateOf(h.day).slice(8) : h.no + 1), 64, 60);
+  const cl = flag.userData.cloth; if (cl.material.map) cl.material.map.dispose(); cl.material.map = canvasTex(fc); cl.material.needsUpdate = true;
+}
+
+// ------------------------------------------------------------ state: one hole on screen at a time
+
+let opts = null, els = {}, stage = null, mounted = false;
+let hole = null, st = null, inputs = [], club = 0, mode = "play", lines = [], friends = [], stepK = 1, dale = null;
+let look = false, aimRad = 0, tgt = 100, drag = null, flight = null, fly = null, goal = null, swing = null, line = [];
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+const orbit = { theta: 0, phi: 0.9, r: 400, target: new THREE.Vector3() };
+let W = 1, H = 1, awake = 0;
+const wake = (ms = 400) => { awake = Math.max(awake, performance.now() + ms); };
+const $ = k => els[k];
+
+const ballM = () => [st.x / 1e6, st.y / 1e6];
+const pinM = () => [hole.pin[0] / 1e6, hole.pin[1] / 1e6];
+const aimInput = a => ((Math.round(a / (2 * Math.PI) * 4096) % 4096) + 4096) % 4096;
+const putting = () => club === E.PUTTER;
+const maxCarry = () => E.carryOf(hole, st, club, 1000) / 1000;
+const aiming = () => !!(mode === "play" && st && !st.over && !flight && !fly);
+
+// the line of play, tee through each join to the pin, sampled every 2 m
+function centreline() {
+  const pts = [[hole.tee[0] / 1e6, hole.tee[1] / 1e6]];
+  for (const j of hole.joins.slice(1)) { const p = [j.x / 1000, j.y / 1000], q = pts.at(-1); if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 1) pts.push(p); }
+  pts.push(pinM());
+  const out = [];
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+    for (let k = i === 1 ? 0 : 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+  }
+  return out;
+}
+// a first line: at the pin if the club reaches it, else down the line of play where the club comes down
+function firstLine() {
+  const [bx, by] = ballM(), [px, py] = pinM(), toPin = Math.hypot(px - bx, py - by);
+  if (putting()) { aimRad = Math.atan2(px - bx, py - by); tgt = Math.min(toPin, E.putterRange(hole, st) / 1000); return; }
+  const carry = maxCarry();
+  let t = [px, py], d = toPin;
+  if (toPin > carry * 1.02) {
+    let i0 = 0, best = Infinity;
+    line.forEach(([x, y], i) => { const dd = Math.hypot(x - bx, y - by); if (dd < best) { best = dd; i0 = i; } });
+    let pick = null, err = Infinity;
+    for (let i = i0; i < line.length; i++) { const e = Math.abs(Math.hypot(line[i][0] - bx, line[i][1] - by) - carry * 0.92); if (e < err) { err = e; pick = line[i]; } }
+    if (pick) { t = pick; d = Math.hypot(t[0] - bx, t[1] - by); }
+  }
+  aimRad = Math.atan2(t[0] - bx, t[1] - by); tgt = clamp(d, 5, carry);
+}
+
+const treesNear = (x, y, d) => hole.trees.filter(([tx, ty]) => Math.abs(tx / 1000 - x) < d && Math.abs(ty / 1000 - y) < d).map(([tx, ty, r, ht]) => [tx / 1000, ty / 1000, r / 1000, ht / 1000]);
+const clearAt = (x, y, h, near) => near.every(([tx, ty, r, ht]) => h > ht + 2 || Math.hypot(x - tx, y - ty) > r + 2);
+function blocked(ax, ay, bx, by, near) {
+  const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
+  return near.some(([tx, ty]) => { const u = clamp(((tx - ax) * vx + (ty - ay) * vy) / L2, 0, 1); return Math.hypot(ax + vx * u - tx, ay + vy * u - ty) < 0.9; });
+}
+function addressGoal() {
+  const [bx, by] = ballM(), b = W3(bx, by), dir = new THREE.Vector3(Math.sin(aimRad), 0, -Math.cos(aimRad));
+  if (look && !putting()) {
+    // high over where the ball comes down, still facing down the line, above any crowns there
+    const ux = Math.sin(aimRad), uy = Math.cos(aimRad), tx = bx + ux * tgt, ty = by + uy * tgt;
+    const up = Math.max(34, ...treesNear(tx, ty, 36).map(t => t[3] + 10));
+    return { pos: W3(tx - ux * 30, ty - uy * 30, up), look: W3(tx + ux * 4, ty + uy * 4, 0), rate: 3 };
+  }
+  if (putting()) {
+    // higher and looking down the line, framing the ball, where the putt should stop and the cup together
+    const [px, py] = pinM(), ux = Math.sin(aimRad), uy = Math.cos(aimRad), tx = bx + ux * tgt, ty = by + uy * tgt;
+    const L = Math.max(1, tgt, Math.hypot(px - bx, py - by)), back = 2.2 + L * 0.42, up = clamp(1.4 + L * 0.45, 1.6, 10);
+    return { pos: b.clone().addScaledVector(dir, -back).setY(b.y + up), look: b.clone().lerp(W3((tx + px) / 2, (ty + py) / 2), 0.55), rate: 4 };
+  }
+  // under tall trees: low, under the crowns, and pulled in until no trunk stands between camera and ball
+  const near = treesNear(bx, by, 12), woods = st.lie === E.OFF && hole.env.trees.height[0] > 8;
+  if (woods) {
+    let back = 4;
+    for (const k of [4, 3, 2.2, 1.5, 1]) { back = k; if (!blocked(bx - Math.sin(aimRad) * k, by - Math.cos(aimRad) * k, bx, by, near)) break; }
+    const lk = b.clone().addScaledVector(dir, 30);
+    return { pos: b.clone().addScaledVector(dir, -back).setY(b.y + 1.4), look: W3(lk.x, -lk.z, 0.9), rate: 4 };
+  }
+  // the longer the club, the higher and further back, so where it comes down is seen about 6 degrees down rather than
+  // squashed onto the horizon; turned down so the ball sits 15 degrees under the middle, clear of the buttons. Set by the
+  // club, not the target, so the view holds still while the target is dragged
+  const d = clamp(maxCarry(), 20, 260);
+  let back = 4 + d * 0.2;
+  const up = 1.5 + d * 0.12;
+  for (const k of [1, 0.7, 0.5, 0.35]) { back = (4 + d * 0.2) * k; if (!blocked(bx - Math.sin(aimRad) * back, by - Math.cos(aimRad) * back, bx, by, near)) break; }
+  const pos = b.clone().addScaledVector(dir, -back).setY(b.y + up), down = Math.atan2(up, back) - 15 * Math.PI / 180;
+  return { pos, look: pos.clone().addScaledVector(dir, Math.cos(down) * 50).add(new THREE.Vector3(0, -Math.sin(down) * 50, 0)), rate: 4 };
+}
+const snapAddress = () => { goal = null; const g = addressGoal(); camPos.copy(g.pos); camLook.copy(g.look); wake(); };
+
+// ------------------------------------------------------------ the loop: it draws only while something moves, and stops
+// for good once the screen holding the canvas has gone
+
+let last = performance.now(), clock = 0, raf = 0;
+const tmp = new THREE.Object3D();
+function loop(now) {
+  if (!mounted) return;
+  if (!cv.isConnected) { unmount(); return; }
+  raf = requestAnimationFrame(loop);
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (!hole) return;
+  const putView = aiming() && putting();
+  if (!(now < awake || flight || fly || goal || swing || ripple.visible || fieldMoving() || (putView && slopeArrows && !reduce))) return;
+  clock += dt;
+  if (fly) stepFly(now);
+  if (flight) stepFlight(now, dt);
+  stepRipple(now);
+  if (swing) stepSwing(now);
+  if (mode === "field") stepField(now);
+  if (goal) {
+    const k = reduce ? 1 : 1 - Math.exp(-dt * goal.rate);
+    camPos.lerp(goal.pos, k); camLook.lerp(goal.look, k);
+    if (camPos.distanceTo(goal.pos) < 0.02 && camLook.distanceTo(goal.look) < 0.02) goal = null;
+  }
+  if (mode === "field") {
+    const o = orbit, s = Math.sin(o.phi);
+    camera.position.set(o.target.x + o.r * s * Math.sin(o.theta), o.r * Math.cos(o.phi), o.target.z + o.r * s * Math.cos(o.theta));
+    camera.lookAt(o.target);
+    shadowOver(o.target.x, o.target.z, Math.min(320, o.r * 0.8));
+  } else {
+    const floorY = G(camPos.x, -camPos.z) + 0.5;
+    if (camPos.y < floorY) camPos.y = floorY;
+    camera.position.copy(camPos); camera.lookAt(camLook);
+    const f = flight ? ballAt : camLook;
+    shadowOver((camera.position.x + f.x) / 2, (camera.position.z + f.z) / 2, putView ? 40 : 120);
+  }
+  sky.position.copy(camera.position);
+  if (!reduce) ripples.offset.set(clock * 0.004, clock * 0.0025);
+  if (gridMesh) gridMesh.visible = putView;
+  if (slopeArrows) {
+    slopeArrows.visible = putView;
+    if (putView) {
+      const a = hole.slope.dir * 2 * Math.PI / 4096, ux = Math.sin(a), uy = Math.cos(a), sp = 0.25 + hole.slope.level * 0.25;
+      // an arrow passing the ball is left out, so it never draws across it
+      const [bx, by] = ballM();
+      slopeBase.forEach(([x, y], i) => { const t = reduce ? 0.75 : ((clock * sp + (i % 3) * 0.5) % 1.5), ax = x + ux * t, ay = y + uy * t; tmp.position.copy(W3(ax, ay, 0.06)); tmp.rotation.set(0, -a, 0); tmp.scale.setScalar(Math.hypot(ax - bx, ay - by) < 0.3 ? 0 : 1); tmp.updateMatrix(); slopeArrows.setMatrixAt(i, tmp.matrix); });
+      tmp.scale.setScalar(1); slopeArrows.instanceMatrix.needsUpdate = true;
+    }
+  }
+  preview();
+  // the flag stays in for a long putt, so the cup can be found, and comes out from close in
+  const from = flight?.before || st, close = E.distMM(from.x, from.y, hole.pin[0], hole.pin[1]) < 2500;
+  flag.visible = !(mode === "play" && (putView || flight?.putt) && close);
+  cupMark.visible = mode === "play" && (putView || !!flight?.putt) && !st.holed;
+  if (cupMark.visible) { const k = Math.max(1, camera.position.distanceTo(cupMark.position) / 4); cupMark.scale.set(k, 1, k); }
+  flag.scale.setScalar(Math.max(1, camera.position.distanceTo(flag.position) / 32));
+  // the ball sits on the ground at any size, and turns as it rolls
+  const s = Math.max(1, camera.position.distanceTo(ballAt) / 12);
+  const under = G(ballAt.x, -ballAt.z) - ballAt.y, lift = onDrawn(ballAt.x, -ballAt.z) * clamp(1 - under / 0.02, 0, 1);   // gone once it drops in the cup
+  ball.scale.setScalar(s); ball.position.set(ballAt.x, ballAt.y + R * s + lift, ballAt.z);
+  if (st.holed && !flight) ball.visible = mode === "play" && s < 1.5;   // from far off a grown ball would not fit the cup
+  const dx = ballAt.x - lastBall.x, dz = ballAt.z - lastBall.z, moved = Math.hypot(dx, dz);
+  if (moved > 1e-5 && moved < 20 && ballAt.y - G(ballAt.x, -ballAt.z) < 0.02) ballSpin.rotateOnWorldAxis(new THREE.Vector3(dz, 0, -dx).normalize(), moved / (R * s));
+  lastBall.copy(ballAt);
+  hudWind(); drawMini();
+  renderer.render(scene, camera);
+}
+
+function stepFly(now) {
+  const f = fly, u = clamp((now - f.t0) / f.dur, 0, 1), e = u * u * (3 - 2 * u), at = s => line[clamp(Math.round(s / 2), 0, line.length - 1)];
+  const s = e * f.L, p = at(s - 40), q = at(s + 70);
+  camPos.copy(W3(p[0], p[1], 34)); camLook.copy(W3(q[0], q[1], 0));
+  if (u >= 1) { fly = null; snapAddress(); hud(); }
+}
+
+function stepFlight(now, dt) {
+  // a frame's timestamp can come a moment before the shot was struck: never read before the first point
+  const f = flight, i = clamp(Math.floor((now - f.t0) / 1000 * 75), 0, f.n - 1), a = f.arr, end = i >= f.n - 1;
+  ballAt.set(a[i * 3], a[i * 3 + 1] + (f.hop[i] || 0), a[i * 3 + 2]);
+  if (end && !f.endAt) { f.endAt = now; if (f.holed) cupRipple(now); if (f.sea) splash(now, ballAt, 12, new THREE.Color(0xffffff)); }
+  if (end && f.holed) {
+    const t = now - f.endAt, u = clamp(t / 230, 0, 1), m = 1 - (1 - clamp(t / 300, 0, 1)) ** 2, b = clamp((t - 230) / 260, 0, 1);
+    f.sink ||= inCup();
+    ballAt.x = f.cup.x + (f.sink.x - f.cup.x) * m; ballAt.z = f.cup.z + (f.sink.z - f.cup.z) * m;
+    ballAt.y = cup.position.y - CUP_D * u * u + (b > 0 && b < 1 ? 0.025 * Math.sin(b * Math.PI) * (1 - b) : 0);
+  }
+  if (f.chase && i >= f.cutAt && !f.cut) { f.cut = true; camPos.copy(f.landCam); camLook.copy(ballAt); }
+  if (f.putt && !reduce) {
+    const k = 1 - Math.exp(-dt * 2.2), toward = end ? f.cupCam : ballAt.clone().addScaledVector(f.dir, -1.9).setY(ballAt.y + 0.75);
+    camPos.lerp(toward, k);
+  }
+  camLook.lerp(end && f.holed ? f.cup : ballAt, reduce ? 1 : 1 - Math.exp(-dt * 7));
+  if (end && now - f.endAt > (f.holed ? 1900 : 650)) { flight = null; f.done(); }
+}
+
+// a ring that spreads from the cup when a ball drops
+const ripple = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: YOU_L, transparent: true, depthWrite: false }));
+ripple.renderOrder = 4; ripple.visible = false; scene.add(ripple);
+let rippleT0 = 0, rippleSize = 1;
+function splash(now, at, size = 1, colour = YOU_L) { rippleT0 = now; rippleSize = size; ripple.material.color.copy(colour); ripple.position.copy(at).setY(at.y + 0.03); ripple.visible = !reduce; }
+const cupRipple = now => splash(now, flag.position);
+function stepRipple(now) {
+  if (!ripple.visible) return;
+  const u = (now - rippleT0) / 1100;
+  if (u >= 1) { ripple.visible = false; return; }
+  ripple.scale.setScalar((0.08 + u * 0.5) * rippleSize); ripple.material.opacity = 1 - u;
+}
+// a ball that goes over the cliff falls on to the sea below, for the eye only: the engine's ball stops at the ground's height
+function seaFall(arr) {
+  const n = arr.length / 3;
+  let i = 1; while (i < n && !(seaAt(arr[i * 3], -arr[i * 3 + 2]) && arr[i * 3 + 1] <= 0.3)) i++;
+  if (i >= n) return arr;
+  const out = Array.from(arr.subarray(0, i * 3 + 3));
+  let [x, y, z] = out.slice(-3), vx = x - arr[i * 3 - 3], vy = y - arr[i * 3 - 2], vz = z - arr[i * 3 - 1];
+  for (let k = 0; k < 240 && y > SEA_Y; k++) { vx *= 0.99; vz *= 0.99; vy -= 9.8 / 75 / 75; x += vx; y = Math.max(SEA_Y, y + vy); z += vz; out.push(x, y, z); }
+  return new Float32Array(out);
+}
+
+// ------------------------------------------------------------ the swing meter
+// full shots: Hit, tap to set power on the way up, tap in the white on the way back for a straight one
+// putts: Putt, one tap at the mark for distance
+
+const ZONE = 0.12;
+const powerAt = x => Math.round(clamp((x - ZONE) / (1 - ZONE), 0, 1) * 1000);
+const xOfPower = p => ZONE + p / 1000 * (1 - ZONE);
+const riseTo = () => { const [bx, by] = ballM(); return G(bx + Math.sin(aimRad) * tgt, by + Math.cos(aimRad) * tgt) - G(bx, by); };
+const playsAs = () => putting() ? tgt : E.playsLike(hole, club, Math.round(tgt * 1000), Math.round(riseTo() * 1000)) / 1000;
+const wantPower = () => clamp(Math.round(playsAs() / (putting() ? E.putterRange(hole, st) / 1000 : maxCarry()) * 1000), 1, 1000);
+const bounce = u => { const k = ((u % 2) + 2) % 2; return k <= 1 ? k : 2 - k; };
+// how fast the needle comes back through the white, in bars a second: the driver hurries, the wedge gives time
+const BACK = [0.75, 0.65, 0.55];
+function startSwing() {
+  if (!aiming() || swing || drag) return;
+  const putt = putting(), want = wantPower(), mark = putt ? want / 1000 : xOfPower(want);
+  // a longer shot takes longer to reach its mark, so short ones move slowly
+  const reach = putt ? clamp(0.8 + tgt * 0.06, 0.8, 2.2) : 0.65 + 0.75 * want / 1000;
+  swing = { putt, phase: "up", t0: performance.now(), x: 0, speed: Math.max(0.1, mark / reach), power: 0, want };
+  $("meter").hidden = false; $("mzone").hidden = putt;
+  $("mmark").style.left = `${mark * 100}%`;
+  $("msay").textContent = putt ? "Tap when the needle is on the white mark" : "Tap on the white mark for power";
+  stepSwing(performance.now()); hud(); wake();
+}
+function stepSwing(now) {
+  const s = swing, t = (now - s.t0) / 1000;
+  if (s.phase === "up") s.x = bounce(t * s.speed);
+  else { const span = s.from + 0.05; s.x = s.from - span * bounce(t * BACK[club] / span); }
+  $("mneedle").style.left = `${clamp(s.x, 0, 1) * 100}%`;
+  $("mfill").style.width = `${clamp(s.phase === "back" ? xOfPower(s.power) : s.x, 0, 1) * 100}%`;
+}
+function tapSwing() {
+  const s = swing; if (!s) return;
+  if (s.putt) return release(0, Math.round(clamp(s.x, 0, 1) * 1000));
+  if (s.phase === "up") {
+    s.power = Math.max(1, powerAt(s.x));
+    Object.assign(s, { phase: "back", from: s.x, t0: performance.now() });
+    $("msay").textContent = "Now tap in the white"; showTip(); return;
+  }
+  const err = (s.x - ZONE / 2) / (ZONE / 2);
+  release(Math.abs(err) < 0.25 ? 0 : clamp(err, -3, 3));
+}
+// right of the white is early, a push right; left of it is late, a pull left; the club decides how far a miss strays
+const SPREAD = [6, 4.5, 3.5, 0];
+function release(err, puttPower) {
+  const s = swing; swing = null; $("meter").hidden = true;
+  const power = s.putt ? Math.max(1, puttPower) : s.power, deg = err * SPREAD[club];
+  const how = err === 0 ? "dead straight" : `${Math.abs(deg).toFixed(1)}° ${err > 0 ? "right, early" : "left, late"}${Math.abs(err) > 1 ? ", outside the white" : ""}`;
+  const note = s.putt ? `Struck at ${Math.round(power / 10)}%, the mark was ${Math.round(s.want / 10)}%.` : `Power ${Math.round(power / 10)}%, the mark was ${Math.round(s.want / 10)}%; ${how}.`;
+  hit([club, aimInput(aimRad + deg * Math.PI / 180), power], note);
+}
+
+// ------------------------------------------------------------ playing
+
+function shotFrames(input, keep) {
+  const before = st, frames = keep ? [before.x / 1e6, U3(before.x, before.y).y, -before.y / 1e6] : null;
+  st = E.step(hole, st, input, keep ? (x, y, z) => frames.push(x / 1e6, z / 1e6, -y / 1e6) : null);
+  inputs.push(input);
+  return { before, arr: keep && new Float32Array(frames) };
+}
+// a holed ball rests against the cup's wall off to one side, where the pole does not hide it
+function inCup() {
+  const d = cup.position.clone().sub(camera.position).setY(0);
+  if (d.lengthSq() > 1e-6) d.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 3);
+  return cup.position.clone().addScaledVector(d, CUP_R - R - 0.008).setY(cup.position.y - CUP_D);
+}
+const placeBall = () => { ballAt.copy(st.holed ? inCup() : U3(st.x, st.y)); lastBall.copy(ballAt); ball.visible = mode === "play"; };
+
+// a spot beside where the ball comes down, out of the trees; above the crowns if there is none
+function landingCam(lx, ly, dx, dy) {
+  const near = treesNear(lx, ly, 70);
+  for (const [f, s] of [[42, 16], [42, -16], [30, 24], [30, -24], [-18, 20], [-18, -20]]) {
+    const x = lx + dx * f + dy * s, y = ly + dy * f - dx * s;
+    if (clearAt(x, y, 7, near)) return W3(x, y, 7);
+  }
+  return W3(lx + dx * 42 + dy * 16, ly + dy * 42 - dx * 16, Math.max(0, ...near.map(t => t[3])) + 10);
+}
+// small hops after landing, for the eye only: the engine's ball rolls flat, and the replay is the engine's
+function hops(arr, landIdx, n, putt) {
+  const out = new Float32Array(n);
+  if (putt || landIdx >= n - 2) return out;
+  const v = Math.hypot(arr[(landIdx + 1) * 3] - arr[landIdx * 3], arr[(landIdx + 1) * 3 + 2] - arr[landIdx * 3 + 2]);
+  let A = clamp(v * 2.4, 0, 1.8), P = Math.round(clamp(A * 16, 5, 22)), i = landIdx;
+  while (A > 0.04 && i < n) { for (let k = 0; k < P && i + k < n; k++) out[i + k] = A * Math.sin(Math.PI * k / P); i += P; A *= 0.38; P = Math.max(4, Math.round(P * 0.65)); }
+  return out;
+}
+
+function hit(input, note) {
+  look = false; tipKey = null;
+  const shot = shotFrames(input, true), before = shot.before, s = st.shots.at(-1);
+  const sea = !!s.penalty && s.land[0] !== null && E.surfaceIn(hole.layers, hole.bounds, Math.round(s.land[0] / 1000), Math.round(s.land[1] / 1000)) === E.SEA;
+  const arr = sea ? seaFall(shot.arr) : shot.arr, n = arr.length / 3;
+  opts.onShot?.(inputs.slice(), st);
+  const done = () => {
+    const what = sea ? "In the sea: one shot penalty, dropped by where it went over." : s.penalty ? "In the water or lost: one shot penalty, dropped where it went in." : st.holed ? "In the hole." : `${CLUB[input[0]]}: ${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m, now ${lieName(st.lie)}.`;
+    $("note").textContent = `${what} ${note || ""}`;
+    if (!st.over) { club = E.suggestClub(hole, st); firstLine(); goal = addressGoal(); goal.rate = 3; }
+    placeBall(); hud(); wake();
+    if (st.over) opts.onOver?.(st, inputs.slice());
+  };
+  if (reduce || n < 2) { done(); snapAddress(); return; }
+  let landIdx = 0;
+  for (let i = 0; i < n; i++) if (arr[i * 3 + 1] > G(arr[i * 3], -arr[i * 3 + 2]) + 0.01) landIdx = i + 1;
+  const sx = s.start[0] / 1e6, sy = s.start[1] / 1e6, lx = s.land[0] / 1e6, ly = s.land[1] / 1e6, D = Math.hypot(lx - sx, ly - sy) || 1;
+  const dx = (lx - sx) / D, dy = (ly - sy) / D;
+  flight = {
+    arr, n, done, sea, t0: performance.now(), endAt: 0, cut: false, hop: hops(arr, landIdx, n, input[0] === E.PUTTER || sea),
+    chase: input[0] !== E.PUTTER && D > 60, cutAt: Math.floor(landIdx * 0.42), landCam: landingCam(lx, ly, dx, dy),
+    putt: input[0] === E.PUTTER, holed: s.holed, before,
+  };
+  if (flight.putt) {
+    const rx = s.rest[0] / 1e6 - sx, ry = s.rest[1] / 1e6 - sy, R2 = Math.hypot(rx, ry) || 1, dir = new THREE.Vector3(rx / R2, 0, -ry / R2);
+    flight.dir = dir; flight.cup = U3(s.rest[0], s.rest[1]);
+    flight.cupCam = flight.cup.clone().addScaledVector(dir, -1.1).add(new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.35)).setY(flight.cup.y + 1.0);
+  }
+  hud();
+}
+
+// ------------------------------------------------------------ previews, HUD, minimap
+
+function preview() {
+  const show = aiming() && !swing;
+  ring.visible = show; dots.visible = show && putting(); pin3.visible = show && !putting();
+  $("target").hidden = !show;
+  if (!show) { dropAim(); aimKey = ""; return; }
+  const [bx, by] = ballM(), ux = Math.sin(aimRad), uy = Math.cos(aimRad), d = tgt, key = `${aimRad}|${tgt}|${club}|${st.x}|${st.y}`;
+  if (key !== aimKey) {
+    aimKey = key;
+    dropAim();
+    if (putting()) {
+      const n = Math.min(MAXDOTS, Math.floor(d / 0.3));
+      for (let i = 0; i < MAXDOTS; i++) { const u = (i + 1) * 0.3; tmp.position.copy(W3(bx + ux * u, by + uy * u, 0.05)); tmp.rotation.set(0, 0, 0); tmp.scale.setScalar(i < n ? 1 : 0); tmp.updateMatrix(); dots.setMatrixAt(i, tmp.matrix); }
+      tmp.scale.setScalar(1); dots.instanceMatrix.needsUpdate = true;
+      ring.position.copy(W3(bx + ux * d, by + uy * d, 0.05)); ring.material.color.set(0xffffff);
+      const lvl = hole.slope.level;
+      $("target").innerHTML = `<b>${d.toFixed(1)} m</b> putt · ${lvl ? `${["", "gentle", "firm", "steep"][lvl]} slope, the arrows run downhill` : "flat green"}`;
+    } else {
+      // the still-air flight the meter's mark gives, from the ball's ground down onto the target's
+      const c = LIBRARY.engine.clubs[club], power = wantPower(), apex = c.apex * (300 + 0.7 * power) / 1000, pts = [];
+      const C = maxCarry() * power / 1000, hb = G(bx, by), rise = riseTo();
+      for (let i = 0; i <= 40; i++) { const s = d * i / 40; pts.push(A3(bx + ux * s, by + uy * s, hb + 4 * apex * s * (C - s) / (C * C) + 0.05)); }
+      pts[40] = W3(bx + ux * d, by + uy * d, 0.05);
+      const on = [], n = Math.max(2, Math.ceil(d / 2));
+      for (let i = 0; i <= n; i++) { const s = 0.6 + (d - 0.6) * i / n; on.push(W3(bx + ux * s, by + uy * s, 0.12)); }
+      aimLine = new THREE.Group(); aimLine.add(fatLine(polySegs(pts), arcMat), fatLine(polySegs(on), aimMat)); scene.add(aimLine);
+      ring.position.copy(W3(bx + ux * d, by + uy * d, 0.06)); ring.material.color.copy(YOU_L);
+      const hill = Math.abs(rise) >= 0.5 ? ` · ${rise > 0 ? "▲" : "▼"} ${Math.abs(rise).toFixed(1)} m, plays ${Math.round(playsAs())} m` : "";
+      $("target").innerHTML = `<b>${Math.round(d)} m</b> ${CLUB[club]}${hill} · ${Math.round(power / 10)}% · in still air`;
+    }
+  }
+  ring.scale.setScalar(putting() ? 0.16 : Math.max(1.2, camera.position.distanceTo(ring.position) * 0.016));
+  if (!putting()) { pin3.position.copy(ring.position); pin3.scale.setScalar(camera.position.distanceTo(ring.position) * 0.05); }
+}
+
+function hudWind() {
+  const w = hole.wind, f = camera.getWorldDirection(new THREE.Vector3()), yaw = Math.atan2(f.x, -f.z) * 180 / Math.PI;
+  $("windtxt").textContent = w.w ? `${(w.w / 10).toFixed(1)} m/s` : "calm";
+  $("windarrow").style.transform = `rotate(${w.dir * 360 / 4096 - yaw}deg)`;
+  $("windarrow").style.opacity = w.w ? 1 : 0.3;
+}
+
+function drawMini() {
+  const mini = $("mini"), mg = mini.getContext("2d");
+  const dpr = Math.min(2, devicePixelRatio || 1), cw = mini.clientWidth * dpr, ch = mini.clientHeight * dpr;
+  if (!cw || !ch) return;
+  if (mini.width !== cw || mini.height !== ch) { mini.width = cw; mini.height = ch; }
+  const bx = base.box.map(v => v / 1000), wm = bx[2] - bx[0], hm = bx[3] - bx[1], k = Math.min(cw / wm, ch / hm), ox = (cw - wm * k) / 2, oy = (ch - hm * k) / 2;
+  const P = (x, y) => [ox + (x - bx[0]) * k, oy + (bx[3] - y) * k];
+  mg.clearRect(0, 0, cw, ch); mg.drawImage(base.canvas, ox, oy, wm * k, hm * k);
+  const [fx, fy] = P(...pinM());
+  mg.fillStyle = "#e5483b"; mg.beginPath(); mg.arc(fx, fy, 3.5 * dpr, 0, 7); mg.fill();
+  if (mode === "field") {
+    const f = camera.position, t = orbit.target, [cx, cy] = P(f.x, -f.z), [tx, ty] = P(t.x, -t.z);
+    mg.strokeStyle = "#fff"; mg.lineWidth = dpr; mg.beginPath(); mg.moveTo(cx, cy); mg.lineTo(tx, ty); mg.stroke();
+    return;
+  }
+  const b = flight ? [ballAt.x, -ballAt.z] : ballM(), [qx, qy] = P(...b);
+  if (aiming()) {
+    const [ex, ey] = P(b[0] + Math.sin(aimRad) * tgt, b[1] + Math.cos(aimRad) * tgt);
+    mg.strokeStyle = YOU; mg.lineWidth = 1.5 * dpr; mg.beginPath(); mg.moveTo(qx, qy); mg.lineTo(ex, ey); mg.stroke();
+  }
+  if (!st.holed) { mg.fillStyle = "#fff"; mg.strokeStyle = "#111"; mg.lineWidth = dpr; mg.beginPath(); mg.arc(qx, qy, 3 * dpr, 0, 7); mg.fill(); mg.stroke(); }
+}
+
+function hud() {
+  showTip();
+  const s = $("status"), busy = !!(flight || fly || swing);
+  $("hit").hidden = mode !== "play" || !st || st.over || busy;
+  $("hit").textContent = putting() ? "Putt" : "Hit";
+  $("look").hidden = $("hit").hidden || putting();
+  $("look").setAttribute("aria-pressed", String(look)); $("look").textContent = look ? "View the ball" : "View landing";
+  $("fieldbar").hidden = mode !== "field";
+  if (mode === "field") { s.textContent = `Shot ${stepK}`; $("clubs").innerHTML = ""; return; }
+  // while the ball is moving, the status still shows the shot being played: the result waits for the ball
+  const v = flight?.before || st;
+  if (v.over) { s.innerHTML = `<b>${scoreWord(E.scoreOf(v), hole.par)}</b>${v.holed ? `${v.strokes} shot${v.strokes > 1 ? "s" : ""}` : "after ten"}`; $("clubs").innerHTML = ""; return; }
+  s.innerHTML = `<b>${v.strokes + 1}</b>${m1(E.distMM(v.x, v.y, hole.pin[0], hole.pin[1]))} m · ${lieName(v.lie)}`;
+  $("clubs").innerHTML = busy ? "" : E.clubsFor(hole, st).map(c => `<button type="button" data-club="${c}" aria-pressed="${c === club}">${CLUB[c]}</button>`).join("");
+}
+
+// ------------------------------------------------------------ the field's shots, as thick arcs in the air
+
+function arcPts(s, n = 20) {
+  const v = p => [p[0] / 1e6, p[1] / 1e6], a = v(s.start), m = v(s.mid), l = v(s.land), r = v(s.rest), out = [];
+  const bez = (p0, c, p1, u) => [(1 - u) * (1 - u) * p0[0] + 2 * u * (1 - u) * c[0] + u * u * p1[0], (1 - u) * (1 - u) * p0[1] + 2 * u * (1 - u) * c[1] + u * u * p1[1]];
+  if (s.club === E.PUTTER) {
+    const c = [2 * m[0] - (a[0] + r[0]) / 2, 2 * m[1] - (a[1] + r[1]) / 2];
+    for (let i = 0; i <= n; i++) { const p = bez(a, c, r, i / n); out.push(W3(p[0], p[1], 0.06)); }
+    return out;
+  }
+  const c = [2 * m[0] - (a[0] + l[0]) / 2, 2 * m[1] - (a[1] + l[1]) / 2], cl = LIBRARY.engine.clubs[s.club];
+  const D = Math.hypot(l[0] - a[0], l[1] - a[1]), full = cl.carry * s.power / 1000;
+  const apex = cl.apex * (300 + 0.7 * s.power) / 1000 * clamp(D / (full * 0.85 || 1), 0.3, 1);
+  const ha = G(a[0], a[1]), hl = G(l[0], l[1]);
+  for (let i = 0; i <= n; i++) { const u = i / n, p = bez(a, c, l, u); out.push(A3(p[0], p[1], ha + (hl - ha) * u + 4 * apex * u * (1 - u) + 0.06)); }
+  if (Math.hypot(r[0] - l[0], r[1] - l[1]) > 0.3) out.push(W3(r[0], r[1], 0.06));
+  return out;
+}
+// a name over a friend's ball, a fixed size on screen
+function label(text, at) {
+  const c = document.createElement("canvas"), g = c.getContext("2d"), font = "600 34px Oswald, 'Arial Narrow', sans-serif";
+  g.font = font; const w = Math.ceil(g.measureText(text).width) + 24; c.width = w; c.height = 48;
+  g.fillStyle = "rgba(10,24,15,.85)"; g.fillRect(0, 0, w, 48); g.font = font; g.fillStyle = FRIEND; g.textBaseline = "middle"; g.fillText(text, 12, 26);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(c), depthTest: false, transparent: true, sizeAttenuation: false }));
+  sp.center.set(0.5, -0.3); sp.scale.set(0.05 * w / 48, 0.05, 1); sp.position.copy(at); sp.renderOrder = 30;
+  return sp;
+}
+// every line is cut into the same SEGS pieces and laid out piece by piece across the players, so drawing the first k
+// pieces grows all of them together; a ball rides each line's tip
+const SEGS = 25, FLY_MS = 2600, HOLD_MS = 1100;
+let anim = null, autoplay = true;
+function arcFixed(s) {
+  const p = arcPts(s, SEGS - 1);
+  while (p.length < SEGS + 1) p.push(p.at(-1));
+  return p;
+}
+const tipOf = (p, j) => { const i = Math.min(SEGS - 1, Math.floor(j)); return p[i].clone().lerp(p[i + 1], Math.min(1, j - i)); };
+function heads(colour, size, n) {
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const m = new THREE.Points(g, new THREE.PointsMaterial({ color: colour, size, map: dotTex, alphaTest: 0.5, sizeAttenuation: false, transparent: true, opacity: 0.95, depthTest: false }));
+  m.frustumCulled = false; m.renderOrder = 40; return m;
+}
+function buildField() {
+  while (fieldG.children.length) dispose(fieldG.children[0]);
+  const crowd = lines.map(shots => shots[stepK - 1]).filter(Boolean).map(arcFixed), named = [];
+  for (const f of friends.slice(0, 30)) { const s = f.shots[stepK - 1]; if (s) named.push({ pts: arcFixed(s), colour: FRIEND, width: 3.5, name: f.name }); }
+  const ds = dale?.state.shots[stepK - 1]; if (ds) named.push({ pts: arcFixed(ds), colour: DALE, width: 5 });
+  const ms = st.shots[stepK - 1]; if (ms) named.push({ pts: arcFixed(ms), colour: YOU, width: 6 });
+  anim = { t0: null, last: 0, crowd, named, line: null, dots: null };
+  if (crowd.length) {
+    const segs = [];
+    for (let j = 0; j < SEGS; j++) for (const p of crowd) segs.push(p[j].x, p[j].y, p[j].z, p[j + 1].x, p[j + 1].y, p[j + 1].z);
+    anim.line = fatLine(segs, fatMaterial("#ffffff", 2.2, 0.32, false)); anim.dots = heads(0xffffff, 6, crowd.length);
+    fieldG.add(anim.line, anim.dots);
+  }
+  for (const n of named) {
+    n.line = fatLine(polySegs(n.pts), fatMaterial(n.colour, n.width, 1, false)); n.dot = heads(new THREE.Color(n.colour), n.width + 6, 1);
+    fieldG.add(n.line, n.dot);
+    if (n.name) { n.label = label(n.name, n.pts.at(-1)); fieldG.add(n.label); }
+  }
+  fieldG.children.forEach((c, i) => { if (c.renderOrder < 30) c.renderOrder = 10 + i; });
+  stepField(null);
+  wake();
+}
+// how far the lines have drawn, then on to the next shot while playing; reduced motion shows each shot drawn
+function stepField(now) {
+  const a = anim; if (!a) return;
+  // a frame that comes late (the first, drawing the whole hole) holds the flight rather than skipping it
+  if (now !== null) { if (a.t0 === null) a.t0 = now; else if (now - a.last > 250) a.t0 += now - a.last - 17; a.last = now; }
+  const u = reduce ? 1 : now === null ? 0 : clamp((now - a.t0) / FLY_MS, 0, 1), e = 1 - (1 - u) * (1 - u), j = e * SEGS;
+  const put = (pts, m) => { const v = tipOf(pts, j); m.geometry.attributes.position.setXYZ(0, v.x, v.y, v.z); m.geometry.attributes.position.needsUpdate = true; return v; };
+  if (a.line) {
+    a.line.geometry.setDrawRange(0, Math.ceil(j) * a.crowd.length * 6);
+    const pos = a.dots.geometry.attributes.position;
+    a.crowd.forEach((p, i) => { const v = tipOf(p, j); pos.setXYZ(i, v.x, v.y, v.z); });
+    pos.needsUpdate = true;
+  }
+  for (const n of a.named) {
+    n.line.geometry.setDrawRange(0, Math.ceil(j) * 6);
+    const v = put(n.pts, n.dot); if (n.label) n.label.position.copy(v);
+  }
+  if (reduce || !autoplay || now === null || now - a.t0 < FLY_MS + HOLD_MS) return;
+  if (stepK >= fieldMost()) { autoplay = false; fieldPanel(); return; }
+  stepK++; fieldPanel(); buildField(); hud();
+}
+const fieldMost = () => Math.max(1, st.shots.length, dale?.state.shots.length || 0, ...lines.map(r => r.length), ...friends.map(f => f.shots.length));
+const fieldMoving = () => !!(mode === "field" && anim && !reduce && (autoplay || anim.t0 === null || performance.now() - anim.t0 < FLY_MS));
+function fieldPanel() {
+  const n = k => lines.filter(r => r.length >= k).length + friends.filter(f => f.shots.length >= k).length;
+  const most = fieldMost();
+  $("steps").innerHTML = (reduce ? "" : `<button type="button" class="btn small" data-play aria-pressed="${autoplay}">${autoplay ? "Pause" : "Play"}</button>`) + Array.from({ length: Math.max(1, most) }, (_, i) => `<button type="button" class="btn small" data-step="${i + 1}" aria-pressed="${i + 1 === stepK}" ${n(i + 1) || st.shots[i] || dale?.state.shots[i] ? "" : "disabled"}>${i + 1}</button>`).join("");
+  const shown = lines.length + friends.length;
+  $("stepnote").textContent = shown ? `Shot ${stepK}: ${n(stepK)} of the ${shown} shown took one.${dale && !dale.state.shots[stepK - 1] ? " Dale was already in." : ""}` : "Nobody else has finished yet.";
+}
+
+// ------------------------------------------------------------ tips: each shows the first time its thing comes up, once per
+// account
+
+let tipKey = null;
+const TIPS = {
+  wind: "Wind blows the ball while it's in the air, the way the arrow at the top left points. The line is drawn in still air, so aim into it.",
+  rise: "Uphill shots come down sooner and downhill ones run on. The line shows the rise or drop and how far the shot plays.",
+  woods: "In the woods only the iron and the wedge work, and they go 60% as far. Chipping back out to the grass is often the best play.",
+  heather: "Heather grabs the club: only the iron and the wedge work, and the ball goes about 70% as far.",
+  hardpan: "Hardpan is no penalty: the iron and the wedge work, the ball goes about three quarters as far and runs on along the ground.",
+  sea: "The sea costs a shot, and you drop by where the ball went over. The wind on the cliffs is strong, so give the edge room.",
+  sand: "From a bunker the ball comes out short. The wedge loses the least.",
+  water: "Water or lost costs a shot, and you drop near where it went in.",
+  aim: "Tap where the ball should land, or drag to fine-tune; the club is picked for you. Then Hit, and tap twice: once at the white mark for power, once in the white band to hit it straight.",
+  putt: "On the green, tap where the putt should stop, then Putt and tap once when the needle reaches the white mark.",
+  green: "This green slopes: the arrows run downhill. Aim above the cup and let the slope bring the ball in.",
+};
+function tipFor() {
+  if (st.over || flight || fly || swing || mode !== "play" || !$("intro").hidden) return null;
+  const want = [];
+  const last = st.shots.at(-1);
+  if (last?.penalty) want.push(last.land[0] !== null && E.surfaceIn(hole.layers, hole.bounds, Math.round(last.land[0] / 1000), Math.round(last.land[1] / 1000)) === E.SEA ? "sea" : "water");
+  if (st.lie === E.OFF) want.push(hole.env.id === "woods" ? "woods" : hole.env.off.name);
+  if (st.lie === E.SAND) want.push("sand");
+  want.push(putting() ? "putt" : "aim");
+  if (putting() && hole.slope.level) want.push("green");
+  if (!putting() && hole.wind.w >= 15) want.push("wind");
+  if (!putting() && Math.abs(riseTo()) >= 2) want.push("rise");
+  return want.find(k => !opts.tips?.[k]) || null;
+}
+function showTip() {
+  if (!tipKey) { tipKey = tipFor(); if (tipKey) opts.onTip?.(tipKey); }
+  let text = tipKey && !(flight || swing) ? TIPS[tipKey] : null;
+  if (st.over && !flight && opts.onNext) text = opts.overText?.(st) || null;
+  // the first shots of a round get how to play, when no tip is due
+  if (!text && mode === "play" && $("intro").hidden && !st.over && !(flight || fly || swing) && inputs.length < 2) text = putting() ? "Tap the green where the putt should stop, then Putt and tap at the mark." : "Tap where it should land, or drag to adjust. Then Hit, and tap twice.";
+  $("tip").hidden = !text; if (text) $("tiptext").textContent = text;
+  $("tipgo").hidden = !(st.over && !flight && opts.onNext); $("tipgo").textContent = opts.nextLabel || "Next hole";
+  $("tipx").hidden = !tipKey;
+}
+
+const windWord = w => w < 10 ? "Calm" : w < 25 ? "A light breeze" : w < 38 ? "Breezy" : "Windy";
+const LEVEL = ["a gentle one", "an easy-going one", "a steady one", "a testing one", "a tough one"];
+const WEEKDAY = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+function showIntro(on) {
+  $("intro").hidden = !on; stage.classList.toggle("opening", on); if (!on) return;
+  const climb = (E.heightAt(hole, hole.pin[0] / 1000, hole.pin[1] / 1000) - E.heightAt(hole, hole.tee[0] / 1000, hole.tee[1] / 1000)) / 1000;
+  $("introtag").textContent = opts.tag || "";
+  const nine = hole.no !== null;
+  $("introtitle").textContent = nine ? `Hole ${hole.no + 1} · Par ${hole.par}` : `${dateWords(hole.day)} · Par ${hole.par}`;
+  $("introlevel").textContent = nine ? `${dateWords(hole.day)}: ${LEVEL[hole.level]}` : `${WEEKDAY[E.weekdayOf(hole.day)]}: ${LEVEL[hole.level]}`;
+  $("introsub").textContent = [`${m1(E.distMM(hole.tee[0], hole.tee[1], hole.pin[0], hole.pin[1]))} m`, LIBRARY.envs.find(e => e.id === hole.env.id).name,
+    `${windWord(hole.wind.w)}${hole.wind.w >= 10 ? `, ${(hole.wind.w / 10).toFixed(1)} m/s` : ""}`,
+    Math.abs(climb) >= 1.5 ? `${climb > 0 ? "Uphill" : "Downhill"} ${Math.abs(climb).toFixed(0)} m` : "Level"].join(" · ");
+}
+const startPlay = () => { showIntro(false); if (fly) { fly = null; snapAddress(); } hud(); };
+
+// ------------------------------------------------------------ input on the canvas, which lives as long as the app
+
+const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ndc = new THREE.Vector2(), hitP = new THREE.Vector3();
+function groundAt(e) {
+  const r = cv.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  ground.constant = -ballAt.y;
+  return ray.ray.intersectPlane(ground, hitP) ? [hitP.x, -hitP.z] : null;
+}
+function puttTo(e) {
+  const p = groundAt(e); if (!p) return;
+  const [bx, by] = ballM(), d = Math.hypot(p[0] - bx, p[1] - by); if (d < 0.05) return;
+  aimRad = Math.atan2(p[0] - bx, p[1] - by); tgt = clamp(d, 0.2, E.putterRange(hole, st) / 1000);
+}
+// a tap on the ground: that spot becomes the target, with the shortest club that reaches it after the rise or drop
+function aimAtTap(e) {
+  const r = cv.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hitAt = ray.intersectObjects(terrain)[0]; if (!hitAt) return;
+  const [bx, by] = ballM(), px = hitAt.point.x, py = -hitAt.point.z, d = Math.hypot(px - bx, py - by); if (d < 3) return;
+  const swings = E.clubsFor(hole, st).filter(c => c !== E.PUTTER), dz = Math.round((G(px, py) - G(bx, by)) * 1000);
+  club = swings.slice().reverse().find(c => E.playsLike(hole, c, Math.round(d * 1000), dz) <= E.carryOf(hole, st, c, 1000)) ?? swings[0];
+  aimRad = Math.atan2(px - bx, py - by); tgt = clamp(d, 5, maxCarry());
+  goal = addressGoal(); goal.rate = 3; hud();
+}
+const touches = new Map();
+cv.addEventListener("pointerdown", e => {
+  if (!mounted || !hole) return;
+  if (!$("intro").hidden) { startPlay(); return; }   // the tap that clears the opening card only clears it
+  if (fly) { fly = null; snapAddress(); hud(); return; }
+  if (flight) { flight.t0 = -1e9; return; }
+  if (swing) { tapSwing(); return; }
+  cv.setPointerCapture(e.pointerId);
+  if (mode === "field") {
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    drag = touches.size === 2 ? { kind: "pinch", d: Math.hypot(...[...touches.values()].reduce((a, b) => [a[0] - b[0], a[1] - b[1]])) } : { kind: "orbit", x: e.clientX, y: e.clientY };
+    return;
+  }
+  if (!aiming()) return;
+  if (putting()) { drag = { kind: "putt" }; puttTo(e); wake(); return; }
+  drag = { kind: "aim", x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
+});
+cv.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (drag.kind === "pinch") {
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size < 2) return;
+    const d = Math.hypot(...[...touches.values()].reduce((a, b) => [a[0] - b[0], a[1] - b[1]]));
+    orbit.r = clamp(orbit.r * drag.d / (d || 1), 30, 1400); drag.d = d; wake(); return;
+  }
+  if (drag.kind === "orbit") {
+    orbit.theta -= (e.clientX - drag.x) * 0.006; orbit.phi = clamp(orbit.phi - (e.clientY - drag.y) * 0.004, 0.12, 1.4);
+    drag.x = e.clientX; drag.y = e.clientY; wake(); return;
+  }
+  if (drag.kind === "putt") { puttTo(e); wake(); return; }
+  if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
+  drag.moved = true;
+  aimRad += (e.clientX - drag.x) * 0.0025;
+  tgt = clamp(tgt - (e.clientY - drag.y) * maxCarry() / (0.9 * H), 5, maxCarry());
+  drag.x = e.clientX; drag.y = e.clientY;
+  snapAddress();
+});
+const endDrag = e => {
+  touches.delete(e.pointerId);
+  if (!drag) return;
+  const { kind, moved } = drag;
+  drag = kind === "pinch" && touches.size === 1 ? { kind: "orbit", x: [...touches.values()][0][0], y: [...touches.values()][0][1] } : null;
+  if (kind === "putt") { goal = addressGoal(); goal.rate = 3; }
+  if (kind === "aim" && !moved && e.type === "pointerup") aimAtTap(e);
+  wake();
+};
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+cv.addEventListener("wheel", e => { if (!mounted || mode !== "field") return; e.preventDefault(); orbit.r = clamp(orbit.r * Math.exp(e.deltaY * 0.001), 30, 1400); wake(); }, { passive: false });
+
+function onKey(e) {
+  if (e.target.closest?.("button, input, textarea, select") || mode !== "play" || !hole) return;
+  if (e.key === " ") { e.preventDefault(); if (swing) tapSwing(); else { showIntro(false); startSwing(); } return; }
+  if (!aiming() || swing) return;
+  const turn = putting() ? 0.004 : 0.01, far = putting() ? E.putterRange(hole, st) / 1000 : maxCarry();
+  if (e.key === "ArrowLeft") aimRad -= turn; else if (e.key === "ArrowRight") aimRad += turn;
+  else if (e.key === "ArrowUp") tgt = Math.min(far, tgt + (putting() ? 0.2 : 2));
+  else if (e.key === "ArrowDown") tgt = Math.max(putting() ? 0.2 : 5, tgt - (putting() ? 0.2 : 2));
+  else return;
+  e.preventDefault(); snapAddress();
+}
+const sized = new ResizeObserver(() => {
+  if (!stage || !renderer) return;
+  W = stage.clientWidth; H = stage.clientHeight; if (!W || !H) return;
+  res.set(W, H); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); wake();
+});
+
+// ------------------------------------------------------------ mounting
+
+const MARKUP = `<div class="dh-stage" data-el="stage">
+  <div class="dh-hud dh-top">
+    <div class="dh-stack">
+      <div class="dh-chip dh-wind"><svg viewBox="0 0 24 24" data-el="windarrow" aria-hidden="true"><path d="M12 3l6 8h-4v10h-4V11H6z"/></svg><span data-el="windtxt">calm</span></div>
+      <div class="dh-chip" data-el="status"></div>
+      <div class="dh-chip dh-target" data-el="target" hidden></div>
+    </div>
+    <div class="dh-mini"><canvas data-el="mini" aria-label="The whole hole from above"></canvas></div>
+  </div>
+  <div class="dh-meter" data-el="meter" hidden>
+    <div class="dh-say" data-el="msay"></div>
+    <div class="dh-bar"><div class="dh-fill" data-el="mfill"></div><div class="dh-zone" data-el="mzone"></div></div>
+    <div class="dh-mark" data-el="mmark"></div>
+    <div class="dh-needle" data-el="mneedle"></div>
+  </div>
+  <div class="dh-intro" data-el="intro" hidden><em data-el="introtag"></em><b data-el="introtitle"></b><span data-el="introlevel"></span><span data-el="introsub"></span><button type="button" data-el="introplay">Play</button></div>
+  <div class="dh-hud dh-bottom">
+    <div class="dh-clubs" data-el="clubs"></div>
+    <div class="dh-acts"><button type="button" class="dh-look" data-el="look" aria-pressed="false" hidden>View landing</button><button type="button" class="dh-hit" data-el="hit" hidden>Hit</button></div>
+  </div>
+</div>
+<div class="dh-tip" data-el="tip" role="status" hidden><span data-el="tiptext"></span><button type="button" class="dh-x" data-el="tipx" aria-label="Close the tip">×</button><button type="button" class="dh-go" data-el="tipgo" hidden>Play today's round</button></div>
+<p class="dh-note" data-el="note" aria-live="polite"></p>
+<div class="dh-field" data-el="fieldbar" hidden>
+  <div class="dh-steps" data-el="steps"></div>
+  <p class="dh-key"><span><i class="you"></i>You</span><span><i class="dale"></i>Dale</span><span><i class="friend"></i>Friends</span><span><i class="others"></i>Everyone else</span></p>
+  <p class="dh-stepnote" data-el="stepnote"></p>
+</div>`;
+
+function unmount() {
+  if (!mounted) return;
+  mounted = false; cancelAnimationFrame(raf);
+  removeEventListener("keydown", onKey);
+  sized.disconnect();
+  swing = null; flight = null; fly = null; drag = null; touches.clear();
+}
+
+/**
+ * Show a hole in `root`. opts: hole, dale (his round), tag (the opening card's first line), inputs (shots
+ * already played: no opening, carry on from there), tips and onTip(key), onShot(inputs, st) after every stroke,
+ * onOver(st, inputs) once the last ball has stopped; onNext, with nextLabel and overText, for a button under the hole
+ * once it is over (the next of the day's holes). Returns a handle.
+ */
+export function mountGame(root, o) {
+  unmount();
+  opts = o;
+  root.innerHTML = MARKUP;
+  els = {}; root.querySelectorAll("[data-el]").forEach(el => { els[el.dataset.el] = el; });
+  stage = els.stage;
+  if (!renderer) { stage.insertAdjacentHTML("beforeend", `<p class="dh-nogl">This phone can't draw 3D (WebGL is off), so Dale's Daily can't be played here.</p>`); return { destroy() {}, setMode() {}, showField() {} }; }
+  stage.prepend(cv);
+  mounted = true;
+  addEventListener("keydown", onKey);
+  sized.observe(stage);
+  W = stage.clientWidth || 1; H = stage.clientHeight || 1;
+
+  $("tipx").addEventListener("click", () => { tipKey = null; $("tip").hidden = true; });
+  $("tipgo").addEventListener("click", () => opts.onNext?.());
+  $("introplay").addEventListener("click", startPlay);
+  $("look").addEventListener("pointerdown", e => e.preventDefault());   // no focus from a tap, so Space still swings
+  $("look").addEventListener("click", () => { look = !look; goal = addressGoal(); hud(); wake(); });
+  $("hit").addEventListener("pointerdown", e => { e.preventDefault(); showIntro(false); startSwing(); });
+  $("hit").addEventListener("click", e => { if (e.detail === 0) startSwing(); });
+  $("clubs").addEventListener("click", e => {
+    const b = e.target.closest("[data-club]"); if (!b || swing) return;
+    const was = club, keepAim = aimRad; club = +b.dataset.club;
+    firstLine();
+    if (was !== E.PUTTER && !putting()) aimRad = keepAim;
+    aimKey = ""; goal = addressGoal(); hud(); wake();
+  });
+  $("steps").addEventListener("click", e => {
+    if (e.target.closest("[data-play]")) {
+      // Play on a finished shot moves on, and from the last one starts again
+      autoplay = !autoplay;
+      if (autoplay && (!anim || (anim.t0 !== null && performance.now() - anim.t0 >= FLY_MS))) { stepK = stepK >= fieldMost() ? 1 : stepK + 1; buildField(); hud(); }
+      fieldPanel(); wake(); return;
+    }
+    const b = e.target.closest("[data-step]"); if (b) { stepK = +b.dataset.step; autoplay = false; fieldPanel(); buildField(); hud(); }
+  });
+
+  hole = o.hole; st = E.start(hole); inputs = []; dale = o.dale; lines = []; friends = []; stepK = 1;
+  tipKey = null; look = false;
+  flight = null; fly = null; goal = null; drag = null; swing = null; aimKey = ""; mode = "play";
+  line = centreline(); buildWorld(hole);
+  while (fieldG.children.length) dispose(fieldG.children[0]);
+  fieldG.visible = false;
+  const keep = o.inputs && o.inputs.length ? o.inputs : null;
+  if (keep) for (const i of keep) { if (st.over) break; try { shotFrames(i, false); } catch { break; } }
+  club = E.suggestClub(hole, st); if (!st.over) firstLine();
+  placeBall();
+  if (!reduce && !keep) { fly = { t0: performance.now(), L: line.length * 2, dur: 1600 + line.length * 2 * 6 }; stepFly(performance.now()); }
+  else snapAddress();
+  showIntro(!keep && !st.over);
+  hud(); wake(1000);
+  last = performance.now();
+  raf = requestAnimationFrame(loop);
+
+  return {
+    destroy: unmount,
+    get state() { return st; },
+    get inputs() { return inputs.slice(); },
+    setMode(md) {
+      if (!mounted) return;
+      if (flight) { flight.t0 = -1e9; stepFlight(performance.now(), 1); }
+      if (swing) { swing = null; $("meter").hidden = true; }
+      fly = null; mode = md; showIntro(false);
+      fieldG.visible = md === "field";
+      if (md === "field") {
+        stepK = 1; autoplay = !reduce; fieldPanel(); buildField();
+        const [tx, ty] = [hole.tee[0] / 1e6, hole.tee[1] / 1e6], [px, py] = pinM(), bx = base.box.map(v => v / 1000);
+        orbit.target.copy(W3((tx + px) / 2, (ty + py) / 2, 0));
+        orbit.theta = Math.atan2(-(px - tx), py - ty); orbit.phi = 0.9;
+        orbit.r = Math.max(bx[2] - bx[0], bx[3] - bx[1]) * 0.62;
+      } else snapAddress();
+      placeBall(); hud(); wake();
+    },
+    // the field's lines: each an unpacked path (E.unpackPath); friends as { name, shots }
+    showField(rows, named) {
+      lines = rows; friends = named; stepK = 1; autoplay = !reduce;
+      if (mounted && mode === "field") { fieldPanel(); buildField(); hud(); }
+    },
+  };
+}

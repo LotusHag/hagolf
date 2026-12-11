@@ -157,23 +157,27 @@ export function planFromStages(stages, days = [], keep = {}) {
 }
 
 /**
- * How many play each of stacked stages ({ format, link, top }), or null where it is the whole field: the top n are n, the
- * winners of a match half of those who played it (a bye goes through), and scores added on, or the top with no number, as many as before.
+ * How many play each of stacked stages ({ format, link, top }), or null where it is the whole field and `field`, its size,
+ * is not known: the top n are n, the winners of a match half of those who played it (a bye goes through), and scores
+ * added on, or the top with no number, as many as before.
  */
-export function playersIn(stages) {
+export function playersIn(stages, field = null) {
   const out = [];
   stages.forEach((s, i) => {
     const prev = i ? out[i - 1] : null, link = i ? s.link || "field" : "field", top = Math.floor(Number(s.top) || 0);
-    out.push(link === "places" ? top >= 2 ? top : prev : link === "winners" ? prev === null ? null : Math.ceil(prev / 2) : link === "carry" ? prev : null);
+    out.push(link === "places" ? top >= 2 ? top : prev : link === "winners" ? prev === null ? null : Math.ceil(prev / 2) : link === "carry" ? prev : field);
   });
   return out;
 }
 
-/** Why stacked stages can't end as planned, or null: a knockout that decides it comes down to one match, of 2 players. A sentence without its full stop. */
-export function finalProblem(stages) {
+/**
+ * Why stacked stages can't end as planned, or null: a knockout that decides it comes down to one match, of 2 players.
+ * `field` is the field's size where it is known. A sentence without its full stop.
+ */
+export function finalProblem(stages, field = null) {
   const last = stages.at(-1);
   if (!last || !isMatch(last) || isTeam(last)) return null;
-  const n = playersIn(stages).at(-1);
+  const n = playersIn(stages, field).at(-1);
   if (n === 2) return null;
   const has = n === null ? "the whole field" : `${n} player${n === 1 ? "" : "s"}`;
   return n !== null && n < 2 ? `The last stage is match play with only ${has} left for it: take it out, so the stage before decides it`
@@ -216,11 +220,14 @@ export function stagesOf(P) {
 const shapeOf = f => [f.id, f.round, f.name, f.format, f.pair || "seeded", f.format === "groupmatch" ? f.size ?? 0 : null, f.carry || [],
   f.from.map(s => s.field ? true : [s.flight, s.take, s.a ?? 1, s.b ?? null])];
 
-/** The plan in a few lines, a stage a line, a major's in its stage formats: "Day 1 · 9 holes Stableford", "then the top 8 · 9 holes match play, best against worst". */
-export function planLines(P) {
-  const multi = daysOf(P).length > 1, stacked = stagesOf(P), n = stacked && playersIn(stacked);
+/**
+ * The plan in a few lines, a stage a line, a major's in its stage formats: "Day 1 · 9 holes Stableford", "then the top 8 ·
+ * 9 holes match play, best against worst". `field` is the field's size where it is known, so a knockout's last match reads as the final.
+ */
+export function planLines(P, field = null) {
+  const multi = daysOf(P).length > 1, stacked = stagesOf(P), n = stacked && playersIn(stacked, field);
   return P.rounds.map((rd, i) => flightsIn(P, rd.id).map(f => {
-    const fmt = P.major || P.fixture || P.days ? stageFormatName(f.format) : FLIGHT_FORMATS[f.format][0], holes = rd.holes ? `${rd.holes} holes ` : "";
+    const fmt = P.major || P.fixture ? stageFormatName(f.format) : FLIGHT_FORMATS[f.format][0], holes = rd.holes ? `${rd.holes} holes ` : "";
     const who = i === 0 || fromField(f) ? (f.carry || []).length ? "everyone, scores added on" : i ? "everyone again" : "" : sourceText(P, f);
     // a last knockout of 2 is the final: no pairing to tell
     const pair = !isMatch(f) || fromField(f) ? "" : n && n[i] === 2 && i === P.rounds.length - 1 ? ", the final" : `, ${PAIRINGS[f.pair || "seeded"][0].toLowerCase()}`;

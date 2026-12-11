@@ -1,8 +1,9 @@
 // One player's Elo day as a slideshow: the two cards, who was expected to win, each match into the formula, that
 // player's total, everyone else, then the day. Each slide fills its numbers in, then the next one comes.
+import * as S from "../store.js";
 import { esc, sheet, firstName, fmtDate } from "../ui.js";
-import { ELO } from "../model.js";
-import { eloWorking, eloDelta, majorTimes } from "./formats.js";
+import { ELO, ELO_BASIS } from "../model.js";
+import { eloWorking, eloDelta, majorTimes, handedIn, standingsFor, toWhole, FORMAT_NAMES } from "./formats.js";
 
 const STEP_MS = 800, ENTER_MS = 900, LINGER_MS = 1800;
 const NAMES = { points: "Stableford", gross: "Stroke play", netmatch: "Net match", match: "Gross match", net: "Net score", played: "Match play" };
@@ -203,6 +204,80 @@ export async function eloCalcSheet(C, kind, row, day, rows, title = null) {
     onOpen: el => { stop = play(el); },
   });
   stop();
+}
+
+// ---------------------------------------------------------------- handing a card in
+const ROW_MS = 550, FIRST_MS = 450;
+const MARKS = { 1: ["W", "hi-w"], 0: ["L", "hi-l"], 0.5: ["½", "hi-h"] };
+const GAME_ORDER = ["points", "gross", "net", "netmatch", "match"];
+
+/**
+ * Straight after a card goes in to a society with an Elo table: whoever handed it in, against everyone else out that
+ * day, a row each turning over in turn (each game won, lost or halved, then what that player gave or cost), and then
+ * their rating. Nothing when they have no seat on the card or no game in the table that day.
+ */
+export async function handInSheet(rid) {
+  const r = S.getRound(rid), seat = r && S.mySeat(r);
+  if (!seat) return;
+  for (const g of S.leaguesOfRound(rid)) {
+    const kind = S.cleanFormats(g.formats).find(f => f in ELO_BASIS);
+    if (!kind) continue;
+    const C = { g, ...handedIn(g, r) };
+    const id = S.seatIdentity(seat);
+    const W = eloWorking(g, C.Ms, C.members, kind, id, r.date);
+    if (W && W.cards) return handInShow(C, kind, r, W, { id, name: seat.name });
+  }
+}
+
+async function handInShow(C, kind, r, W, me) {
+  const opps = W.cards.flatMap(c => c.opponents.map(o => ({ o, raw: c.k * o.v / c.N })));
+  // a major's extra is its own line, so the rows still add up to the change
+  const majors = W.cards.map(c => ({ c, raw: c.delta - c.k * c.sum / c.N })).filter(x => Math.abs(x.raw) > 1e-9);
+  const floored = W.before + W.delta < 0, change = Math.round(W.after) - Math.round(W.before);
+  const whole = toWhole([...opps, ...majors].map(x => x.raw), floored ? Math.round(W.delta) : change);
+  opps.forEach((x, i) => { x.pts = whole[i]; });
+  majors.forEach((x, i) => { x.pts = whole[opps.length + i]; });
+  opps.sort((a, b) => b.pts - a.pts || b.raw - a.raw);
+  const kinds = GAME_ORDER.filter(b => opps.some(x => !x.o.played && x.o.games.some(g => g.b === b)));
+  const cols = Math.max(kinds.length, 1);
+  const sl = (st, value, cls = "") => `<span class="sl${cls}" data-st="${st}"><i aria-hidden="true">·</i><b>${value}</b></span>`;
+  const mark = (st, g, extra = "") => { const [w, cls] = MARKS[g.s] || MARKS[0.5]; return sl(st, `${w}${extra}`, ` ${cls}`); };
+  const pts = (st, v) => sl(st, eloDelta(v), v > 0 ? " hi-w" : " hi-l");
+  let st = 0;
+  const rows = opps.map(({ o, pts: v }) => {
+    const s = ++st;
+    const games = o.played ? `<td colspan="${cols}" class="m">${mark(s, o.games[0], o.games[0].margin ? ` ${esc(o.games[0].margin)}` : "")}</td>`
+      : kinds.map(b => { const g = o.games.find(x => x.b === b); return `<td class="m">${g ? mark(s, g) : ""}</td>`; }).join("");
+    return `<tr><td>${esc(firstName(o.name))}</td>${games}<td>${pts(s, v)}</td></tr>`;
+  });
+  for (const { c, pts: v } of majors) rows.push(`<tr class="hi-major"><td colspan="${cols + 1}">A major: ${c.major.counts === "won" ? "what you won counts" : "counts"} ${majorTimes(c.major.weight)}</td><td>${pts(++st, v)}</td></tr>`);
+  const last = ++st;
+  const groups = [...new Set(r.entries.map(S.groupOf))], inNow = groups.filter(n => S.groupIn(r, n)).length;
+  const partial = r.status !== "done" && inNow < groups.length;
+  const lead = [FORMAT_NAMES[kind], partial ? `so far, ${inNow} of ${groups.length} groups in` : ""].filter(Boolean).join(" · ");
+  const head = `<tr><th>You v</th>${kinds.length ? kinds.map(b => `<th class="m">${SHORT[b]}</th>`).join("") : `<th></th>`}<th>Elo</th></tr>`;
+  let stop = () => {};
+  const v = await sheet({ title: C.g.name, lead,
+    body: `<div class="eshow handin"><table class="es-tbl hi-tbl"><thead>${head}</thead><tbody>${rows.join("")}</tbody></table>
+      <div class="hi-sum"><span class="num">${Math.round(W.before)}</span> → ${sl(last, String(Math.round(W.after)), " sl-ans num")} ${sl(last, eloDelta(change), ` ${change > 0 ? "hi-w" : "hi-l"}`)}</div>
+      ${floored ? `<p class="es-note">Held at 0: nobody goes below it.</p>` : ""}</div>`,
+    actions: [{ label: "Done", value: "no", kind: "primary" }, { label: "How it was worked out", value: "why" }],
+    onOpen: el => { stop = reveal(el.querySelector(".handin")); } });
+  stop();
+  if (v === "why") await eloCalcSheet(C, kind, me, String(r.date ?? ""), standingsFor(C.g, C.Ms, C.members, kind).rows);
+}
+
+/** One row a step, the rating last; a tap shows everything, and reduced motion opens it finished. */
+function reveal(root) {
+  const slots = [...root.querySelectorAll("[data-st]")];
+  const last = Math.max(0, ...slots.map(s => +s.dataset.st));
+  let at = 0, timer = null;
+  const show = k => { at = k; for (const s of slots) s.classList.toggle("sl-on", +s.dataset.st <= k); };
+  const run = () => { if (at < last) timer = setTimeout(() => { if (root.isConnected) { show(at + 1); run(); } }, at ? ROW_MS : FIRST_MS); };
+  root.addEventListener("click", () => { clearTimeout(timer); show(last); });
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) show(last);
+  else run();
+  return () => clearTimeout(timer);
 }
 
 /** The worked example behind the "i": Isabel's last day in the invented showcase society, never anyone's own rounds. */

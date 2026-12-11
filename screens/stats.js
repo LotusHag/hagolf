@@ -309,7 +309,7 @@ function whoScoresWhat(St, where = "in this society") {
 function fieldStats(St, nines = "", who = null) {
   const F = St.field;
   const recSub = r => `${firstName(r.player)} · ${shortDate(r.date)}`;
-  const over = `${plural(F.holes, "hole")} over ${plural(F.rounds, "round")} on ${plural(F.cards, "card")}`;
+  const over = `${plural(F.holes, "hole")} over ${plural(F.rounds, "round")} on ${plural(F.cards, "day")}`;
   return `
     ${fieldRing(St, who ? `Every hole ${who} played in this society${St.players.length > 1 ? ", taken together" : ""}: ${over}.` : `Every hole this society has played: ${over}.`)}
     ${formTable(St)}
@@ -697,7 +697,8 @@ export function honoursPage(g, Ms, members) {
   const tile = rec => {
     const [title] = HONOURS[rec.key];
     const open = rec.value === null;
-    const who = open ? "Not set yet" : `${firstName(rec.name)}${rec.also.length ? ` +${rec.also.length}` : ""}`;
+    const who = open ? "Not set yet" : rec.also.length === 1 ? `${firstName(rec.name)} & ${firstName(rec.also[0])}`
+      : `${firstName(rec.name)}${rec.also.length ? ` and ${plural(rec.also.length, "other")}` : ""}`;
     return `<button class="htile${open ? " open" : ""}${rec.booby ? " booby" : ""}" data-act="honour" data-k="${rec.key}"><span class="tro">${TROPHIES[rec.key]}</span>
       <b class="num">${open ? "&#8211;" : honourValue(rec.key, rec)}</b><span class="ht">${esc(title)}</span>
       <span class="hw">${esc(who)}${rec.ongoing ? ` <em class="going">going</em>` : ""}</span></button>`;

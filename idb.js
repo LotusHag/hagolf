@@ -65,3 +65,10 @@ export async function persist() {
   try { if (navigator.storage && navigator.storage.persist) return await navigator.storage.persist(); } catch (e) { /* not offered */ }
   return false;
 }
+
+/** Everything Hagolf keeps on this phone, both copies, gone; the caller reloads so nothing in memory writes it back. */
+export async function wipe() {
+  clearTimeout(timer);
+  for (const k of Object.keys(localStorage)) if (k.startsWith("hagolf") || k.startsWith("apeliotes")) localStorage.removeItem(k);
+  await new Promise(res => { try { const r = indexedDB.deleteDatabase(DB); r.onsuccess = r.onerror = r.onblocked = res; } catch (e) { res(); } });
+}

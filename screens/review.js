@@ -1,6 +1,7 @@
 // The card: every player in Stableford order, a tap to correct any hole, who it counts for, who changed what,
 // and -- once it is saved -- the ways to hand it to somebody.
 import { partnerRow } from "./partner.js";
+import { askSheet } from "./clubs.js";
 import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
@@ -13,7 +14,7 @@ import { runsIt } from "./league.js";
 import { formatLabel } from "./home.js";
 import { sendRound, roundDoor } from "../images.js";
 import { statTap, statStep, statLine, seedStats } from "./extras.js";
-import { mark, scoreStepper, extrasRows } from "../pad.js";
+import { mark, scoreStepper, extrasRows, stepped } from "../pad.js";
 import { dropRound } from "./players.js";
 import { nineName } from "./play.js";
 import { sendTheirRounds, sendable } from "./people.js";
@@ -65,7 +66,7 @@ async function loadHistory(rid, r, c) {
 export function nineLine(M, p) {
   const H = halves(M, p);
   if (!H || H.length < 2) return "";
-  return `<div class="nines">${H.map(h => `<span><b>${esc(nineName(h.slug))}</b> ${h.gross === null ? "–" : `${h.gross} ${fmtToPar(h.topar)}`} · ${h.pts} pts</span>`).join("")}</div>`;
+  return `<div class="nines">${H.map(h => `<span><b>${esc(nineName(h.slug))}</b> ${h.gross === null ? "–" : `${h.gross} ${fmtToPar(h.topar)}`} · ${plural(h.pts, "pt")}</span>`).join("")}</div>`;
 }
 
 /** A card on its own, drawn and shown before it goes: mine, or the player `pid`'s. */
@@ -85,7 +86,7 @@ export async function shareSheet(r) {
       ${door ? `<button data-sheet="image"><span class="lead">${ICONS.image}<div><div class="name">${esc(door)}</div><div class="muted small">An image for the group chat, seen before it goes</div></div></span><span class="chev">›</span></button>` : ""}
       ${names.map(p => `<button data-sheet="send:${esc(p.id)}"><span class="lead">${ICONS.share}<div><div class="name">Send ${esc(firstName(p.name))} their rounds</div><div class="muted small">This card and every other you kept for them</div></div></span><span class="chev">›</span></button>`).join("")}
       ${canShare && A.signedIn() ? `<button data-sheet="friends"><span class="lead">${ICONS.friend}<div><div class="name">Send to friends</div><div class="muted small">They see the whole card in their own app</div></div></span><span class="chev">›</span></button>` : ""}
-      ${canShare && A.signedIn() ? `<button data-sheet="link"><span class="lead">${ICONS.link}<div><div class="name">${r.token ? "Copy the link" : "Copy a link anyone can open"}</div><div class="muted small">${done ? "No sign-in needed to look" : "Once the round is saved"}</div></div></span><span class="chev">›</span></button>` : ""}
+      ${canShare && A.signedIn() && done ? `<button data-sheet="link"><span class="lead">${ICONS.link}<div><div class="name">${r.token ? "Copy the link" : "Copy a link anyone can open"}</div><div class="muted small">No sign-in needed to look</div></div></span><span class="chev">›</span></button>` : ""}
       <button data-sheet="more"><span class="lead">${ICONS.chart}<div><div class="name">Other images…</div><div class="muted small">Every board and card, in any look and size</div></div></span><span class="chev">›</span></button>
       ${r.token && canShare && runsCard(r) ? `<button data-sheet="unlink"><span class="lead">${ICONS.x}<div><div class="name">Turn the link off</div></div></span></button>` : ""}
     </div>` });
@@ -95,7 +96,6 @@ export async function shareSheet(r) {
   if (v === "more") return go(`#graphics/${r.id}`);
   if (v === "friends") return friendsSheet(r);
   if (v === "link") {
-    if (!done) return toast("Save the round first");
     const ok = r.token || await confirmSheet("Make a link?", "Everyone with the link can see every player's scores on this card, without signing in. The players on it are told.", { label: "Make the link" });
     if (!ok) return;
     try { const res = await F.cardLink(r.id); r.token = res.token; S.afterPull(); await shareLink(res.url, `${roundName(r)} on Hagolf`, `${roundName(r)}, ${fmtDate(r.date)}`); } catch (e) { toast(e.message, 5000); }
@@ -111,7 +111,7 @@ async function friendsSheet(r) {
   catch (e) { holders = S.sharesOf(r.id).map(x => ({ id: x.account_id, name: (friends.find(f => f.id === x.account_id) || {}).name || "Someone" })); }
   const has = new Set(holders.map(h => h.id));
   const others = friends.filter(f => !has.has(f.id));
-  if (!others.length && !holders.length) return toast("No friends yet: add some under Me → Friends");
+  if (!others.length && !holders.length) return toast("No friends yet: add some under Me → People");
   const v = await sheet({ title: "Send to friends",
     body: `<div class="list">${holders.map(h => `<div><span class="lead">${avatar(h.name, "", F.lookOf(h.id))}<div><div class="name">${esc(h.name)}</div><div class="muted small">has it</div></div></span><button class="btn small" data-sheet="unshare:${esc(h.id)}">Take back</button></div>`).join("")}${others.map(f => `<label style="margin:0;font:inherit"><span class="lead">${avatar(f.name, "", f.look)}<div><div class="name">${esc(f.name)}</div></div></span><input type="checkbox" name="fr" value="${esc(f.id)}"></label>`).join("")}</div>`,
     actions: others.length ? [{ label: "Send", value: "ok", kind: "primary" }, { label: "Cancel", value: "no" }] : [{ label: "Done", value: "no" }],
@@ -221,7 +221,7 @@ export function review(rid, keep = false) {
     if (ui.expanded !== e.playerId || ui.selHole === null || !edits(e)) return "";
     const i = ui.selHole, par = c.par[i], ei = r.entries.indexOf(e);
     return `<div class="editor"><div class="edhead">Hole ${c.first_hole + i} · par ${par}${c.unlisted ? "" : ` · SI ${c.stroke_index[i]}`}</div>
-      ${scoreStepper(e, ei, i, par)}${e.role === "team" ? "" : extrasRows(c, e, ei, i, kinds)}</div>`;
+      ${scoreStepper(e, ei, i, par, onPoints(fmt) && !c.unlisted)}${e.role === "team" ? "" : extrasRows(c, e, ei, i, kinds)}</div>`;
   };
   const oldPens = e => (e.penalties || []).length ? `<div class="pens">${e.penalties.map((p, k) => `<span class="pen">+${p.strokes} on hole ${p.hole}${p.reason ? ` (${esc(p.reason)})` : ""}${scorer && setsSeat(r, e) ? ` <button data-act="del-pen" data-pid="${e.playerId}" data-k="${k}" aria-label="remove">×</button>` : ""}</span>`).join("")}</div>` : "";
   // a match card counts holes; its strokes and points are not a round anyone played for
@@ -239,7 +239,7 @@ export function review(rid, keep = false) {
         <div class="who"><div><div class="name">${esc(nm(p))}${p.penalty_total ? ` <span class="pen">pen +${p.penalty_total}</span>` : ""}</div>
           <div class="muted small">${match || p.grossOnly ? "no handicap" : `hcp ${fmtHcp(p.ph)}`}${c.unlisted ? "" : ` · ${esc(p.tee)}`}${p.skipped.some(Boolean) ? ` · from hole ${c.first_hole + p.from_hole - 1}` : ""}${p.filled.some(Boolean) && !match ? ` · ${plural(p.filled.filter(Boolean).length, "hole")} counted ${NO_SCORE}` : ""}</div>${match || p.grossOnly ? "" : nineLine(M, p)}${p.statline.any ? `<div class="muted small">${esc(statLine(p.statline))}</div>` : ""}</div></div>
         <div class="nums">${match ? `<span><b class="num">${holesWon(p)}</b><small>holes won</small></span>` : p.grossOnly ? `<span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross only</small></span>` : `<span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross${p.topar !== null ? " " + fmtToPar(p.topar) : ""}</small></span>
-          <span><b class="num">${p.net === null ? "NR" : p.net}</b><small>net</small></span><span class="${onPoints(fmt) ? "acc" : ""}"><b class="num">${p.pts}</b><small>pts</small></span>`}</div></button>
+          <span><b class="num">${p.net === null ? "NR" : p.net}</b><small>net</small></span><span class="${onPoints(fmt) ? "acc" : ""}"><b class="num">${p.pts}</b><small>${p.pts === 1 ? "pt" : "pts"}</small></span>`}</div></button>
       ${ui.expanded === e.playerId ? `<div class="chips">${chips(e)}</div>${editor(e)}${oldPens(e)}` : ""}</div>`;
   };
   // the board in the round's own format, then every card underneath it to open and correct
@@ -272,7 +272,8 @@ export function review(rid, keep = false) {
     ${done && door ? `<div class="sendhead"><h2>${esc(formatLabel(fmt))}</h2><button class="sendlink" data-act="send-img">${esc(door)}</button></div>` : `<h2>${esc(formatLabel(fmt))}${done ? "" : " · as it stands"}</h2>`}
     ${ranking ? `<div class="ranking">${ranking}</div>` : `<p class="muted center">No complete scorecards yet.</p>`}
     ${order.length ? `<h2>Cards</h2>${hint ? `<p class="muted small" style="margin:-4px 4px 8px">${hint}</p>` : ""}${order.map(detail).join("")}` : ""}
-    ${partnerRow(rid) ? `<div class="list" style="margin-top:16px">${partnerRow(rid)}</div>` : ""}`;
+    ${partnerRow(rid) ? `<div class="list" style="margin-top:16px">${partnerRow(rid)}</div>` : ""}
+    ${c.unlisted && done && A.signedIn() ? `<div class="list" style="margin-top:16px"><button data-act="ask-club"><span class="lead">${ICONS.flag}<div><div class="name">Ask us to add this club</div><div class="muted small">Then the next round here has its pars, tees and rating</div></div></span><span class="chev">›</span></button></div>` : ""}`;
   const canSave = M.field && !noPar.length && !conflicts.length;
   const handIn = !groups ? `<button class="btn primary" data-act="save-round" ${canSave ? "" : "disabled"}>Save round</button>`
     : S.mySeat(r) && !S.groupIn(r, myGroup) ? `<button class="btn primary" data-act="sign-group" ${canSave ? "" : "disabled"}>Group ${myGroup}: we're in</button>`
@@ -291,18 +292,17 @@ export function review(rid, keep = false) {
     if (act === "share") return shareSheet(r);
     if (act === "send-img") return sendRound(rid);
     if (act === "menu") return roundMenu(r, c);
+    if (act === "ask-club") return askSheet({ club: r.name === "Unlisted course" ? "" : r.name });
     if (act === "expand") { ui.expanded = ui.expanded === e.playerId ? null : e.playerId; ui.selHole = null; return review(rid, true); }
     if (!scorer) return;
-    if (["pick", "sel-hole", "inc", "dec", "par", "x-inc", "x-dec", "st-fw", "del-pen"].includes(act) && !(e && edits(e))) return;
+    if (["pick", "sel-hole", "inc", "dec", "par", "pickup", "x-inc", "x-dec", "st-fw", "del-pen"].includes(act) && !(e && edits(e))) return;
     if (act === "del-pen" && !setsSeat(r, e)) return;
     if (act === "pick") { S.setScore(r, e, Number(b.dataset.h), Number(b.dataset.v)); ui.conflicts[rid] = ui.conflicts[rid].filter(x => !(x.pid === b.dataset.pid && x.hole === Number(b.dataset.h))); return review(rid, true); }
     if (act === "sel-hole") { ui.expanded = e.playerId; ui.selHole = Number(b.dataset.h); return review(rid, true); }
-    if (["inc", "dec", "par"].includes(act)) {
-      const i = ui.selHole, v = e.scores[i], par = c.par[i];
-      if (act === "inc") S.setScore(r, e, i, (v === null || v === 0) ? par : Math.min(30, v + 1));
-      else if (act === "dec") S.setScore(r, e, i, (v === null || v === 0) ? par : Math.max(1, v - 1));
-      else if (v === null || v === 0) S.setScore(r, e, i, par);
-      else return;
+    if (["inc", "dec", "par", "pickup"].includes(act)) {
+      const i = ui.selHole, v = stepped(act, e.scores[i], c.par[i]);
+      if (v === undefined) return;
+      S.setScore(r, e, i, v);
       if (e.role !== "team") seedStats(r, e, i, c, kinds);
       return review(rid, true);
     }
@@ -315,7 +315,8 @@ export function review(rid, keep = false) {
       if (act === "sign-group") S.signGroup(r, myGroup); else { r.status = "done"; S.saveRound(r); }
       toast(r.status === "done" ? "Saved" : `Group ${myGroup} is in. The day ends when every group is.`, 3500);
       if (r.status === "done") ui.justSaved = { rid, shown: false };
-      return review(rid);
+      review(rid);
+      return eloHandIn(rid);
     }
     if (act === "close-day" && !fixtureCard(r)) {
       const out = [...new Set(r.entries.filter(x => !x.signed).map(S.groupOf))];
@@ -323,10 +324,14 @@ export function review(rid, keep = false) {
       r.status = "done"; S.saveRound(r);
       toast("The day is closed", 3500);
       ui.justSaved = { rid, shown: false };
-      return review(rid);
+      review(rid);
+      return eloHandIn(rid);
     }
   });
 }
+
+// loaded only on a hand-in; a card in no society with an Elo table opens nothing
+const eloHandIn = rid => import("./elocalc.js").then(m => m.handInSheet(rid)).catch(e => console.error("hand-in Elo", e));
 
 /**
  * Two scorers who wrote different numbers for the same hole without either seeing the other's: the card asks

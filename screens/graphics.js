@@ -209,13 +209,13 @@ export function leagueImages(gid, want = "") {
   if (!g) return go("#leagues");
   const { Ms, members } = leagueResults(g, shownSeason(g));
   const St = leagueStats(Ms, members);
-  if (!St.rounds.length) return page("Images", `<p class="muted center" style="margin:30px 0">No finished rounds in this society yet.</p>`, { back: `#league/${gid}`, sub: g.name });
+  if (!St.rounds.length) return page("Images", `<p class="muted center" style="margin:30px 0">No days played in this society yet.</p>`, { back: `#league/${gid}`, sub: g.name });
   const formats = S.cleanFormats(g.formats);
   const N = ninesForPoster(leagueRounds(gid), members);
   const anyX = St.field.statline.any;
   const brand = B.brandOfLeague(g), brandT = brand && B.brandTheme(brand);
   const sheets = SHEETS.filter(k => (k.key !== "nines" || N.length) && (k.key !== "extras" || anyX));
-  const extraOf = { field: plural(St.field.cards, "card"), nines: plural(N.length, "loop"),
+  const extraOf = { field: plural(St.field.cards, "day"), nines: plural(N.length, "loop"),
     extras: `${plural(St.players.filter(p => p.statline.any).length, "player")} keep them`, players: plural(St.players.length, "player") };
   const who = St.players.some(p => p.id === ui.statsWho[gid]) ? ui.statsWho[gid] : "";
   const themes = [(brandT || themeFor(g)).name];
@@ -237,7 +237,7 @@ export function leagueImages(gid, want = "") {
       ${sheets.map(k => tile("gi", `stats:${k.key}`, k.name, `sf-${k.key === "players" ? "player" : k.key}`, picked.includes(`stats:${k.key}`), ` <small>${extraOf[k.key]}</small>`)).join("")}
     </div>
     <div class="card checks gmore" id="opts">
-      ${fold("whose", "Whose sheets", whose(), St.players.map(p => `<label><input type="checkbox" name="sp" value="${esc(p.id)}" ${!who || p.id === who ? "checked" : ""}> ${esc(p.name)} <span class="muted">&nbsp;(${plural(p.played, "round")})</span></label>`).join(""))}
+      ${fold("whose", "Whose sheets", whose(), St.players.map(p => `<label><input type="checkbox" name="sp" value="${esc(p.id)}" ${!who || p.id === who ? "checked" : ""}> ${esc(p.name)} <span class="muted">&nbsp;(${plural(p.played, "day")})</span></label>`).join(""))}
       ${anyX ? `<label><input type="checkbox" name="sx" ${S.statsOnImages() ? "checked" : ""}> Put the extras on the sheets too <span class="muted">&nbsp;(a band at the foot, never in the headline figures)</span></label>` : ""}
     </div>
     ${optsFold(brand, look)}

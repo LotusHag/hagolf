@@ -7,7 +7,7 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firstName, toast, land , roundName, roundPlace} from "../ui.js";
 import { handicapFor, scratchFor, stableford } from "../model.js";
-import { scoreStepper, extrasRows, ptsSoFar, mark } from "../pad.js";
+import { scoreStepper, extrasRows, ptsSoFar, mark, stepped } from "../pad.js";
 import { statTap, statStep, seedStats } from "./extras.js";
 import { dropRound, inviteSheet, pchOf, statsPick } from "./players.js";
 import { formatLabel, liveBoard, pointsHidden } from "./home.js";
@@ -44,11 +44,11 @@ function block(r, c, e, i, h, kinds) {
   const gross = t.gross, toPar = info ? t.gross - t.par : null;
   // with points hidden, the second number is net to par, the way stroke play is counted
   const net = scored && pointsHidden(r), byPts = scored && !net;
-  const vsPar = net ? toPar - t.shots : toPar;
+  const vsPar = net ? toPar - t.shots : toPar, total = byPts ? ptsSoFar(e, info) : null;
   const tally = !entered ? "" : `<span class="ptally">
-      <span class="ptot"><b class="num">${gross}</b><small>strokes</small>${byPts ? `<b class="num">${ptsSoFar(e, info)}</b><small>pts</small>`
+      <span class="ptot"><b class="num">${gross}</b><small>strokes</small>${byPts ? `<b class="num">${total}</b><small>${total === 1 ? "pt" : "pts"}</small>`
         : vsPar !== null ? `<b class="num">${vsPar === 0 ? "E" : vsPar > 0 ? `+${vsPar}` : vsPar}</b><small>${net ? "net" : "to par"}</small>` : ""}</span>
-      ${byPts ? (pts === null ? `<b class="phole gap" aria-hidden="true"></b>` : `<b class="phole num ${pts ? "" : "nil"}">+${pts}</b>`) : ""}</span>`;
+      ${byPts ? (pts === null ? `<b class="phole gap" aria-hidden="true"></b>` : `<b class="phole num ${pts ? "" : "nil"}">${plural(pts, "pt")}</b>`) : ""}</span>`;
   const who = e.role === "team" ? `<small class="members">${esc(r.entries.filter(m => e.members.includes(m.playerId)).map(m => firstName(m.name)).join(" · "))}</small>` : "";
   return `<div class="prow" data-i="${esc(i)}">
     <div class="phead">
@@ -56,7 +56,7 @@ function block(r, c, e, i, h, kinds) {
       ${tally}
     </div>
     ${ro ? `<div class="pscore"><span></span><span class="sval">${mark(v, par)}</span><span></span></div>`
-      : `${scoreStepper(e, esc(i), h, par)}${e.role === "team" ? "" : extrasRows(c, e, esc(i), h, kinds)}`}</div>`;
+      : `${scoreStepper(e, esc(i), h, par, scored && Mo.onPoints(r.format))}${e.role === "team" ? "" : extrasRows(c, e, esc(i), h, kinds)}`}</div>`;
 }
 
 /** The state of a match, in one line, with a concede button for each side on this hole. */
@@ -87,13 +87,13 @@ const CARD_TABLES = new Set(["rounds", "round_entries", "scores", "hole_stats"])
 export const refusedNow = (rid = null) => (!!Y.sync.error && Y.sync.status === "idle")
   || S.unseenRefusals().some(q => !rid || (CARD_TABLES.has(q.table) && String(q.key).split("|")[0] === rid));
 
-/** Synced, waiting, refused or offline: the trust signal on a shared card with one bar of signal. */
+/** Synced, sending, refused or offline: the trust signal on a shared card with one bar of signal. */
 function syncPill(rid) {
   if (!Y.enabled()) return "";
-  const waiting = Object.values(S.dirty()).reduce((n, m) => n + Object.keys(m).length, 0);
+  const waiting = Object.values(S.dirty()).some(m => Object.keys(m).length);
   const off = typeof navigator !== "undefined" && navigator.onLine === false;
   const [cls, word] = off ? ["off", "Offline · saved on phone"] : Y.sync.status === "error" ? ["off", "Not sent yet · saved on phone"]
-    : waiting ? ["wait", `${waiting} waiting`] : refusedNow(rid) ? ["off", "Some changes refused"] : ["ok", "Synced"];
+    : waiting ? ["wait", "Saved on phone · sending"] : refusedNow(rid) ? ["off", "Some changes refused"] : ["ok", "Synced"];
   return `<span class="syncpill ${cls}" data-rid="${esc(rid)}">${word}</span>`;
 }
 /** The pill redrawn in place, easing in only when what it says has changed. */
@@ -114,15 +114,15 @@ export async function bagSheet(r, c, h) {
   const tee = (mine && mine.tee) || r.defaultTee;
   const m = c.tees[tee] && c.tees[tee].metres ? c.tees[tee].metres[h] : null;
   const par = c.par[h];
-  const bag = [...S.bag()].sort((a, b) => (b.carry_m || 0) - (a.carry_m || 0));
+  const u = S.units(), list = S.bag();
   const near = par === 3 ? S.nearestClub(m) : null;
-  const u = S.units();
+  const bag = list.map(x => ({ x, k: S.carryOf(x) })).sort((a, b) => (b.k.carry || 0) - (a.k.carry || 0));
+  const rows = `<div class="bagrows">${bag.map(({ x, k }) => `<div class="bagrow ${near && near.club_id === x.club_id ? "on" : ""}"><b>${esc(S.clubLabel(x, list))}</b>
+        <span class="num">${k.carry ? `${S.lengthIn(k.carry)}` : "–"}<small>${k.total ? ` / ${S.lengthIn(k.total)}` : ""} ${u}</small></span>${x.note ? `<small class="muted">${esc(x.note)}</small>` : ""}</div>`).join("")}</div>
+        ${near ? `<p class="muted small">Nearest carry to the hole: ${esc(S.clubLabel(near, list))}.</p>` : ""}`;
   await sheet({ title: `Hole ${c.first_hole + h} · par ${par}`, lead: m ? `${S.lengthIn(m)} ${u} from the ${tee} tee` : "No length for this hole",
-    body: bag.length ? `<div class="bagrows">${bag.map(x => `<div class="bagrow ${near && near.club_id === x.club_id ? "on" : ""}"><b>${esc(x.club)}</b>
-        <span class="num">${x.carry_m ? `${S.lengthIn(x.carry_m)}` : "–"}<small>${x.total_m ? ` / ${S.lengthIn(x.total_m)}` : ""} ${u}</small></span>${x.note ? `<small class="muted">${esc(x.note)}</small>` : ""}</div>`).join("")}</div>
-        ${near ? `<p class="muted small">Nearest carry to the hole: ${esc(near.club)}.</p>` : ""}`
-      : `<p class="muted">No clubs yet. Note your distances once and they're here on every hole.</p>`,
-    actions: [{ label: bag.length ? "Edit my bag" : "Set up my bag", value: "edit" }, { label: "Close", value: "no", kind: "primary" }] })
+    body: list.length ? rows : `<p class="muted">No clubs yet. Note your distances once and they're here on every hole.</p>`,
+    actions: [{ label: list.length ? "Edit my bag" : "Set up my bag", value: "edit" }, { label: "Close", value: "no", kind: "primary" }] })
     .then(v => { if (v === "edit") go("#bag"); });
 }
 
@@ -165,7 +165,7 @@ function holeGrid(r, c, list, onStrokes, hidePts = false) {
     const pts = h => { const v = e.scores[h]; return hidePts || !info || c.unlisted || v === null ? "" : stableford(Mo.holeStrokes(v, pen[h]), info.par[h], info.strokes[h]); };
     const cells = holes.map(h => S.joinsLate(r, e, h) ? `<td data-h="${h}"></td>`
       : `<td data-h="${h}">${mark(e.scores[h], info ? info.par[h] : c.par[h])}<small class="hgpts num">${pts(h)}</small></td>`).join("");
-    const tot = !x.holes ? "" : `${hidePts ? "" : `<small>${x.pts} pts</small>`}${onStrokes ? `<small>${esc(x.main)}</small>` : ""}`;
+    const tot = !x.holes ? "" : `${hidePts ? "" : `<small>${plural(x.pts, "pt")}</small>`}${onStrokes ? `<small>${esc(x.main)}</small>` : ""}`;
     return `<tr><th class="hgname"><b>${x.place ?? "–"}</b> ${nameHtml(x)}</th>${cells}<td class="hgtot"><b class="num">${x.holes ? x.gross : "–"}</b>${tot}</td></tr>`;
   }).join("");
   return `<div class="hgwrap"><table class="hgrid">${head}${rows}</table></div>`;
@@ -198,7 +198,7 @@ async function menuSheet(r, c, h) {
       ${penaltyTakers(r, h).length ? `<button data-sheet="pen"><span class="lead">${ICONS.plus}<div><div class="name">Penalty strokes on hole ${c.first_hole + h}</div><div class="muted small">For a breach found after the hole</div></div></span><span class="chev">›</span></button>` : ""}
       <button data-sheet="card"><span class="lead">${ICONS.card}<div><div class="name">The whole card</div></div></span><span class="chev">›</span></button>
       <button data-sheet="live"><span class="lead">${ICONS.trophy}<div><div class="name">${r.live ? "Live board is on" : "Show it on a live board"}</div><div class="muted small">For the people at home and the clubhouse screen</div></div></span><span class="chev">›</span></button>
-    </div>${statsPick(r, true)}`, actions: [...(runsCard(r) && !fixtureCard(r) && !r.keptFrom ? [{ label: "Discard this round", value: "drop", kind: "danger" }] : []), { label: "Close", value: "no" }] });
+    </div>${statsPick(r)}`, actions: [...(runsCard(r) && !fixtureCard(r) && !r.keptFrom ? [{ label: "Discard this round", value: "drop", kind: "danger" }] : []), { label: "Close", value: "no" }] });
   if (v === "players") return go(`#players/${r.id}`);
   if (v === "invite") return inviteSheet(r);
   if (v && v.startsWith("stats-")) { S.setCardStats(r, v.slice(6)); return score(r.id, S.holeOf(r)); }
@@ -335,13 +335,10 @@ export function score(rid, hArg) {
     // a row is its golfer, never a row number: another phone's change can reorder the card under the finger
     const e = seatNow(r, b.dataset.i);
     if (!e || S.joinsLate(r, e, h) || !writesSeat(r, e)) return;
-    if (["inc", "dec", "par"].includes(act)) {
-      const par = c.par[h], v = e.scores[h];
-      if (act === "inc") S.setScore(r, e, h, (v === null || v === 0) ? par : Math.min(30, v + 1));
-      else if (act === "dec" && v !== 0) S.setScore(r, e, h, v === null ? par : v - 1);   // one below 1 is a pick-up
-      else if (act === "dec") return;
-      else if (v === null || v === 0) S.setScore(r, e, h, par);
-      else return;
+    if (["inc", "dec", "par", "pickup"].includes(act)) {
+      const par = c.par[h], v = stepped(act, e.scores[h], par);
+      if (v === undefined) return;
+      S.setScore(r, e, h, v);
       if (e.role !== "team") seedStats(r, e, h, c, kinds);
       refresh(e);
       const said = document.getElementById("said");
