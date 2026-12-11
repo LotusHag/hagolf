@@ -1525,6 +1525,11 @@ a.dayl:active { color: var(--green); }
 .dh-wind svg { width: 24px; height: 24px; fill: var(--dh-ink); }
 .dh-mini { width: 92px; height: 148px; border-radius: var(--r-xs); background: var(--dh-panel); padding: 3px; }
 .dh-mini canvas { width: 100%; height: 100%; display: block; }
+.dh-side { display: flex; flex-direction: column; align-items: end; gap: 6px; }
+/* sound on or off, under the map; the waves go and a cross comes when it is off */
+.dh-sound { pointer-events: auto; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-xs); background: var(--dh-panel); color: var(--dh-ink); }
+.dh-sound svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: calc(2px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
+.dh-sound[aria-pressed="true"] .off, .dh-sound[aria-pressed="false"] .on { display: none; }
 .dh-target { align-self: start; font-weight: 400; }
 .dh-label { font-weight: 600; }
 /* the controls are one row of one height: the clubs as one segmented control, then View landing, then Hit */
@@ -1545,6 +1550,13 @@ a.dayl:active { color: var(--green); }
 .dh-mark { position: absolute; top: -8px; bottom: -8px; width: 4px; margin-left: -2px; background: oklch(1 0 0); border-radius: 2px; box-shadow: 0 0 0 2px var(--dh-you-ink); }
 .dh-needle { position: absolute; top: -10px; bottom: -10px; width: 6px; margin-left: -3px; background: var(--dh-flag); border-radius: 3px; box-shadow: 0 0 0 2px oklch(1 0 0); }
 .dh-say { position: absolute; left: -20%; right: -20%; top: -32px; text-align: center; font-weight: 600; color: var(--dh-ink); text-shadow: 0 1px 3px oklch(0 0 0 / 0.8); }
+/* struck: the meter holds where it was stopped and the word for the strike is stamped over it; a pure one lights the
+   white green */
+.dh-struck .dh-say { top: -44px; font: 600 1.75rem var(--fd); animation: dh-stamp 0.13s var(--ease-out); }
+.dh-pure .dh-say { color: oklch(0.9 0.16 140); }
+.dh-pure .dh-zone { background: oklch(0.78 0.17 145); }
+.dh-pure .dh-bar { border-color: oklch(0.85 0.17 145); }
+@keyframes dh-stamp { from { opacity: 0; transform: scale(1.3); } }
 /* help sits under the hole, never over it */
 .dh-tip { position: relative; margin: 8px 0 0; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-s); padding: 9px 36px 9px 12px; font-size: 0.9375rem; line-height: 1.4; }
 .dh-x { position: absolute; right: 2px; top: 2px; width: 32px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font-size: 1.125rem; }

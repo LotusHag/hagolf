@@ -18,11 +18,17 @@ export function plugin(name) {
   return plugins[name];
 }
 
-/** A light tap on a phone that has one; nothing anywhere else. */
-export function haptic() {
+/** A tap on a phone that has one (style LIGHT, MEDIUM or HEAVY); nothing anywhere else. Safari on the web has no vibration. */
+export function haptic(style = "LIGHT") {
   const h = plugin("Haptics");
-  if (h) h.impact({ style: "LIGHT" }).catch(() => {});
-  else if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) { /* not allowed here */ } }
+  if (h) h.impact({ style }).catch(() => {});
+  else if (navigator.vibrate) { try { navigator.vibrate({ LIGHT: 10, MEDIUM: 18, HEAVY: 28 }[style] || 10); } catch (e) { /* not allowed here */ } }
+}
+/** Something went right: the phone's own success pattern, or two short knocks. */
+export function hapticSuccess() {
+  const h = plugin("Haptics");
+  if (h) h.notification({ type: "SUCCESS" }).catch(() => {});
+  else if (navigator.vibrate) { try { navigator.vibrate([18, 70, 18]); } catch (e) { /* not allowed here */ } }
 }
 
 // The screen stays on while a card is being scored or a board is on the wall; the phone lets go when the app is hidden, so it is asked again on return.
