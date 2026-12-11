@@ -1517,7 +1517,7 @@ a.dayl:active { color: var(--green); }
 .dh-nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; margin: 0; text-align: center; color: oklch(0.25 0.03 150); }
 .dh-hud { position: absolute; left: 10px; right: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
 .dh-hud.dh-top { top: 10px; align-items: start; }
-.dh-hud.dh-bottom { bottom: 10px; align-items: end; }
+.dh-hud.dh-bottom { bottom: 10px; flex-direction: column; align-items: stretch; gap: 8px; }
 .dh-stack { display: flex; flex-direction: column; gap: 6px; align-items: start; min-width: 0; }
 .dh-chip { background: var(--dh-panel); border-radius: var(--r-xs); padding: 5px 10px; font-size: 0.875rem; font-weight: 600; color: var(--dh-ink); }
 .dh-chip b { font-family: var(--fd); font-size: 1.375rem; font-weight: 600; margin-right: 5px; }
@@ -1525,14 +1525,18 @@ a.dayl:active { color: var(--green); }
 .dh-wind svg { width: 24px; height: 24px; fill: var(--dh-ink); }
 .dh-mini { width: 92px; height: 148px; border-radius: var(--r-xs); background: var(--dh-panel); padding: 3px; }
 .dh-mini canvas { width: 100%; height: 100%; display: block; }
-.dh-target { font-weight: 400; }
-.dh-clubs { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
-.dh-clubs button { min-height: 40px; padding: 0 12px; border: 1px solid oklch(1 0 0 / 0.14); border-radius: var(--r-xs); background: var(--dh-panel); color: var(--dh-ink); font: 600 0.875rem var(--ft); }
-.dh-clubs button[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); border-color: transparent; }
-.dh-acts { display: flex; flex-direction: column; align-items: end; gap: 6px; }
-.dh-look { pointer-events: auto; min-height: 40px; padding: 0 12px; border: 1px solid oklch(1 0 0 / 0.14); border-radius: var(--r-xs); background: var(--dh-panel); color: var(--dh-ink); font: 600 0.875rem var(--ft); }
+.dh-target { align-self: start; font-weight: 400; }
+.dh-label { font-weight: 600; }
+/* the controls are one row of one height: the clubs as one segmented control, then View landing, then Hit */
+.dh-row { display: flex; gap: 8px; align-items: stretch; pointer-events: auto; }
+.dh-clubs { flex: 1; min-width: 0; display: flex; gap: 3px; padding: 3px; background: var(--dh-panel); border: 1px solid oklch(1 0 0 / 0.14); border-radius: calc(var(--r-s) + 3px); }
+.dh-clubs:empty { visibility: hidden; }
+.dh-clubs button { flex: 1; min-width: 0; min-height: 48px; padding: 0 4px; border: 0; border-radius: var(--r-s); background: none; color: var(--dh-ink2); font: 600 1rem var(--fd); letter-spacing: 0.02em; }
+.dh-clubs button[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); }
+.dh-btn { min-height: 56px; padding: 0 14px; border-radius: calc(var(--r-s) + 3px); font: 600 1rem var(--fd); letter-spacing: 0.02em; }
+.dh-look { border: 1px solid oklch(1 0 0 / 0.14); background: var(--dh-panel); color: var(--dh-ink); }
 .dh-look[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); border-color: transparent; }
-.dh-hit { pointer-events: auto; min-height: 60px; min-width: 104px; border: 0; border-radius: var(--r-s); background: var(--dh-you); color: var(--dh-you-ink); font: 600 1.5rem var(--fd); letter-spacing: 0.02em; }
+.dh-hit { min-width: 96px; border: 0; background: var(--dh-you); color: var(--dh-you-ink); font-size: 1.5rem; }
 .dh-meter { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(560px, 84%); height: 32px; pointer-events: none; }
 .dh-bar { position: absolute; inset: 0; border-radius: 16px; background: var(--dh-panel); border: 2px solid oklch(1 0 0 / 0.8); overflow: hidden; }
 .dh-fill { position: absolute; top: 0; bottom: 0; left: 0; background: linear-gradient(in oklch to right, var(--dh-you), oklch(0.74 0.17 52)); }
@@ -1575,6 +1579,18 @@ a.dayl:active { color: var(--green); }
 .dh-like { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; color: var(--ink2); }
 .dh-like.done { display: block; font-size: 0.875rem; color: var(--ink3); }
 .dh-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+/* full screen: the hole fills the phone with the help line under it, a way out at the top left, and the card and
+   the result below to scroll up to */
+main.bare:has(.dh-full) { display: block; place-items: normal; padding: 0; }
+.dh.dh-full { position: relative; margin: 0; }
+.dh-full .dh-stage { height: calc(100dvh - 7.5rem - var(--sab)); min-height: 360px; border-radius: 0; }
+.dh-full .dh-hud.dh-top { top: calc(10px + var(--sat)); padding-left: 52px; }
+.dh-full .dh-tip { margin: 8px 10px 0; }
+.dh-full .dh-note { margin: 8px 12px 0; }
+.dh-full .dh-field { margin: 4px 12px 0; }
+.dh-close { position: absolute; z-index: 3; top: calc(10px + var(--sat)); left: 10px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: calc(var(--r-s) + 3px); background: var(--dh-panel); color: var(--dh-ink); }
+.dh-close svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: calc(2px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
+.dh-below { max-width: 640px; margin: 0 auto; padding: 16px 16px calc(24px + var(--sab)); }
 .dh-brow .n { flex: none; width: 2.2em; font-family: var(--fd); color: var(--ink3); font-variant-numeric: tabular-nums; }
 .dh-brow.me .t b { font-weight: 700; }
 /* the day's card: a column per hole, grouped by place; a played hole's number opens it */

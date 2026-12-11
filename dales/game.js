@@ -510,13 +510,23 @@ cupMark.renderOrder = 3; scene.add(cupMark);
 const R = 0.042;
 // the ground round the green is drawn this far over the true ground, and the rest can sit a centimetre over it between vertices
 const DET_UP = 0.04, onDrawn = (x, y) => x > detBox[0] && x < detBox[2] && y > detBox[1] && y < detBox[3] ? DET_UP + 0.006 : 0.012;
+// a white ball with dimples all over: rows of them, fewer towards the poles and widened there, so on the sphere they
+// come out even; the same picture is its bump map, so each dimple catches the light
 const ballTex = (() => {
-  const c = document.createElement("canvas"); c.width = 128; c.height = 64; const g = c.getContext("2d");
-  g.fillStyle = "#fff"; g.fillRect(0, 0, 128, 64); g.fillStyle = "#e5483b"; g.fillRect(0, 28, 128, 8);
-  g.fillStyle = "rgba(0,0,0,.08)"; for (let y = 4; y < 64; y += 8) for (let x = (y % 16) / 2; x < 128; x += 8) { g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); }
+  const c = document.createElement("canvas"); c.width = 512; c.height = 256; const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, 512, 256);
+  for (let row = 0; row < 18; row++) {
+    const lat = (row + 0.5) / 18 * Math.PI - Math.PI / 2, k = Math.max(0.12, Math.cos(lat)), n = Math.max(3, Math.round(36 * k)), y = (row + 0.5) / 18 * 256;
+    for (let i = 0; i < n; i++) {
+      const x = (i + (row % 2) * 0.5) / n * 512, gr = g.createRadialGradient(x - 1.5, y - 1.5, 0, x, y, 6);
+      gr.addColorStop(0, "rgb(206,206,200)"); gr.addColorStop(0.75, "rgb(232,232,228)"); gr.addColorStop(1, "rgb(255,255,255)");
+      g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, Math.min(40, 6 / k), 6, 0, 0, 7); g.fill();
+    }
+  }
   return canvasTex(c);
 })();
-const ball = new THREE.Group(), ballSpin = new THREE.Mesh(new THREE.SphereGeometry(R, 24, 16), toon({ map: ballTex }));
+const ballBump = new THREE.CanvasTexture(ballTex.image);
+const ball = new THREE.Group(), ballSpin = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 20), toon({ map: ballTex, bumpMap: ballBump, bumpScale: 0.001 }));
 ballSpin.castShadow = true;
 ball.add(ballSpin, new THREE.Mesh(new THREE.SphereGeometry(R * 1.14, 16, 12), new THREE.MeshBasicMaterial({ color: 0x1b2416, side: THREE.BackSide })));
 scene.add(ball);
@@ -972,7 +982,7 @@ function preview() {
       tmp.scale.setScalar(1); dots.instanceMatrix.needsUpdate = true;
       ring.position.copy(W3(bx + ux * d, by + uy * d, 0.05)); ring.material.color.set(0xffffff);
       const lvl = hole.slope.level;
-      $("target").innerHTML = `<b>${d.toFixed(1)} m</b> putt · ${lvl ? `${["", "gentle", "firm", "steep"][lvl]} slope, the arrows run downhill` : "flat green"}`;
+      $("target").innerHTML = `<b>${d.toFixed(1)} m</b> ${lvl ? `${["", "gentle", "firm", "steep"][lvl]} slope` : "flat green"}`;
     } else {
       // the still-air flight the meter's mark gives, from the ball's ground down onto the target's
       const c = LIBRARY.engine.clubs[club], power = wantPower(), apex = c.apex * (300 + 0.7 * power) / 1000, pts = [];
@@ -983,8 +993,8 @@ function preview() {
       for (let i = 0; i <= n; i++) { const s = 0.6 + (d - 0.6) * i / n; on.push(W3(bx + ux * s, by + uy * s, 0.12)); }
       aimLine = new THREE.Group(); aimLine.add(fatLine(polySegs(pts), arcMat), fatLine(polySegs(on), aimMat)); scene.add(aimLine);
       ring.position.copy(W3(bx + ux * d, by + uy * d, 0.06)); ring.material.color.copy(YOU_L);
-      const hill = Math.abs(rise) >= 0.5 ? ` · ${rise > 0 ? "▲" : "▼"} ${Math.abs(rise).toFixed(1)} m, plays ${Math.round(playsAs())} m` : "";
-      $("target").innerHTML = `<b>${Math.round(d)} m</b> ${CLUB[club]}${hill} · ${Math.round(power / 10)}% · in still air`;
+      const hill = Math.abs(rise) >= 0.5 ? ` · ${rise > 0 ? "▲" : "▼"}${Math.abs(rise).toFixed(0)} m, plays ${Math.round(playsAs())}` : "";
+      $("target").innerHTML = `<b>${Math.round(d)} m</b> ${Math.round(power / 10)}%${hill}`;
     }
   }
   ring.scale.setScalar(putting() ? 0.16 : Math.max(1.2, camera.position.distanceTo(ring.position) * 0.016));
@@ -1027,13 +1037,13 @@ function hud() {
   $("hit").hidden = mode !== "play" || !st || st.over || busy;
   $("hit").textContent = putting() ? "Putt" : "Hit";
   $("look").hidden = $("hit").hidden || putting();
-  $("look").setAttribute("aria-pressed", String(look)); $("look").textContent = look ? "View the ball" : "View landing";
+  $("look").setAttribute("aria-pressed", String(look)); $("look").textContent = look ? "Ball" : "Landing"; $("look").setAttribute("aria-label", look ? "Back to the ball" : "View where it lands");
   $("fieldbar").hidden = mode !== "field";
   if (mode === "field") { s.textContent = `Shot ${stepK}`; $("clubs").innerHTML = ""; return; }
   // while the ball is moving, the status still shows the shot being played: the result waits for the ball
   const v = flight?.before || st;
   if (v.over) { s.innerHTML = `<b>${scoreWord(E.scoreOf(v), hole.par)}</b>${v.holed ? `${v.strokes} shot${v.strokes > 1 ? "s" : ""}` : "after ten"}`; $("clubs").innerHTML = ""; return; }
-  s.innerHTML = `<b>${v.strokes + 1}</b>${m1(E.distMM(v.x, v.y, hole.pin[0], hole.pin[1]))} m · ${lieName(v.lie)}`;
+  s.innerHTML = `Shot <b>${v.strokes + 1}</b>${m1(E.distMM(v.x, v.y, hole.pin[0], hole.pin[1]))} m to go · ${lieName(v.lie)}`;
   $("clubs").innerHTML = busy ? "" : E.clubsFor(hole, st).map(c => `<button type="button" data-club="${c}" aria-pressed="${c === club}">${CLUB[c]}</button>`).join("");
 }
 
@@ -1288,9 +1298,9 @@ const sized = new ResizeObserver(() => {
 const MARKUP = `<div class="dh-stage" data-el="stage">
   <div class="dh-hud dh-top">
     <div class="dh-stack">
-      <div class="dh-chip dh-wind"><svg viewBox="0 0 24 24" data-el="windarrow" aria-hidden="true"><path d="M12 3l6 8h-4v10h-4V11H6z"/></svg><span data-el="windtxt">calm</span></div>
+      <div class="dh-chip dh-label" data-el="label" hidden></div>
       <div class="dh-chip" data-el="status"></div>
-      <div class="dh-chip dh-target" data-el="target" hidden></div>
+      <div class="dh-chip dh-wind"><svg viewBox="0 0 24 24" data-el="windarrow" aria-hidden="true"><path d="M12 3l6 8h-4v10h-4V11H6z"/></svg><span data-el="windtxt">calm</span></div>
     </div>
     <div class="dh-mini"><canvas data-el="mini" aria-label="The whole hole from above"></canvas></div>
   </div>
@@ -1302,8 +1312,12 @@ const MARKUP = `<div class="dh-stage" data-el="stage">
   </div>
   <div class="dh-intro" data-el="intro" hidden><em data-el="introtag"></em><b data-el="introtitle"></b><span data-el="introlevel"></span><span data-el="introsub"></span><button type="button" data-el="introplay">Play</button></div>
   <div class="dh-hud dh-bottom">
-    <div class="dh-clubs" data-el="clubs"></div>
-    <div class="dh-acts"><button type="button" class="dh-look" data-el="look" aria-pressed="false" hidden>View landing</button><button type="button" class="dh-hit" data-el="hit" hidden>Hit</button></div>
+    <div class="dh-chip dh-target" data-el="target" hidden></div>
+    <div class="dh-row">
+      <div class="dh-clubs" data-el="clubs" role="group" aria-label="Club"></div>
+      <button type="button" class="dh-btn dh-look" data-el="look" aria-pressed="false" hidden>Landing</button>
+      <button type="button" class="dh-btn dh-hit" data-el="hit" hidden>Hit</button>
+    </div>
   </div>
 </div>
 <div class="dh-tip" data-el="tip" role="status" hidden><span data-el="tiptext"></span><button type="button" class="dh-x" data-el="tipx" aria-label="Close the tip">×</button><button type="button" class="dh-go" data-el="tipgo" hidden>Play today's round</button></div>
@@ -1323,7 +1337,7 @@ function unmount() {
 }
 
 /**
- * Show a hole in `root`. opts: hole, dale (his round), tag (the opening card's first line), inputs (shots
+ * Show a hole in `root`. opts: hole, dale (his round), label (which hole, over the stage), tag (the opening card's first line), inputs (shots
  * already played: no opening, carry on from there), tips and onTip(key), onShot(inputs, st) after every stroke,
  * onOver(st, inputs) once the last ball has stopped; onNext, with nextLabel and overText, for a button under the hole
  * once it is over (the next of the day's holes). Returns a handle.
@@ -1365,6 +1379,7 @@ export function mountGame(root, o) {
     const b = e.target.closest("[data-step]"); if (b) { stepK = +b.dataset.step; autoplay = false; fieldPanel(); buildField(); hud(); }
   });
 
+  $("label").hidden = !o.label; $("label").textContent = o.label || "";
   hole = o.hole; st = E.start(hole); inputs = []; dale = o.dale; lines = []; friends = []; stepK = 1;
   tipKey = null; look = false;
   flight = null; fly = null; goal = null; drag = null; swing = null; aimKey = ""; mode = "play";

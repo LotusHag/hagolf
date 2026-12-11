@@ -8,7 +8,7 @@ import * as B from "../dales/bot.js";
 import * as H from "../dales/handicap.js";
 import { LIBRARY } from "../dales/library.js";
 import { dateWords, scoreWord } from "../dales/words.js";
-import { page, bind, esc, toast, panel, ordinal, redraw, app } from "../ui.js";
+import { page, bind, esc, toast, panel, ordinal, redraw, app, ICONS } from "../ui.js";
 import { markCls } from "../pad.js";
 
 // ---------------------------------------------------------------- what the phone keeps, per account
@@ -31,6 +31,10 @@ const update = fn => { const s = store(); fn(s); save(s); return s; };
 const localIso = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
 // a round on the wire is one hole's shots on a one-hole day and a list of each hole's on a nine-hole day
 const shotsIn = (n, wire) => E.nest(n, wire).reduce((t, r) => t + r.length, 0);
+// a round or result kept for a day whose holes have since changed (a day remade, as when nine holes began) is forgotten
+function forgetOther(s, day, fp) {
+  if (s.rounds[day] && s.rounds[day].fp !== fp) { delete s.rounds[day]; delete s.results[day]; }
+}
 
 // ---------------------------------------------------------------- talking to the Worker
 
@@ -38,7 +42,7 @@ let asking = null, askedAt = 0;
 /** The player's day as the Worker sees it: today, its keys, the streak and the last 60 days. */
 async function fetchMe() {
   const me = await A.api("/daily/me");
-  update(s => { s.me = { ...me, at: Date.now() }; s.holes[me.today] = { keys: me.keys, fp: me.fp }; });
+  update(s => { s.me = { ...me, at: Date.now() }; s.holes[me.today] = { keys: me.keys, fp: me.fp }; forgetOther(s, me.today, me.fp); });
   return me;
 }
 // the Play row reads what the phone kept and asks again now and then, redrawing Play if anything changed
@@ -76,7 +80,7 @@ async function dayFor(day, s, ask = false) {
   if (!s.holes[day] || ask) {
     try {
       const h = await A.api(`/daily/${day}/hole`);
-      update(t => { t.holes[day] = { keys: h.keys, fp: h.fp, mine: h.mine }; });
+      update(t => { t.holes[day] = { keys: h.keys, fp: h.fp, mine: h.mine }; forgetOther(t, day, h.fp); });
       s = store();
     } catch (e) { if (e.status || !s.holes[day]) throw e; }
   }
@@ -150,8 +154,9 @@ const loadGame = async () => { await loadThree(); return import("../dales/game.j
 // the day on screen: { day, holes, k (the hole shown), kind, rounds (each hole's shots), scores, dales, fp, me, handle, field }
 let cur = null;
 
-function shell(title, sub, below = "") {
-  page(title, `<div class="dh" data-game><div class="dh-stage dh-wait"><p>Fetching the holes…</p></div></div><div data-below>${below}</div>`, { back: "#home", sub, bell: false });
+// the game fills the screen, with nothing of the app's round it but a way out; what's under the hole scrolls up from below
+function shell(title) {
+  page(title, `<div class="dh dh-full"><a class="dh-close" href="#home" aria-label="Close ${esc(title)}">${ICONS.x}</a><div data-game><div class="dh-stage dh-wait"><p>Fetching the holes…</p></div></div></div><div class="dh-below" data-below></div>`, { bare: true });
   bind(onTap);
 }
 const say = (html, below = "") => {
@@ -160,7 +165,6 @@ const say = (html, below = "") => {
   const b = app.querySelector("[data-below]");
   if (b) b.innerHTML = below;
 };
-const setSub = text => { const sub = app.querySelector(".top .sub"); if (sub) sub.textContent = text; };
 
 /** #daily (today), #daily/<day> (a past day, to play again; it never counts). */
 export async function daily(arg) {
@@ -172,14 +176,13 @@ export async function daily(arg) {
 
 async function today() {
   let s = store(), me = s.me && s.me.date === localIso() ? s.me : null;
-  shell("Dale's Daily", me ? dateWords(me.today) : "Today");
+  shell("Dale's Daily");
   try { await sendPending(); me = await fetchMe(); }
   catch (e) {
     if (e.status) return say(esc(e.message));
     if (!me) return say("Dale's Daily needs a connection once a day to fetch the day's holes.");
   }
   if (!app.querySelector("[data-game]") || location.hash !== "#daily") return;
-  setSub(dateWords(me.today));
   s = store();
   const day = me.today;
   let made;
@@ -192,7 +195,7 @@ async function today() {
 }
 
 async function pastDay(day) {
-  shell(dateWords(day), "A past day: practice, it doesn't count");
+  shell(dateWords(day));
   let made;
   try { made = await dayFor(day, store(), true); } catch (e) { return say(esc(e.message), `<p class="center quietlinks"><a href="#daily">Today's round</a></p>`); }
   if (made.stale) return stale();
@@ -230,9 +233,8 @@ function mountHole(k) {
   cur.handle?.destroy();
   const { holes, kind, day, G } = cur, n = holes.length, hole = holes[k], s = store(), counts = kind === "counts", more = k < n - 1 && kind !== "done";
   cur.k = k; cur.field = null;
-  if (n > 1) setSub(`${dateWords(day)} · hole ${k + 1} of ${n}`);
   cur.handle = G.mountGame(root, {
-    hole, dale: cur.dales[k], inputs: counts || kind === "done" ? cur.rounds[k] || [] : [], tag: n > 1 ? `${TAG[kind]} · hole ${k + 1} of ${n}` : TAG[kind],
+    hole, dale: cur.dales[k], label: n > 1 ? `Hole ${k + 1} of ${n} · Par ${hole.par}` : `${dateWords(day)} · Par ${hole.par}`, inputs: counts || kind === "done" ? cur.rounds[k] || [] : [], tag: n > 1 ? `${TAG[kind]} · hole ${k + 1} of ${n}` : TAG[kind],
     tips: s.tips, onTip: t => update(x => { x.tips[t] = 1; }),
     onShot: counts ? (ins, st) => shot(k, ins, st) : null,
     onOver: st => {
