@@ -35,6 +35,13 @@ const shotsIn = (n, wire) => E.nest(n, wire).reduce((t, r) => t + r.length, 0);
 function forgetOther(s, day, fp) {
   if (s.rounds[day] && s.rounds[day].fp !== fp) { delete s.rounds[day]; delete s.results[day]; }
 }
+// a round the server once had (finished and taken, or strokes it took) that it no longer holds was let go, as when a day
+// is reset: forgotten here too, so the day plays afresh. One played offline and not yet sent is kept to send.
+function forgetLetGo(s, day, mine) {
+  const r = s.rounds[day];
+  if (mine || !r || r.refused || !(r.sent || r.posted)) return;
+  delete s.rounds[day]; delete s.results[day];
+}
 
 // ---------------------------------------------------------------- talking to the Worker
 
@@ -42,7 +49,7 @@ let asking = null, askedAt = 0;
 /** The player's day as the Worker sees it: today, its keys, the streak and the last 60 days. */
 async function fetchMe() {
   const me = await A.api("/daily/me");
-  update(s => { s.me = { ...me, at: Date.now() }; s.holes[me.today] = { keys: me.keys, fp: me.fp }; forgetOther(s, me.today, me.fp); });
+  update(s => { s.me = { ...me, at: Date.now() }; s.holes[me.today] = { keys: me.keys, fp: me.fp }; forgetOther(s, me.today, me.fp); forgetLetGo(s, me.today, me.mine); });
   return me;
 }
 // the Play row reads what the phone kept and asks again now and then, redrawing Play if anything changed
@@ -268,7 +275,7 @@ function shot(k, ins, st) {
     if (end) { r.over = true; r.total = E.dayTotal(cur.scores, n); }
   });
   if (!end) {
-    A.api(`/daily/${day}/start`, { inputs: wire }).catch(e => {
+    A.api(`/daily/${day}/start`, { inputs: wire }).then(() => update(s => { if (s.rounds[day]) s.rounds[day].posted = true; })).catch(e => {
       if (e.status === 409 && e.data?.reason === "elsewhere") { toast("This round is already under way on another phone. Carrying on from there.", 5000); update(s => { s.rounds[day].inputs = e.data.inputs; }); daily(); }
     });
     return;

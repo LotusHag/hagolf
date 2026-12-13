@@ -4,7 +4,7 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as Y from "../sync.js";
 import * as F from "../social.js";
-import { page, bind, esc, go, ui, toast, courseBy, courseTitle, fmtDate, sheet, rememberIntent, resumeHash, plural, shareLink, promptSheet, parseHI, hiOk } from "../ui.js";
+import { page, bind, esc, go, ui, toast, firstName, courseBy, courseTitle, fmtDate, sheet, rememberIntent, resumeHash, plural, shareLink, promptSheet, parseHI, hiOk } from "../ui.js";
 import { isMatchFormat } from "../model.js";
 import { formatLabel } from "./home.js";
 import { seatOnEvent } from "./event.js";
@@ -108,7 +108,7 @@ const seatPicker = seats => {
   const free = seats.filter(s => !s.taken && !s.mine);
   if (!free.length) return `<h2>Join this card</h2><p class="muted">Nobody on it is waiting for you to take their seat, so you go on as yourself.</p>
     <button class="btn primary wide" data-act="addme">Add me to the card</button>`;
-  return `<h2>Which one is you?</h2>
+  return `<h2>Are you one of these people?</h2>
   <div class="list">${free.map(s => `<button data-act="seat" data-seat="${esc(s.id)}" data-name="${esc(s.name)}"><div class="name">${esc(s.name)}</div><span class="chev">›</span></button>`).join("")}</div>
   <button class="btn wide" data-act="addme">I'm not on it yet: add me</button>`;
 };
@@ -135,9 +135,14 @@ export async function joinCard(code, pick = null) {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     if (b.dataset.act === "go") return Y.fetchRound(info.round.id).then(() => openCard(info.round.id));
-    takeSeat(code, b.dataset.act === "seat" ? b.dataset.seat : null);
+    if (b.dataset.act !== "seat") return takeSeat(code, null);
+    sureItsMe(b.dataset.name).then(v => v === "yes" ? takeSeat(code, b.dataset.seat) : v === "me" ? takeSeat(code, null) : null);
   });
 }
+
+/** Taking somebody's seat takes their scores on this card, so it is asked once more. */
+const sureItsMe = name => sheet({ title: `Are you ${name}?`, lead: `Their seat and its scores on this card become yours. If you're not ${firstName(name)}, add yourself instead.`,
+  actions: [{ label: `Yes, I'm ${firstName(name)}`, value: "yes", kind: "primary" }, { label: "No, add me as myself", value: "me" }, { label: "Back", value: "no" }] });
 
 async function joinBeforeSignIn(code, pick) {
   page("Join a card", `<p class="muted center">Opening the card…</p>`, { bare: true });

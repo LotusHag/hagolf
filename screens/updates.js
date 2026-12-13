@@ -36,7 +36,7 @@ function textOf(n) {
     case "league_joined": return `<b>${esc(n.payload.name || who)}</b> joined <b>${esc(n.league_name)}</b>`;
     case "league_round": { const k = (n.payload.rounds || []).length; return `${k === 1 ? "A round was" : `${k} rounds were`} added to <b>${esc(n.league_name)}</b>`; }
     case "claim_made": return `<b>${who}</b> took the name <b>${esc(n.payload.name || "?")}</b> in ${esc(n.league_name)}`;
-    case "contact_linked": return `<b>${esc(n.payload.name || who)}</b> is on Hagolf: the rounds you kept are theirs too now`;
+    case "contact_linked": return `<b>${who}</b> took <b>${esc(n.payload.name || "a name")}</b>'s seat${n.whole ? ": the rounds you kept under that name are theirs now" : " on one of your cards"}`;
     case "friends_stats": return "Friends can now see each other's stats. Tap a friend to see theirs.";
     case "friend_request": return `<b>${esc(n.name || who)}</b> wants to be your friend`;
     case "friend_accepted": return `You and <b>${esc(n.name || who)}</b> are friends`;
@@ -58,7 +58,7 @@ export function noteLine(n, compact = false) {
   const key = N.keyOf(n);
   const acts = n.kind === "league_invite" ? `<div class="btnrow"><button class="btn small primary" data-act="join" data-token="${esc(n.token)}" data-key="${esc(key)}">Join</button><button class="btn small" data-act="decline-invite" data-token="${esc(n.token)}" data-key="${esc(key)}">No thanks</button></div>`
     : n.kind === "friend_request" ? `<div class="btnrow"><button class="btn small primary" data-act="accept" data-id="${esc(n.account_id)}" data-key="${esc(key)}">Accept</button><button class="btn small" data-act="decline" data-id="${esc(n.account_id)}" data-key="${esc(key)}">No</button></div>`
-    : n.kind === "contact_linked" ? `<div class="btnrow"><button class="btn small" data-act="not-them" data-contact="${esc(n.contact_id)}" data-name="${esc(firstName(n.payload.name || ""))}" data-key="${esc(key)}">Not ${esc(firstName(n.payload.name || "them"))}</button></div>`
+    : n.kind === "contact_linked" ? `<div class="btnrow"><button class="btn small" data-act="not-them" data-contact="${esc(n.contact_id)}" data-key="${esc(key)}">Undo</button></div>`
     : n.kind === "claim_made" && n.claimant ? `<div class="btnrow"><button class="btn small" data-act="unclaim" data-league="${esc(n.league_id)}" data-id="${esc(n.claimant)}" data-key="${esc(key)}">Undo</button></div>` : "";
   const href = hrefOf(n);
   return `<${href ? "a" : "div"} class="note ${n.seen ? "" : "unread"}" ${href ? `href="${href}" data-act="open" data-key="${esc(key)}"` : ""}>
