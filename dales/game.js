@@ -1,6 +1,7 @@
-// Dale's Daily, drawn: a hole in three.js as a cartoon, the swing meter, the putting view and the field's shots
-// in the air. The engine decides everything; this draws it and turns taps into [club, aim, power]. One renderer lives
-// for the app's life and its canvas moves into whichever screen shows a hole. Needs window.THREE loaded first.
+// Dale's Daily, drawn: a hole in three.js as a cartoon, the swipe that strikes, the green read by its height and the
+// field's shots in the air. The engine decides everything; this draws it and turns a swipe into [club, aim, power]
+// (and spin, from the second engine on). One renderer lives for the app's life and its canvas moves into whichever
+// screen shows a hole. Needs window.THREE loaded first.
 import * as E from "./engine.js";
 import { LIBRARY } from "./library.js";
 import { dateWords, scoreWord } from "./words.js";
@@ -67,14 +68,81 @@ function paintGround(g, h, { shadeCell = 2000, area = null } = {}) {
     }
   }
 }
-function paintGrid(g, h) {
-  for (const l of h.layers.filter(l => l.s === E.GREEN)) {
-    g.save(); polyOn(g, l.pts); g.clip();
-    g.strokeStyle = "rgba(255,255,255,.32)"; g.lineWidth = 35;
-    for (let x = Math.floor(l.bb[0] / 1000) * 1000; x <= l.bb[2]; x += 1000) { g.beginPath(); g.moveTo(x, l.bb[1]); g.lineTo(x, l.bb[3]); g.stroke(); }
-    for (let y = Math.floor(l.bb[1] / 1000) * 1000; y <= l.bb[3]; y += 1000) { g.beginPath(); g.moveTo(l.bb[0], y); g.lineTo(l.bb[2], y); g.stroke(); }
-    g.restore();
+// ------------------------------------------------------------ reading the green: its height as light and dark, a line for
+// every step of fall, and a metre grid; nothing on it moves
+
+// the green's height in mm at a point in mm: the ground, and on the first engine's greens the even tilt it adds on top
+// (a pull of a down the green is a fall of a / roll per mm)
+function greenHeight(h) {
+  const a = h.slope?.a, g = h.engine?.roll || 2800;
+  if (!a || (!a[0] && !a[1])) return (x, y) => E.heightAt(h, x, y);
+  return (x, y) => E.heightAt(h, x, y) - (a[0] * x + a[1] * y) / g;
+}
+const STEPS = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+const oklchOf = css => { const m = /oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(css || ""); return m ? m.slice(1, 4).map(Number) : [0.79, 0.16, 140]; };
+const CELLMM = 250;
+// samples the green's height every 25 cm: what the tint, the lines and the putting readout read
+function readGreen(h) {
+  const Hf = greenHeight(h), greens = h.layers.filter(l => l.s === E.GREEN);
+  if (!greens.length) return null;
+  const bb = greens.reduce((b, l) => [Math.min(b[0], l.bb[0]), Math.min(b[1], l.bb[1]), Math.max(b[2], l.bb[2]), Math.max(b[3], l.bb[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+  const x0 = bb[0] - CELLMM, y0 = bb[1] - CELLMM, nx = Math.ceil((bb[2] - bb[0]) / CELLMM) + 3, ny = Math.ceil((bb[3] - bb[1]) / CELLMM) + 3;
+  const z = new Float64Array(nx * ny), on = new Uint8Array(nx * ny);
+  let lo = Infinity, hi = -Infinity;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = x0 + i * CELLMM, y = y0 + j * CELLMM, k = j * nx + i;
+    z[k] = Hf(x, y);
+    if (greens.some(l => E.surfaceIn([l], null, x, y) === E.GREEN)) { on[k] = 1; lo = Math.min(lo, z[k]); hi = Math.max(hi, z[k]); }
   }
+  const relief = hi - lo, step = STEPS.find(s => relief / s <= 12) || 1000;
+  return { Hf, greens, x0, y0, nx, ny, z, on, lo, hi, relief, step };
+}
+function paintRead(g, h, r) {
+  if (!r) return;
+  const { greens, x0, y0, nx, ny, z, lo, relief, step } = r;
+  const [L, C, Hh] = oklchOf(h.env.colours.green), dark = srgb(`oklch(${L - 0.2} ${C} ${Hh})`), mid = srgb(`oklch(${L - 0.06} ${C} ${Hh})`), light = srgb(`oklch(${Math.min(0.97, L + 0.08)} ${C * 0.85} ${Hh})`);
+  const tc = document.createElement("canvas"); tc.width = nx; tc.height = ny;
+  const tg = tc.getContext("2d"), img = tg.createImageData(nx, ny);
+  for (let k = 0; k < nx * ny; k++) {
+    const t = relief > 1 ? clamp((z[k] - lo) / relief, 0, 1) : 0.5, [a, b, u] = t < 0.5 ? [dark, mid, t * 2] : [mid, light, t * 2 - 1];
+    img.data[k * 4] = (a.r + (b.r - a.r) * u) * 255; img.data[k * 4 + 1] = (a.g + (b.g - a.g) * u) * 255; img.data[k * 4 + 2] = (a.b + (b.b - a.b) * u) * 255; img.data[k * 4 + 3] = 255;
+  }
+  tg.putImageData(img, 0, 0);
+  g.save();
+  g.beginPath(); for (const l of greens) { g.moveTo(l.pts[0], l.pts[1]); for (let i = 2; i < l.pts.length; i += 2) g.lineTo(l.pts[i], l.pts[i + 1]); g.closePath(); }
+  g.clip();
+  g.imageSmoothingEnabled = true;
+  g.drawImage(tc, x0 - CELLMM / 2, y0 - CELLMM / 2, nx * CELLMM, ny * CELLMM);
+  // the metre grid, faint under the lines
+  const gb = [x0, y0, x0 + (nx - 1) * CELLMM, y0 + (ny - 1) * CELLMM];
+  g.strokeStyle = "rgba(255,255,255,.16)"; g.lineWidth = 22; g.beginPath();
+  for (let x = Math.ceil(gb[0] / 1000) * 1000; x <= gb[2]; x += 1000) { g.moveTo(x, gb[1]); g.lineTo(x, gb[3]); }
+  for (let y = Math.ceil(gb[1] / 1000) * 1000; y <= gb[3]; y += 1000) { g.moveTo(gb[0], y); g.lineTo(gb[2], y); }
+  g.stroke();
+  // marching squares: each level's crossings on the cell edges, joined within each cell
+  if (relief >= step) {
+    const thin = new Path2D(), thick = new Path2D(), at = (i, j) => z[j * nx + i];
+    for (let lv = Math.ceil(r.lo / step) * step; lv <= r.hi; lv += step) {
+      const p = Math.round(lv / step) % 4 === 0 ? thick : thin;
+      for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+        const c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], xs = [i, i + 1, i + 1, i], ys = [j, j, j + 1, j + 1], hits = [];
+        for (let e = 0; e < 4; e++) {
+          const a = c[e], b = c[(e + 1) % 4];
+          if ((a < lv) === (b < lv)) continue;
+          const u = (lv - a) / (b - a), n = (e + 1) % 4;
+          hits.push([x0 + (xs[e] + (xs[n] - xs[e]) * u) * CELLMM, y0 + (ys[e] + (ys[n] - ys[e]) * u) * CELLMM]);
+        }
+        for (let q = 0; q + 1 < hits.length; q += 2) { p.moveTo(hits[q][0], hits[q][1]); p.lineTo(hits[q + 1][0], hits[q + 1][1]); }
+      }
+    }
+    g.lineCap = "round";
+    g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 40; g.stroke(thin);
+    g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 75; g.stroke(thick);
+  }
+  g.restore();
+  // the green's edge, so the shading reads as the green and not as light on it
+  g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 60;
+  for (const l of greens) { polyOn(g, l.pts); g.stroke(); }
 }
 
 // ------------------------------------------------------------ the 3D world: metres, x east, y up, z = -north
@@ -487,7 +555,7 @@ function paintPlane(box, kMax, maxPx, paint, seg = 2) {
 // the sea lies this far below the cliff tops; the engine's ball meets it at the ground's height, the eye sees it fall
 const SEA_Y = -10;
 let seaAt = () => false;
-let detBox = [0, 0, 0, 0], terrain = [], world = null, base = null, gridMesh = null, slopeArrows = null, slopeBase = [];
+let detBox = [0, 0, 0, 0], terrain = [], world = null, base = null, readMesh = null, greenRead = null;
 const flag = new THREE.Group();
 {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.3 + CUP_D, 8).translate(0, 1.15 - CUP_D / 2, 0), toon({ color: lin("#f6f6ef") }));
@@ -605,26 +673,18 @@ function buildWorld(h) {
   det.geo.translate(0, DET_UP, 0); detBox = box.map(v => v / 1000);
   const detMesh = new THREE.Mesh(det.geo, groundMaterial(canvasTex(det.canvas), det.pw / 2.5, det.ph / 2.5)); detMesh.receiveShadow = true;
   detMesh.material.polygonOffset = true; detMesh.material.polygonOffsetFactor = -2; detMesh.material.polygonOffsetUnits = -2;
-  const grid = paintPlane(box, 60, 2048, g => paintGrid(g, h), 0.5);
-  grid.geo.translate(0, DET_UP + 0.005, 0);
-  gridMesh = new THREE.Mesh(grid.geo, new THREE.MeshBasicMaterial({ map: canvasTex(grid.canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-  gridMesh.material.onBeforeCompile = sh => cutCup(sh);
-  gridMesh.renderOrder = 2;
-  world.add(baseMesh, detMesh, gridMesh);
+  greenRead = readGreen(h);
+  const read = paintPlane(box, 80, 2048, g => paintRead(g, h, greenRead), 0.5);
+  read.geo.translate(0, DET_UP + 0.005, 0);
+  readMesh = new THREE.Mesh(read.geo, new THREE.MeshLambertMaterial({ map: canvasTex(read.canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  readMesh.material.onBeforeCompile = sh => cutCup(sh);
+  readMesh.renderOrder = 2; readMesh.visible = false;
+  world.add(baseMesh, detMesh, readMesh);
   terrain = [baseMesh, detMesh];
   for (const l of h.layers.filter(l => l.s === E.WATER)) {
     const sh = new THREE.Shape(); for (let i = 0; i < l.pts.length; i += 2) sh[i ? "lineTo" : "moveTo"](l.pts[i] / 1000, l.pts[i + 1] / 1000);
     const w = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, 0.05 + E.heightAt(h, l.pts[0], l.pts[1]) / 1000, 0), new THREE.MeshPhongMaterial({ color: lin("#3f9fd8"), specular: 0xbfe4ff, shininess: 70, normalMap: ripples, normalScale: new THREE.Vector2(0.5, 0.5), transparent: true, opacity: 0.9 }));
     w.receiveShadow = true; world.add(w);
-  }
-  // slope arrows that drift downhill, shown only when putting
-  slopeArrows = null; slopeBase = [];
-  if (h.slope.level) {
-    const greens = h.layers.filter(l => l.s === E.GREEN);
-    for (let x = gb[0]; x <= gb[2]; x += 1500) for (let y = gb[1]; y <= gb[3]; y += 1500) if (greens.some(l => E.surfaceIn([l], null, Math.round(x), Math.round(y)) === E.GREEN)) slopeBase.push([x / 1000, y / 1000]);
-    const s = new THREE.Shape(); s.moveTo(0, 0.18); s.lineTo(0.13, -0.04); s.lineTo(0.05, -0.02); s.lineTo(0.05, -0.16); s.lineTo(-0.05, -0.16); s.lineTo(-0.05, -0.02); s.lineTo(-0.13, -0.04);
-    slopeArrows = new THREE.InstancedMesh(new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }), Math.max(1, slopeBase.length));
-    slopeArrows.renderOrder = 3; slopeArrows.frustumCulled = false; world.add(slopeArrows);
   }
   const trees = h.trees.map(([x, y, r, ht]) => [x / 1000, y / 1000, r / 1000, ht / 1000]);
   // trees past the hole's edge, for the eye only: the engine never reaches them. [share kept %, radius, its spread, height, its spread]
