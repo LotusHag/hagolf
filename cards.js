@@ -2,7 +2,7 @@
 import { Fig, MARGIN, drawMark, section, scoreGlyph, glyphLegend, outcomeBar, on, caps, kicker, headerRule, house, isPhone, PHONE_W,
   brandNow, logoFit, drawLogo, cornerIn, drawCorner } from "./draw.js";
 import { heading, headingIn, panel, bigIn, inchAxes, blockAxes } from "./sheet.js";
-import { fmtToPar, fmtSigned, fmtHcp, fmtIndex, fileSlug, fix, statReadings, STRIP_KEYS, NO_SCORE } from "./model.js";
+import { fmtToPar, fmtSigned, fmtHcp, fmtIndex, fileSlug, fix, statReadings, STRIP_KEYS, NO_SCORE, pickupNote } from "./model.js";
 
 const sum = xs => xs.reduce((a, b) => a + b, 0);
 const plural = (n, s = "s") => n === 1 ? "" : s;
@@ -23,7 +23,7 @@ export function story(M, p, { extras = true } = {}) {
   }
   if (p.filled.some(Boolean)) {
     const blank = [...Array(n).keys()].filter(h => p.filled[h]).map(h => L[h]);
-    out.push(`No score on hole${plural(blank.length)} ${blank.join(", ")}: ${NO_SCORE} strokes count there.`);
+    out.push(`No score on hole${plural(blank.length)} ${blank.join(", ")}: ${pickupNote(M) ? `it counts ${pickupNote(M)}` : `${NO_SCORE} strokes count there`}.`);
   }
   if (played.length) {
     const best = played.reduce((a, h) => vs[h] < vs[a] ? h : a);
@@ -390,7 +390,7 @@ export function renderCard(M, p, T, { extras = false } = {}) {
   glyphLegend(axs, LX + 0.3, 5.0, n <= 9 ? 0.4 : 0.5, 7.5);
   let note = mp ? "hole: W won, H halved, L lost  ·  match: holes up (+) or down (−) after it" : "strokes = handicap strokes received on that hole";
   if (p.penalty_total) note = "amber +n = penalty strokes, counted in the score  ·  " + note;
-  if (p.filled.some(Boolean)) note = `a hole with no score counts ${NO_SCORE}  ·  ` + note;
+  if (p.filled.some(Boolean)) note = `a hole with no score counts ${pickupNote(M) || NO_SCORE}  ·  ` + note;
   if (p.skipped.some(Boolean)) note = "– = not played (joined late)  ·  " + note;
   axs.text(xmax, 5.0, note, { size: 7.5, color: T.INK_3, ha: "right", va: "center" });
 
@@ -606,7 +606,7 @@ function phoneCard(M, p, T, { extras }) {
   }, 0.06);
   const notes = [];
   if (p.skipped.some(Boolean)) notes.push("– = not played (joined late)");
-  if (p.filled.some(Boolean)) notes.push(`a hole with no score counts ${NO_SCORE}`);
+  if (p.filled.some(Boolean)) notes.push(`a hole with no score counts ${pickupNote(M) || NO_SCORE}`);
   if (p.penalty_total) notes.push("amber +n = penalty strokes, counted in the score");
   notes.push(mp ? "hole: W won, H halved, L lost; match: holes up (+) or down (−) after it" : "strokes = handicap strokes received on that hole");
   const noteLines = notes.flatMap(s => probe.wrap(s, W, 9.5));

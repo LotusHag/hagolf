@@ -217,7 +217,7 @@ const TABLES = {
       created: g.created || null, formats: S.cleanFormats(g.formats), layout: g.layout || null, major_elo: g.majorElo || null, theme: g.theme || null, icon: g.icon || null, brand: g.brand || null, deleted: !!g.deleted, updated_at: g.updated_at, device_id: dev() })),
     apply: r => lww(S.state.leagues, g => g.id === r.id, { id: r.id, owner: r.owner_account || null, name: r.name, bestN: r.best_n || 0, seasonStart: r.season_start || null, createdBy: r.created_by, created: r.created, formats: S.cleanFormats(r.formats), layout: r.layout || null, majorElo: decoded(r.major_elo) || null, theme: r.theme || null, icon: r.icon || null, brand: r.brand || null,
       visibility: r.visibility || "private", token: r.token || null, showHandicaps: r.show_handicaps !== false && r.show_handicaps !== 0, showGolfers: !!r.show_golfers, membersOnly: !!r.members_only,
-      siteUrl: r.site_url || null, siteWord: r.site_word || null, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
+      siteUrl: r.site_url || null, siteWord: r.site_word || null, sitePickup: r.site_pickup || null, deleted: !!r.deleted, updated_at: iso(r.updated_at), dev: r.device_id }, r),
   },
   league_rounds: {
     collect: keys => S.state.leagueRounds.filter(x => keys.has(`${x.league_id}|${x.round_id}`)).map(x => ({ league_id: x.league_id, round_id: x.round_id,

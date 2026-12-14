@@ -318,6 +318,26 @@ export function scratchFor(courseIn, entry, defaultTee) {
 /** The strokes a hole counts: a pick-up (0) counts NO_SCORE, and penalties land on top either way. */
 export const holeStrokes = (v, pen = 0) => (v || NO_SCORE) + pen;
 
+function totalsOf(sc, par, strokes, nr) {
+  const nets = sc.map((s, h) => s === null ? null : s - strokes[h]);
+  const hpts = sc.map((s, h) => s === null ? 0 : stableford(s, par[h], strokes[h]));
+  const deltas = sc.map((s, h) => s === null ? null : s - par[h]);
+  return { scores: sc, deltas, nets, hpts, pts: sum(hpts), gross: nr ? null : sum(sc), topar: nr ? null : sum(sc) - sum(par),
+    net: nr ? null : sum(nets), counts: [0, 1, 2, 3].map(k => deltas.filter(d => d !== null && outcome(d) === k).length) };
+}
+
+/** What a hole with no score counts under a society's pickup rule, as a card says it; null when it counts NO_SCORE. */
+export const pickupNote = M => M.pickup === "flight" ? "net double bogey, or 1 more than the worst score on the card if that is higher" : null;
+
+// A society's pickup rule (round.pickup "flight", Golf Goons Rule M2.3): penalties still land on top.
+function pickupsOnFlight(players, n) {
+  for (let h = 0; h < n; h++) {
+    const worst = Math.max(...players.filter(p => !p.filled[h] && p.scores[h] !== null).map(p => p.scores[h]));
+    for (const p of players.filter(p => p.filled[h])) p.scores[h] = Math.max(p.par[h] + 2 + p.strokes[h], worst + 1) + p.penalty[h];
+  }
+  for (const p of players) if (p.filled.some(Boolean)) Object.assign(p, totalsOf(p.scores, p.par, p.strokes, p.nr));
+}
+
 /** The penalty strokes on each of `n` holes, from a card's penalties ({hole: 1-based, strokes}). */
 export function penaltyStrokes(penalties, n) {
   const pen = new Array(n).fill(0);
@@ -378,7 +398,7 @@ export function compute(courseIn, round) {
   const M = {
     name: String(round.name || "Round"), date: round.date || null, format, course, defaultTee, allowance, n, si,
     labels: course.labels, par: course.tees[defaultTee].par, course_par: course.tees[defaultTee].par_total,
-    segments: countbackSegments(n), unfinished: [],
+    segments: countbackSegments(n), unfinished: [], pickup: round.pickup === "flight" ? "flight" : null,
   };
   const entries = round.entries || [];
   const teesUsed = new Set(entries.map(p => p.tee || defaultTee));
@@ -449,12 +469,8 @@ export function compute(courseIn, round) {
     const filled = scores.map((s, h) => !skipped[h] && (s === null || s === 0));
     const sc = scores.map((s, h) => skipped[h] ? null : holeStrokes(s, pen[h]));
     const strokes = strokesPerHole(ph, si);
-    const nets = sc.map((s, h) => s === null ? null : s - strokes[h]);
-    const hpts = sc.map((s, h) => s === null ? 0 : stableford(s, par[h], strokes[h]));
-    const deltas = sc.map((s, h) => s === null ? null : s - par[h]);
     const nr = skipped.some(Boolean);  // only a late start leaves a card without a gross now
     const played = sc.filter(x => x !== null).length;
-    const counts = [0, 1, 2, 3].map(k => deltas.filter(d => d !== null && outcome(d) === k).length);
     // The extras hang off the strokes actually played, which is the raw score: a hole picked up or never
     // entered was not holed out, and the penalty strokes added on top of a card were never struck at all.
     const rawStats = Array.isArray(p.stats) ? p.stats : [];
@@ -463,12 +479,11 @@ export function compute(courseIn, round) {
       name, hi, ch, ph, ch_override: override, tee, par, gender, id: p.id ?? null, from_hole: fromHole, skipped, group: p.group || 1,
       start_hole: start,  // the hole they teed off on, 0-based in card order
       raw_scores: scores, penalty: pen, penalties: pens, penalty_total: sum(pen), picked, filled, nr,
-      holes_played: played, scores: sc, deltas,
-      gross: nr ? null : sum(sc), topar: nr ? null : sum(sc) - sum(par),
-      strokes, nets, net: nr ? null : sum(nets), hpts, pts: sum(hpts), counts,
-      stats: holeStats, statline: statSummary(holeStats),
+      holes_played: played, strokes, stats: holeStats, statline: statSummary(holeStats),
+      ...totalsOf(sc, par, strokes, nr),
     });
   }
+  if (M.pickup) pickupsOnFlight(players, n);
   M.players = players;
   M.field = players.length;
   M.stats_on = players.some(p => p.statline.any);   // nothing about the extras is drawn when nobody kept any
@@ -1814,7 +1829,7 @@ export function buildRound(P, r, entriesIn, scoresIn, course, final = true) {
       memberSeats: e.role === "team" ? seatsOf(e.memberIds, entriesIn) : null };
   });
   // a scramble team scores and its members do not, the way the app reads its own cards
-  const M = Object.assign(computeLeaving(course, { format: r.format || "stableford", name: r.name, date: r.date, defaultTee: r.defaultTee, allowance: r.allowance || 100, final, net: !!r.net,
+  const M = Object.assign(computeLeaving(course, { format: r.format || "stableford", name: r.name, date: r.date, defaultTee: r.defaultTee, allowance: r.allowance || 100, final, net: !!r.net, pickup: r.pickup || null,
     entries: entries.filter(e => e.role !== "member") }), { id: r.id });
   // a board that keeps handicaps off sends no index, so the server says why it could not give a course handicap
   for (const x of M.left) { const e = entriesIn.find(y => y.id === x.id && y.noHandicap); if (e) x.why = `${x.name}: ${e.noHandicap}`; }
