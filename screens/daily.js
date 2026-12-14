@@ -8,7 +8,7 @@ import * as B from "../dales/bot.js";
 import * as H from "../dales/handicap.js";
 import { LIBRARY } from "../dales/library.js";
 import { dateWords, scoreWord } from "../dales/words.js";
-import { page, bind, esc, toast, panel, ordinal, redraw, app, ICONS } from "../ui.js";
+import { page, bind, esc, toast, panel, ordinal, redraw, app, ICONS, subtabs } from "../ui.js";
 import { markCls } from "../pad.js";
 
 // ---------------------------------------------------------------- what the phone keeps, per account
@@ -97,32 +97,11 @@ async function dayFor(day, s, ask = false) {
 
 // ---------------------------------------------------------------- words
 
-const LINES = {
-  win: ["Fair play. Don't tell anyone at the club.", "Lucky bounce, but I'll allow it.", "You've been practising. I can tell."],
-  lose: ["Steady does it. That's the whole secret, that and the towel.", "Bad luck. Same time tomorrow?", "Close. Closer than my brother-in-law ever gets."],
-  halve: ["Halved. Like a proper Tuesday.", "Level. I'll buy if you will."],
-  ace: ["In one? Right. I'm going home."],
-  ten: ["Happens to all of us. Mostly to me, if I'm honest."],
-  shocker: ["We don't talk about today."],
-  woods: ["Trees are ninety percent air. Except that one.", "Chip out sideways. My dad's only advice."],
-  away: ["The sea doesn't give them back. I've checked.", "Wind off the water. Club down and keep it low.", "It's a dry heat. Mostly my mouth.", "Out there it runs forever. So did I, after that three-putt."],
-};
-function daleSays(day, mine, dale, shocker, n) {
-  const key = n === 1 && mine === 1 ? "ace" : n === 1 && mine === H.TEN_PLUS ? "ten" : shocker && dale > mine ? "shocker" : mine < dale ? "win" : mine > dale ? "lose" : "halve";
-  const pool = [...LINES[key], ...(key === "win" || key === "lose" ? [...LINES.woods, ...(n > 1 ? LINES.away : [])] : [])];
-  return pool[E.hash32(day, key.length) % pool.length];
-}
 const shown = (s, n = 1) => n === 1 && s === H.TEN_PLUS ? "10+" : String(s);
 // a day's total against its par: "Level par", "3 over", "2 under"
 const toParWords = (s, par) => s === par ? "Level par" : s > par ? `${s - par} over` : `${par - s} under`;
 const scoreVar = (s, par) => s === H.TEN_PLUS ? "--line2" : s - par <= -2 ? "--sc-eagle" : s - par === -1 ? "--sc-birdie" : s - par === 0 ? "--sc-par" : s - par === 1 ? "--sc-bogey" : s - par === 2 ? "--sc-double" : "--sc-triple";
 const envName = h => LIBRARY.envs.find(e => e.id === h.env.id).name;
-// when the day's numbers become final, in the phone's own clock
-function closesWords(ms) {
-  const t = new Date(ms), today = new Date(), days = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 864e5);
-  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return days <= 0 ? `at ${time}` : days === 1 ? `at ${time} tomorrow` : `on ${dateWords(Math.floor(ms / 864e5))}`;
-}
 
 // ---------------------------------------------------------------- the Play row
 
@@ -317,24 +296,23 @@ function below() {
   }
   const par = holes.reduce((t, h) => t + h.par, 0), dale = dales.reduce((t, d) => t + d.score, 0);
   const mine = res ? res.score : E.dayTotal(cur.scores, n), word = x => n === 1 ? scoreWord(x, par) : toParWords(x, par);
-  const vs = `<div class="dh-vs"><div><b class="you">${shown(mine, n)}</b><span>You · ${esc(word(mine))}</span></div><div><b>${shown(dale, n)}</b><span>Dale · ${esc(word(dale))}</span></div></div>`;
-  const quote = `<p class="dh-quote">Dale: “${esc(daleSays(day, mine, dale, n === 1 && dales[0].shocker, n))}”</p>`;
-  let place = "", dd = "", bars = "";
+  // four figures in a row, each a number and a word: you, Dale, your place, your DD
+  const stat = (label, value, sub, cls = "") => `<div class="${cls}"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
+  let stats = stat("You", shown(mine, n), esc(word(mine)), "you") + stat("Dale", shown(dale, n), esc(word(dale))), note = "", bars = "";
   if (res) {
-    const better = res.median !== null ? res.median - res.score : null;
-    place = `<p class="dh-place">${res.tied ? "Tied " : ""}${ordinal(res.place)} of ${res.of.toLocaleString("en")}${better ? ` · ${Math.abs(better)} ${better > 0 ? "better" : "worse"} than the field` : res.of > 1 ? " · level with the field" : ""}</p>`;
     const d = res.dh;
-    dd = d.after === null ? `<p class="dh-dh">DD counts once the day closes ${esc(closesWords(d.closes))}</p>`
-      : `<p class="dh-dh">DD ${d.before === null ? "" : `${esc(H.showDH(d.before))} → `}<b>${esc(H.showDH(d.after))}</b>${d.provisional ? ` · counts ${esc(closesWords(d.closes))}` : ""}</p>`;
+    stats += stat("Place", `${res.tied ? "=" : ""}${esc(ordinal(res.place))}`, `of ${res.of.toLocaleString("en")}`)
+      + stat("DD", esc(H.showDH(d.after)), d.after === null || d.provisional ? "at the close" : d.before === null ? "" : `was ${esc(H.showDH(d.before))}`);
     bars = histogram(res.counts, res.score, dale, par, n);
-  } else if (round?.refused) place = `<p class="dh-place">${esc(round.refused)}</p>`;
-  else if (round?.over && !round.sent) place = `<p class="dh-place">Kept on this phone; it goes to the server once there's a connection.</p>`;
-  const these = n === 1 ? "this hole" : "today's holes";
-  const liked = res ? (res.liked === null || res.liked === undefined
-    ? `<div class="dh-like"><span>Like ${these}?</span><button class="btn small" data-act="like" data-v="1">Yes</button><button class="btn small" data-act="like" data-v="0">Not really</button></div>`
-    : `<p class="dh-like done">${res.liked ? `You liked ${these}.` : "Noted: not one of your favourites."}</p>`) : "";
-  const acts = `<div class="dh-acts">${res ? `<button class="btn small primary" data-act="share">Share</button><button class="btn small" data-act="field">${cur.field?.on ? "Back to the hole" : n > 1 ? `Field's shots, hole ${cur.k + 1}` : "Field's shots"}</button>` : ""}<button class="btn small" data-act="again">Play ${n > 1 ? "them" : "it"} again</button></div>`;
-  el.innerHTML = `${panel("flag", day === cur.me?.today ? "Today" : dateWords(day), `${vs}${quote}${place}${dd}${bars}${card}${liked}${acts}`)}
+  } else if (round?.refused) note = `<p class="dh-note">${esc(round.refused)}</p>`;
+  else if (round?.over && !round.sent) note = `<p class="dh-note">Kept on this phone until there's a connection.</p>`;
+  // the small things are icons in the heading: like, not for me, share
+  const ib = (act, icon, label, extra = "") => `<button type="button" class="dh-ib" data-act="${act}" aria-label="${label}" title="${label}"${extra}>${ICONS[icon]}</button>`;
+  const lk = res?.liked, set = lk === null || lk === undefined ? "" : " disabled", end = res ? `<span class="dh-ibs">${ib("like", "thumbup", "I like these holes", ` data-v="1" aria-pressed="${lk === 1 || lk === true}"${set}`)}${ib("like", "thumbdown", "Not for me", ` data-v="0" aria-pressed="${lk === 0 || lk === false}"${set}`)}${ib("share", "share", "Share")}</span>` : "";
+  // what to do next: one joined bar of equal halves
+  const seg = (act, icon, label) => `<button type="button" data-act="${act}">${ICONS[icon]}<span>${label}</span></button>`;
+  const acts = `<div class="dh-next">${res ? seg("field", "users", cur.field?.on ? "Back to the hole" : n > 1 ? `Field's shots · ${cur.k + 1}` : "Field's shots") : ""}${seg("again", "loop", "Play again")}</div>`;
+  el.innerHTML = `${panel("flag", day === cur.me?.today ? "Today" : dateWords(day), `<div class="dh-stats">${stats}</div>${note}${bars}${card}${acts}`, end)}
     <div data-board></div>${others}`;
   if (res) board(day, n);
 }
@@ -354,19 +332,51 @@ function histogram(counts, mine, dale, par, n) {
   return `<div class="dh-hist" aria-label="How everyone scored">${html}</div>`;
 }
 
+// the boards under a played day: Today (everyone who finished it, with Dale) and All time (wins, a tie at the top
+// counting for each, with the DD index and where it has been over 60 days). A friend carries the friend mark.
 async function board(day, n) {
   const el = app.querySelector("[data-board]");
   if (!el) return;
+  const tab = cur.boardTab || "today";
   try {
-    const b = await A.api(`/daily/${day}/board`);
+    const key = tab === "today" ? `/daily/${day}/board` : "/daily/standings";
+    cur.boards = cur.boards || {};
+    const b = cur.boards[key] || (cur.boards[key] = await A.api(key));
     if (!cur || cur.day !== day || !el.isConnected) return;
-    const rows = [...b.people.map(p => ({ ...p })), { name: "Dale", dale: true, score: b.dale.score, dh: b.dale.dh }].sort((x, y) => x.score - y.score);
-    if (rows.length < 3) { el.innerHTML = ""; return; }   // you and Dale are already above
-    el.innerHTML = panel("friend", "Friends and society", `<div class="rows">${rows.map(r => {
-      const place = 1 + rows.filter(o => o.score < r.score).length, tied = rows.filter(o => o.score === r.score).length > 1;
-      return `<div class="hrow dh-brow${r.you ? " me" : ""}"><span class="n">${tied ? "=" : ""}${place}</span><span class="t"><b>${esc(r.you ? "You" : r.name)}</b><span>${r.dh === null || r.dh === undefined ? "DD —" : `DD ${esc(H.showDH(r.dh))}`}</span></span><span class="v">${shown(r.score, n)}</span></div>`;
-    }).join("")}</div>`);
+    const tabs = subtabs([["today", "Today"], ["all", "All time"]].map(([t, l]) => `<button type="button" data-act="btab" data-t="${t}" class="${t === tab ? "on" : ""}" aria-pressed="${t === tab}">${l}</button>`).join(""), true);
+    el.innerHTML = panel("friend", "Leaderboard", `${tabs}<div class="dh-bhead" aria-hidden="true"><span>DD</span><span>${tab === "today" ? "Score" : "Wins"}</span></div><div class="rows">${tab === "today" ? todayRows(b, n) : allRows(b)}</div>`);
   } catch (e) { el.innerHTML = ""; }
+}
+
+const friendMark = p => p.friend ? `<span class="dh-fr" role="img" aria-label="Friend" title="Friend">${ICONS.friend}</span>` : "";
+// a row on one line: place, name (with the friend mark), what goes in the middle, DD, the figure
+const brow = (r, place, tied, mid, value, gap) => `${gap ? `<div class="dh-gap" aria-hidden="true">···</div>` : ""}<div class="hrow dh-brow${r.you ? " me" : ""}${r.dale ? " dale" : ""}"><span class="n">${place === null ? "" : `${tied ? "=" : ""}${place}`}</span><span class="t"><b>${esc(r.you ? "You" : r.name)}</b>${friendMark(r)}</span>${mid}<span class="dd" aria-label="DD">${esc(H.showDH(r.dh))}</span>${value}</div>`;
+
+function todayRows(b, n) {
+  // the server places each player among the players; Dale goes in among them by his score
+  const ds = b.dale.score, rows = b.people.map(p => ({ ...p, place: p.place + (ds < p.score ? 1 : 0), tied: p.tied || ds === p.score }));
+  const dale = { name: "Dale", dale: true, score: ds, dh: b.dale.dh, place: 1 + b.people.filter(p => p.score < ds).length, tied: b.people.some(p => p.score === ds) };
+  const all = [...rows, dale].sort((x, y) => x.score - y.score || x.place - y.place);
+  return all.map((r, i) => brow(r, r.place, r.tied, "", `<span class="v">${shown(r.score, n)}</span>`, i && r.place - all[i - 1].place > 1 && r.score !== all[i - 1].score && all[i - 1].place >= 50)).join("");
+}
+
+function allRows(b) {
+  const rows = b.people.map((p, i) => brow(p, p.place, b.people.some(o => o !== p && o.place === p.place),
+    ddSpark(p.series), `<span class="v">${p.wins}</span>`,
+    i && p.place - b.people[i - 1].place > 1 && b.people[i - 1].place >= 50)).join("");
+  const dale = brow({ name: "Dale", dale: true, dh: b.dale.dh }, null, false, ddSpark(b.dale.series), `<span class="v">–</span>`);
+  return rows + dale;
+}
+
+// the DD index over its counted days (up to 60), lower (better) drawn higher; green when it came down, red when it went up
+function ddSpark(series) {
+  if (!series || series.length < 2) return `<span class="dh-spark"></span>`;
+  const W = 64, H = 22, last = series.length - 1, vs = series.map(s => s[1]);
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  if (hi - lo < 1) { const mid = (hi + lo) / 2; lo = mid - 0.5; hi = mid + 0.5; }
+  const d = series.map(([, v], i) => `${i ? "L" : "M"}${(2 + (i / last) * (W - 4)).toFixed(1)},${(2 + ((v - lo) / (hi - lo)) * (H - 4)).toFixed(1)}`).join(" ");
+  const tone = vs.at(-1) < vs[0] - 0.05 ? " up" : vs.at(-1) > vs[0] + 0.05 ? " down" : "";
+  return `<svg class="tspark dh-spark${tone}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}"></path></svg>`;
 }
 
 function pastList(s) {
@@ -387,6 +397,7 @@ async function onTap(ev) {
     return;
   }
   const { day, holes } = cur, n = holes.length, hole = holes[cur.k];
+  if (act === "btab") { cur.boardTab = b.dataset.t; board(day, n); return; }
   if (act === "hole") { mountHole(+b.dataset.k); return; }
   if (act === "again") {
     cur.kind = day === cur.me?.today ? "replay" : "past"; cur.scores = [];

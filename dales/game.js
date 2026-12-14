@@ -1104,7 +1104,9 @@ function aimFor(power) {
   }
   return a;
 }
-const resetShape = () => { shape = { spin: 2, high: 1 }; };
+const resetShape = () => { shape = { spin: 2, high: 1 }; shapeOpen = false; };
+// whether the shaping picker is open over the small ball; it shuts when the swing starts
+let shapeOpen = false;
 function setShape(ds, dh) {
   if (!aiming() || swing || !shapes()) return;
   shape = { spin: clamp(shape.spin + ds, 0, 4), high: heights() ? clamp(shape.high + dh, 0, 2) : 1 };
@@ -1119,7 +1121,7 @@ function startSwing() {
   // a longer shot takes longer to reach its mark, so short ones move slowly
   const reach = putt ? clamp(0.8 + tgt * 0.06, 0.8, 2.2) : 0.65 + 0.75 * want / 1000;
   swing = { putt, phase: "up", t0: performance.now(), x: 0, speed: Math.max(0.1, mark / reach), power: 0, want, aim: aimFor(want) };
-  hideMeter(); $("meter").hidden = false; $("mzone").hidden = putt;
+  shapeOpen = false; hideMeter(); $("meter").hidden = false; $("mzone").hidden = putt;
   $("mmark").style.left = `${mark * 100}%`;
   $("msay").textContent = putt ? "Tap on the mark" : "Tap on the mark for power";
   stepSwing(performance.now()); hud(); wake();
@@ -1231,7 +1233,7 @@ function hit(input, note) {
     if (st.holed) callout(scoreWord(st.strokes, hole.par), `In the hole · ${st.strokes} shot${st.strokes > 1 ? "s" : ""}`);
     else if (s.penalty) callout("Penalty", sea ? "In the sea · dropped where it went over" : "Water or lost · dropped where it went in");
     // on the green the putt's line is the picture, and the cards already say where the ball is
-    else if (st.lie !== E.GREEN) callout(`${CLUB[input[0]]} · ${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m`, `${lieName(st.lie)} · ${left} m to the pin`);
+    else if (st.lie !== E.GREEN) callout(`${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m`, lieName(st.lie));
     if (!st.over) { club = E.suggestClub(hole, st); firstLine(); goal = addressGoal(); goal.rate = 3; }
     placeBall(); hud(); wake();
     if (st.over) opts.onOver?.(st, inputs.slice());
@@ -1289,20 +1291,24 @@ function preview() {
       for (let i = 0; i < MAXDOTS; i++) { const u = (i + 1) * 0.3; tmp.position.copy(W3(bx + ux * u, by + uy * u, 0.05)); tmp.rotation.set(0, 0, 0); tmp.scale.setScalar(i < n ? 1 : 0); tmp.updateMatrix(); dots.setMatrixAt(i, tmp.matrix); }
       tmp.scale.setScalar(1); dots.instanceMatrix.needsUpdate = true;
       ring.position.copy(W3(bx + ux * d, by + uy * d, 0.05)); ring.material.color.set(0xffffff);
-      $("target").innerHTML = `<b>${d.toFixed(1)} m</b>${fallWords()}`;
+      $("target").textContent = `${d.toFixed(1)} m`;
     } else {
       const power = wantPower(), pts = flightLine(power, bx, by, ux, uy, d);
       const on = [], n = Math.max(2, Math.ceil(d / 2));
       for (let i = 0; i <= n; i++) { const s = 0.6 + (d - 0.6) * i / n; on.push(W3(bx + ux * s, by + uy * s, 0.12)); }
       aimLine = new THREE.Group(); aimLine.add(fatLine(polySegs(pts), arcMat), fatLine(polySegs(on), aimMat)); scene.add(aimLine);
       ring.position.copy(W3(bx + ux * d, by + uy * d, 0.06)); ring.material.color.copy(YOU_L);
-      const rise = riseTo(), hill = Math.abs(rise) >= 0.5 ? `<span>${rise > 0 ? "+" : "−"}${Math.abs(rise).toFixed(0)} m · plays ${Math.round(playsAs())}</span>` : "";
-      $("target").innerHTML = `<b>${Math.round(d)} m</b><span>${Math.round(power / 10)}% power</span>${hill}`;
+      $("target").textContent = `${Math.round(d)} m`;
     }
   }
   ring.scale.setScalar(putting() ? 0.16 : Math.max(1.2, camera.position.distanceTo(ring.position) * 0.016));
   if (!putting()) { pin3.position.copy(ring.position); pin3.scale.setScalar(camera.position.distanceTo(ring.position) * 0.05); }
+  // the label sits just under the target, where the camera puts it this frame
+  const v = tagAt.copy(ring.position).project(camera), on = v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1, tg = $("target");
+  tg.style.visibility = on ? "" : "hidden";
+  if (on) tg.style.transform = `translate(${((v.x + 1) / 2 * W).toFixed(1)}px, ${((1 - v.y) / 2 * H + 10).toFixed(1)}px) translateX(-50%)`;
 }
+const tagAt = new THREE.Vector3();
 // the still-air flight the planned power gives: the engine's own where it can say, else the first engine's parabola
 function flightLine(power, bx, by, ux, uy, d) {
   if (E.flightPreview) {
@@ -1316,13 +1322,6 @@ function flightLine(power, bx, by, ux, uy, d) {
 }
 // a club's top of flight in metres at a power: the first engine's own; for any other, a sixth of what it carries
 const apexOf = (c, power) => { const k = hole.engine?.clubs?.[c]; return k?.apex ? k.apex * (300 + 0.7 * power) / 1000 : (k?.carry || 150) * power / 1000 / 6; };
-// how far the cup sits above or below the ball, read off the green's own height
-function fallWords() {
-  if (!greenRead) return "";
-  const dz = (greenRead.Hf(hole.pin[0] / 1000, hole.pin[1] / 1000) - greenRead.Hf(st.x / 1000, st.y / 1000)) / 10;
-  const lines = greenRead.step ? ` · a line every ${greenRead.step / 10} cm` : "";
-  return `<span>${Math.abs(dz) < 0.5 ? "Level" : `${Math.abs(dz).toFixed(0)} cm ${dz > 0 ? "uphill" : "downhill"}`}${lines}</span>`;
-}
 
 function hudWind() {
   const w = hole.wind, f = camera.getWorldDirection(new THREE.Vector3()), yaw = Math.atan2(f.x, -f.z) * 180 / Math.PI;
@@ -1355,8 +1354,9 @@ function drawMini() {
   if (!st.holed) { mg.fillStyle = "#fff"; mg.strokeStyle = "#111"; mg.lineWidth = dpr; mg.beginPath(); mg.arc(qx, qy, 3 * dpr, 0, 7); mg.fill(); mg.stroke(); }
 }
 
-// the hole's broadcast: the hole card and the wind up top, the shot card, the swing and the ball's contact by the
-// thumbs; the edges go quiet while the ball is struck and moving
+// the hole's few words: the hole card (number, par, metres to the cup) and the wind up top, and one bar along the
+// foot with the club, the swing and the shaping ball; the edges go quiet while the ball is struck and moving
+const FLAG = `<svg class="dh-flag" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 15V1.5"/><path class="f" d="M4.5 2h8l-2.2 2.6L12.5 7.2h-8z"/></svg>`;
 const holeNo = () => String(hole.no === null ? +E.dateOf(hole.day).slice(8) : hole.no + 1);
 function hud() {
   showTip();
@@ -1368,21 +1368,23 @@ function hud() {
   $("minibox").hidden = !mapOn; $("map").setAttribute("aria-pressed", String(mapOn));
   $("holeno").textContent = holeNo();
   const s = $("status");
+  $("where").textContent = `Par ${hole.par}`;
   if (mode === "field") { s.textContent = `Shot ${stepK}`; $("shotcard").hidden = $("contact").hidden = $("swingbox").hidden = $("look").hidden = true; return; }
-  if (v.over) s.innerHTML = `<b>${scoreWord(E.scoreOf(v), hole.par)}</b> · ${v.holed ? `${v.strokes} shot${v.strokes > 1 ? "s" : ""}` : "after ten"}`;
-  else s.innerHTML = `Shot <b>${v.strokes + 1}</b> · ${m1(E.distMM(v.x, v.y, hole.pin[0], hole.pin[1]))} m to the pin`;
+  if (v.over) s.innerHTML = `<b>${scoreWord(E.scoreOf(v), hole.par)}</b>`;
+  else s.innerHTML = `<span class="dh-sr">Shot ${v.strokes + 1}, </span>${FLAG}<b>${m1(E.distMM(v.x, v.y, hole.pin[0], hole.pin[1]))} m</b><span class="dh-sr"> to the pin</span>`;
   const idle = !st.over && !busy, clubs = E.clubsFor(hole, st), putt = putting();
   $("shotcard").hidden = $("swingbox").hidden = !idle;
   $("club").disabled = clubs.length < 2 || !!swing;
-  $("club").innerHTML = `<b>${CLUB[club]}</b>${putt ? `<small>${m1(E.putterRange(hole, st))} m</small>` : `<small>${Math.round(maxCarry())} m full</small>`}`;
+  $("club").innerHTML = `<b>${CLUB[club]}</b>`;
   $("club").setAttribute("aria-label", clubs.length < 2 ? CLUB[club] : `${CLUB[club]}: tap for the next club`);
-  const k = putt ? 1000 : hole.lies[st.lie]?.carry?.[club] ?? 1000;
-  $("lie").innerHTML = `${lieName(st.lie)}${k < 1000 ? ` · <b>${Math.round(k / 10)}%</b>` : ""}`;
-  $("shapetxt").textContent = shapes() ? shapeWords() : "";
+  $("shapebtn").setAttribute("aria-label", `Shape: ${shapeWords()}`);
   $("swingbtn").textContent = swing ? "Tap" : putt ? "Putt" : "Swing";
   $("contact").hidden = !idle || !shapes();
+  if (!idle || !shapes()) shapeOpen = false;
   $("contact").classList.toggle("dh-flat", !heights());
+  $("pick").hidden = !shapeOpen; $("shapebtn").setAttribute("aria-expanded", String(shapeOpen));
   $("cdot").style.transform = `translate(${(shape.spin - 2) * 11}px, ${(1 - shape.high) * 15}px)`;
+  $("cdot2").style.transform = `translate(${(shape.spin - 2) * 8}px, ${(1 - shape.high) * 11}px)`;
   for (const [el, on] of [["cdraw", shape.spin < 2], ["cfade", shape.spin > 2], ["chigh", shape.high > 1], ["clow", shape.high < 1]]) $(el).setAttribute("aria-pressed", String(on));
   $("look").hidden = !idle || putt;
   $("look").setAttribute("aria-pressed", String(look)); $("look").setAttribute("aria-label", look ? "Back to the ball" : "View where it lands");
@@ -1514,16 +1516,16 @@ function fieldPanel() {
 let tipKey = null;
 const TIPS = {
   wind: "The line is drawn in still air: aim into the wind.",
-  rise: "Uphill plays longer, downhill shorter. The readout says how far.",
+  rise: "Uphill plays longer, downhill shorter.",
   woods: "In the woods only the iron and wedge work, 60% as far. Chip out.",
   heather: "Heather: only the iron and wedge work, about 70% as far.",
   hardpan: "Hardpan: the iron and wedge go three quarters as far, and run.",
   sea: "The sea costs a shot. You drop by where it went over.",
   sand: "Out of sand the ball comes up short. The wedge loses least.",
   water: "Water or lost costs a shot. You drop where it went in.",
-  aim: "Tap where it should land, then Swing: tap on the mark for power, then in the band.",
+  aim: "Tap to aim. Swing, then tap on the mark and in the band.",
   curve: "Shape it on the ball: Draw or Fade bends it, High or Low sets how high it flies.",
-  putt: "Tap where it should stop, then Putt and tap on the mark.",
+  putt: "Tap to aim. Putt, then tap on the mark.",
   green: "Light is high, dark is low. Each line is one step of fall.",
 };
 function tipFor() {
@@ -1600,6 +1602,7 @@ const touches = new Map();
 cv.addEventListener("pointerdown", e => {
   if (!mounted || !hole) return;
   hideCallout();
+  if (shapeOpen) { shapeOpen = false; hud(); }
   if (!$("intro").hidden) { startPlay(); return; }   // the tap that clears the opening card only clears it
   if (fly) { fly = null; snapAddress(); hud(); return; }
   if (flight) { flight.t0 = -1e9; return; }
@@ -1680,7 +1683,7 @@ const sized = new ResizeObserver(() => {
 
 const MARKUP = `<div class="dh-stage" data-el="stage">
   <div class="dh-hud dh-top">
-    <div class="dh-plate dh-holecard"><b class="dh-no" data-el="holeno"></b><div><p class="dh-where" data-el="label"></p><p class="dh-status" data-el="status"></p></div></div>
+    <div class="dh-plate dh-holecard"><b class="dh-no" data-el="holeno"></b><div><p class="dh-sr" data-el="label"></p><p class="dh-where" data-el="where"></p><p class="dh-status" data-el="status"></p></div></div>
     <div class="dh-side">
       <div class="dh-plate dh-wind"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><path d="M20 4v3M20 33v3M4 20h3M33 20h3" class="tick"/><path data-el="windarrow" d="M20 8l7 12h-4.5v12h-5V20H13z"/></svg><span data-el="windtxt">calm</span></div>
       <button type="button" class="dh-ic dh-look" data-el="look" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
@@ -1688,6 +1691,7 @@ const MARKUP = `<div class="dh-stage" data-el="stage">
       <button type="button" class="dh-ic dh-sound" data-el="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
     </div>
   </div>
+  <p class="dh-target" data-el="target" hidden></p>
   <div class="dh-mini" data-el="minibox" hidden><canvas data-el="mini" aria-label="The whole hole from above"></canvas></div>
   <div class="dh-callout" data-el="callout" hidden><b data-el="callbig"></b><span data-el="callsub"></span></div>
   <div class="dh-intro" data-el="intro" hidden><b class="dh-no" data-el="introno"></b><em data-el="introtag"></em><b data-el="introtitle"></b><span data-el="introsub"></span><button type="button" data-el="introplay">Play</button></div>
@@ -1696,21 +1700,21 @@ const MARKUP = `<div class="dh-stage" data-el="stage">
     <div class="dh-bar"><i class="dh-fill" data-el="mfill"></i><i class="dh-zone" data-el="mzone"></i><i class="dh-mark" data-el="mmark"></i><i class="dh-needle" data-el="mneedle"></i></div>
   </div>
   <div class="dh-hud dh-bottom">
-    <div class="dh-plate dh-shotcard" data-el="shotcard">
+    <div class="dh-shotcard" data-el="shotcard">
       <button type="button" class="dh-club" data-el="club"></button>
-      <p class="dh-lie" data-el="lie"></p>
-      <p class="dh-shapetxt" data-el="shapetxt"></p>
     </div>
     <div class="dh-swingbox" data-el="swingbox">
-      <p class="dh-target" data-el="target" hidden></p>
       <button type="button" class="dh-swing" data-el="swingbtn">Swing</button>
     </div>
-    <div class="dh-contact" data-el="contact" role="group" aria-label="Shape the shot" hidden>
-      <button type="button" data-el="chigh" data-sh="0,1">High</button>
-      <button type="button" data-el="cdraw" data-sh="-1,0">Draw</button>
-      <div class="dh-ballc" data-el="ballc" aria-hidden="true"><i data-el="cdot"></i></div>
-      <button type="button" data-el="cfade" data-sh="1,0">Fade</button>
-      <button type="button" data-el="clow" data-sh="0,-1">Low</button>
+    <div class="dh-contact" data-el="contact" hidden>
+      <button type="button" class="dh-shapebtn" data-el="shapebtn" aria-expanded="false" aria-label="Shape: Straight"><span class="dh-ballc dh-ballmini" aria-hidden="true"><i data-el="cdot2"></i></span></button>
+      <div class="dh-pick" data-el="pick" role="group" aria-label="Shape the shot" hidden>
+        <button type="button" data-el="chigh" data-sh="0,1">High</button>
+        <button type="button" data-el="cdraw" data-sh="-1,0">Draw</button>
+        <div class="dh-ballc" data-el="ballc" aria-hidden="true"><i data-el="cdot"></i></div>
+        <button type="button" data-el="cfade" data-sh="1,0">Fade</button>
+        <button type="button" data-el="clow" data-sh="0,-1">Low</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1758,6 +1762,7 @@ export function mountGame(root, o) {
   for (const k of ["look", "club", "contact"]) $(k).addEventListener("pointerdown", hideCallout);
   $("swingbtn").addEventListener("click", () => { if (swing) tapSwing(); else startSwing(); });
   $("contact").addEventListener("click", e => { const b = e.target.closest("[data-sh]"); if (b) setShape(...b.dataset.sh.split(",").map(Number)); });
+  $("shapebtn").addEventListener("click", () => { shapeOpen = !shapeOpen; hud(); });
   $("ballc").addEventListener("click", e => {
     // a tap on the ball: where on it, left a draw, right a fade, above high, below low
     const r = $("ballc").getBoundingClientRect(), dx = (e.clientX - r.left) / r.width * 2 - 1, dy = (e.clientY - r.top) / r.height * 2 - 1;
