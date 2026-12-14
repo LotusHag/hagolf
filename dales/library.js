@@ -54,11 +54,12 @@ export const LIBRARY = {
       // its slope, glances off trees, and the greens have their own shapes
       id: 2, from: 20801,
       // full-power carry in still air from a good lie, in m; v0 the launch speed in µm per tick, launch its angle,
-      // spin the backspin and side the most sidespin, in rpm; ticks and apex as the flight comes out, for the screen
+      // spin the backspin and side the most sidespin, in rpm; ticks and apex as the flight comes out, for the screen; low
+      // and high a shot flown low or high: [launch angle added, backspin per mille, carry per mille]
       clubs: [
-        { id: "driver", carry: 220, ticks: 326, apex: 26, v0: 1223785, launch: 170, spin: 2600, side: 1300 },
-        { id: "iron", carry: 155, ticks: 311, apex: 28, v0: 868630, launch: 225, spin: 6500, side: 1400 },
-        { id: "wedge", carry: 85, ticks: 261, apex: 27, v0: 631359, launch: 470, spin: 9000, side: 1200 },
+        { id: "driver", carry: 220, ticks: 326, apex: 26, v0: 1223785, launch: 170, spin: 2600, side: 1300, low: [-60, 350, 960], high: [50, 1300, 1020] },
+        { id: "iron", carry: 155, ticks: 311, apex: 28, v0: 868630, launch: 225, spin: 6500, side: 1400, low: [-70, 350, 960], high: [60, 1700, 1020] },
+        { id: "wedge", carry: 85, ticks: 261, apex: 27, v0: 631359, launch: 470, spin: 9000, side: 1200, low: [-120, 600, 960], high: [80, 1250, 1010] },
         { id: "putter", range: [3, 35] },
       ],
       // gravity in µm per tick²; the drag, lift and side force divide speed × speed or speed × spin; spin that counts at

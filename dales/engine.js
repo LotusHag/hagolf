@@ -423,22 +423,24 @@ export function putterRange(hole, st) {
   return Math.min(hi * MM, Math.max(lo * MM, 2 * distMM(st.x, st.y, hole.pin[0], hole.pin[1])));
 }
 
-// still-air carry of a full-swing club from this lie, in mm, for the screen and the bots
-export function carryOf(hole, st, club, power) {
+// still-air carry of a full-swing club from this lie, in mm, for the screen and the bots; from engine 2 a low or high
+// shot (height -1 or 1) carries its share of that (the club's low or high, per mille)
+export function carryOf(hole, st, club, power, height = 0) {
   const c = hole.engine.clubs[club], lie = hole.lies[st.lie];
   if (club === PUTTER) return idiv(putterRange(hole, st) * power, 1000);
-  return idiv(idiv(c.carry * MM * power, 1000) * lie.carry[club], 1000);
+  const carry = idiv(idiv(c.carry * MM * power, 1000) * lie.carry[club], 1000);
+  return height ? idiv(carry * shapeOf(c, height)[2], 1000) : carry;
 }
 
 // the still-air carry a full swing needs to come down on a spot dz mm above the ball and d mm away: it lands on the way
 // down, falling 4·apex for every carry (from engine 2, as steeply as its flight comes down), so a rise costs carry and a
 // drop gives it back
-export function playsLike(hole, club, d, dz) {
+export function playsLike(hole, club, d, dz, height = 0) {
   const e = hole.engine, c = e.clubs[club];
   let need = d;
   if (e.flight) {
-    const rows = carryTable(e, club, 1000);
-    for (let i = 0; i < 3; i++) need = Math.max(idiv(d, 4), d + idiv(dz * rows[Math.min(rows.length - 1, idiv(speedFor(e, club, need, 1000) + 15, 30))].run, 1000));
+    const rows = carryTable(e, club, 1000, height);
+    for (let i = 0; i < 3; i++) need = Math.max(idiv(d, 4), d + idiv(dz * rows[Math.min(rows.length - 1, idiv(speedFor(e, club, need, 1000, height) + 15, 30))].run, 1000));
     return need;
   }
   for (let i = 0; i < 3; i++) {
@@ -504,21 +506,27 @@ function fly(b, F, wx, wy) {
   b.back -= idiv(b.back * F.decay, 100000); b.side -= idiv(b.side * F.decay, 100000);
 }
 
-// a club struck at q per mille of its launch speed, its backspin `keep` per mille of the club's from this lie
-function launch(c, q, aim, keep) {
-  const v = idiv(c.v0 * q, 1000), vh = idiv(v * cos(c.launch), ONE);
-  return { vx: idiv(vh * sin(aim), ONE), vy: idiv(vh * cos(aim), ONE), vz: idiv(v * sin(c.launch), ONE), back: idiv(idiv(c.spin * keep, 1000) * (500 + idiv(q, 2)), 1000), side: 0 };
+// a low or high shot: [launch angle added, backspin per mille, carry per mille]
+const shapeOf = (c, height) => height < 0 ? c.low : height > 0 ? c.high : null;
+
+// a club struck at q per mille of its launch speed, its backspin `keep` per mille of the club's from this lie, flown
+// low or high by its shape
+function launch(c, q, aim, keep, shape) {
+  const up = shape ? c.launch + shape[0] : c.launch, v = idiv(c.v0 * q, 1000), vh = idiv(v * cos(up), ONE);
+  let back = idiv(idiv(c.spin * keep, 1000) * (500 + idiv(q, 2)), 1000);
+  if (shape) back = idiv(back * shape[1], 1000);
+  return { vx: idiv(vh * sin(aim), ONE), vy: idiv(vh * cos(aim), ONE), vz: idiv(v * sin(up), ONE), back, side: 0 };
 }
 
 // each club's carry over flat ground in still air at every launch speed, in mm, with how far it runs on for every
 // mm it falls as it comes down
 const tables = new Map();
-function carryTable(e, club, keep) {
-  const id = `${e.id}:${club}:${keep}`;
+function carryTable(e, club, keep, height = 0) {
+  const id = `${e.id}:${club}:${keep}:${height}`;
   if (!tables.has(id)) {
     const rows = [];
     for (let q = 0; q <= 1200; q += 30) {
-      const b = launch(e.clubs[club], q, 0, keep);
+      const b = launch(e.clubs[club], q, 0, keep, shapeOf(e.clubs[club], height));
       let y = 0, z = 0, py = 0, pz = 0, t = 0;
       if (q) do { py = y; pz = z; fly(b, e.flight, 0, 0); y += b.vy; z += b.vz; t++; } while (z > 0 && t < e.maxTicks);
       rows.push({ q, carry: idiv(pz > z ? py + idiv((y - py) * pz, pz - z) : y, M), run: pz > z ? idiv((y - py) * 1000, pz - z) : 0 });
@@ -528,8 +536,8 @@ function carryTable(e, club, keep) {
   return tables.get(id);
 }
 // the launch speed, per mille, that carries `carry` mm
-function speedFor(e, club, carry, keep) {
-  const rows = carryTable(e, club, keep);
+function speedFor(e, club, carry, keep, height = 0) {
+  const rows = carryTable(e, club, keep, height);
   let i = 1;
   while (i < rows.length - 1 && rows[i].carry < carry) i++;
   const a = rows[i - 1], b = rows[i];
@@ -567,12 +575,13 @@ function glance(b, [tx, ty, , ht], xm, ym, z, F) {
 
 // ---------------------------------------------------------------- a stroke
 
-// engine 1 takes [club, aim, power], engine 2 [club, aim, power, spin], spin -1000..1000 curving it right, none on a putt
+// engine 1 takes [club, aim, power], engine 2 [club, aim, power, spin] or [club, aim, power, spin, height]: spin
+// -1000..1000 curving it right, height -1 low, 0 as the club flies, 1 high; neither on a putt
 export function validInput(hole, st, input) {
-  if (!Array.isArray(input) || input.length !== (hole.engine.flight ? 4 : 3)) return false;
-  const [club, aim, power, spin = 0] = input;
+  if (!Array.isArray(input) || (hole.engine.flight ? input.length < 4 || input.length > 5 : input.length !== 3)) return false;
+  const [club, aim, power, spin = 0, height = 0] = input;
   return input.every(Number.isInteger) && aim >= 0 && aim < 4096 && power >= 0 && power <= 1000 && spin >= -1000 && spin <= 1000
-    && (club !== PUTTER || !spin) && clubsFor(hole, st).includes(club);
+    && height >= -1 && height <= 1 && (club !== PUTTER || !spin && !height) && clubsFor(hole, st).includes(club);
 }
 
 // one stroke: returns the next state; onTick(x, y, z, ev) sees every tick for drawing and hashing, ev 1 as the ball
@@ -580,7 +589,7 @@ export function validInput(hole, st, input) {
 export function step(hole, st, input, onTick) {
   if (st.over) throw new Error("the hole is over");
   if (!validInput(hole, st, input)) throw new Error(`bad shot ${JSON.stringify(input)}`);
-  const e = hole.engine, F = e.flight, [club, aim, power, spin = 0] = input, sx = st.x, sy = st.y;
+  const e = hole.engine, F = e.flight, [club, aim, power, spin = 0, height = 0] = input, sx = st.x, sy = st.y;
   let x = sx, y = sy, vx, vy, T = 0, apex = 0, t = 0, air = club !== PUTTER, ball = null, top = false, wx = 0, wy = 0;
   let lastX = sx, lastY = sy, landX = null, landY = null, midX = sx, midY = sy, holed = false, penalty = false, lipped = false;
   const roll = [], under = air ? treesOver(hole, idiv(sx, M), idiv(sy, M)).map(i => F ? ~i : i) : [];
@@ -590,7 +599,7 @@ export function step(hole, st, input, onTick) {
 
   if (air && F) {
     const c = e.clubs[club], keep = hole.lies[st.lie].spin[club];
-    ball = launch(c, speedFor(e, club, carryOf(hole, st, club, power), keep), aim, keep);
+    ball = launch(c, speedFor(e, club, carryOf(hole, st, club, power, height), keep, height), aim, keep, shapeOf(c, height));
     ball.side = idiv(idiv(c.side * spin, 1000) * keep, 1000);
     const w = hole.wind.w * F.wind;
     wx = idiv(w * sin(hole.wind.dir), ONE); wy = idiv(w * cos(hole.wind.dir), ONE);
@@ -689,7 +698,7 @@ export function step(hole, st, input, onTick) {
     }
   }
   const lie = holed ? GREEN : lieAt(hole, x, y);
-  const shot = { club, aim, power, spin, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed };
+  const shot = { club, aim, power, spin, height, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed };
   const over = holed || strokes >= e.maxStrokes;
   return { x, y, lie, strokes, holed, over, shots: [...st.shots, shot] };
 }
@@ -703,6 +712,11 @@ export function flightPreview(hole, st, input) {
   const still = { ...hole, wind: { ...hole.wind, w: 0, a: [0, 0] }, grid: new Map() }, pts = [[st.x, st.y, heightAt(hole, idiv(st.x, M), idiv(st.y, M)) * M]];
   try { step(still, st, input, (x, y, z, ev) => { pts.push([x, y, z]); if (ev) throw DOWN; }); } catch (err) { if (err !== DOWN) throw err; }
   return pts;
+}
+
+// where a shot comes to rest in still air with nothing in its way, [x, y] in µm: the screen's carry and run
+export function previewRest(hole, st, input) {
+  return step({ ...hole, wind: { ...hole.wind, w: 0, a: [0, 0] }, grid: new Map() }, st, input).shots.at(-1).rest;
 }
 
 // which way and how steeply the ground falls at a point in mm: mm of drop per metre, east and north
