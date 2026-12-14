@@ -29,18 +29,55 @@ export function runsIt(g) {
 }
 
 // ---------------------------------------------------------------- inviting
+// the names on each society's cards that nobody on Hagolf has said are them, as last asked for
+const heldFree = new Map();
+
+/** The unclaimed names on a society's cards: the last list asked for, or a fresh one. */
+async function freeNames(gid) {
+  if (heldFree.has(gid)) return heldFree.get(gid);
+  const free = (await F.candidatesOf(gid)).candidates.filter(c => !c.claimedBy);
+  heldFree.set(gid, free);
+  return free;
+}
+
+/** A link that works once and joins whoever opens it as this name: its seats on the society's cards become theirs. */
+async function sendNameLink(g, pid, name) {
+  try { const r = await F.playerLink(g.id, pid); await shareLink(r.url, `${g.name} on Hagolf`, `Join ${g.name} on Hagolf as ${name}`); }
+  catch (e) { toast(e.message, 5000); }
+}
+
+/** One unclaimed name with its Send link button; in a sheet the button answers the sheet. */
+const nameRow = (c, all, inSheet = false) => `<div><span class="lead">${avatar(c.name)}<div><div class="name">${esc(c.name)}</div><div class="muted small">${esc(candidateSub(c, all))}</div></div></span>
+  <button class="btn small" data-act="${inSheet ? `name:${esc(c.id)}` : "send-name"}" data-pid="${esc(c.id)}" data-name="${esc(c.name)}"${inSheet ? " data-sheet-act" : ""}>Send link</button></div>`;
+const nameList = (free, inSheet) => `<div class="list">${free.map(c => nameRow(c, free, inSheet)).join("")}</div>`;
+const nameWords = listed => `A link of their own works once and joins them as that name.${listed ? " Their address has to be on the members list too." : ""}`;
+
 export async function inviteSheet(g) {
   if (!A.signedIn()) return toast("Sign in to invite people");
   const friends = F.held().friends;
   const listed = !!rosterOf(g);
+  let free = heldFree.get(g.id) || null;
+  const names = `<label>Names on the cards</label><p class="muted small">${esc(nameWords(listed))}</p>`;
   const v = await sheet({ title: `Invite people to ${g.name}`, lead: `Friends get it in their inbox. The group link is the same every time you share it and lets in ${listed ? "anyone on the members list" : "anyone"}: paste it in the group chat.`,
-    body: friends.length ? `<div class="list">${friends.map(f => `<label style="margin:0;font:inherit"><span class="lead">${avatar(f.name, "", f.look)}<div><div class="name">${esc(f.name)}</div></div></span><input type="checkbox" name="fr" value="${esc(f.id)}"></label>`).join("")}</div>` : "",
+    body: `${friends.length ? `<div class="list">${friends.map(f => `<label style="margin:0;font:inherit"><span class="lead">${avatar(f.name, "", f.look)}<div><div class="name">${esc(f.name)}</div></div></span><input type="checkbox" name="fr" value="${esc(f.id)}"></label>`).join("")}</div>` : ""}
+      <div data-names>${!free ? `${names}<p class="muted small">Loading…</p>` : free.length ? `${names}${nameList(free, true)}` : ""}</div>`,
     actions: [...(friends.length ? [{ label: "Invite ticked friends", value: "friends", kind: "primary" }] : []),
       { label: "Share the group link", value: "link", kind: friends.length ? "" : "primary" },
       { label: "Show a QR code", value: "qr" }, { label: "Cancel", value: "no" }],
-    onOpen: el => { window.__sheetEl = el; } });
+    onOpen: el => {
+      window.__sheetEl = el;
+      // the names come from the server; until they do the sheet says so, and a list that comes back empty goes
+      if (!free) freeNames(g.id).then(got => { free = got; }, () => { free = []; }).then(() => {
+        const box = el.querySelector("[data-names]");
+        if (box) box.innerHTML = free.length ? `${names}${nameList(free, true)}` : "";
+      });
+    } });
   const ids = window.__sheetEl ? [...window.__sheetEl.querySelectorAll("input[name=fr]:checked")].map(i => i.value) : [];
   window.__sheetEl = null;
+  if (v && v.startsWith("name:")) {
+    const c = (free || []).find(x => x.id === v.slice(5));
+    return c && sendNameLink(g, c.id, c.name);
+  }
   if (v === "friends") {
     if (!ids.length) return toast("Tick at least one friend");
     let n = 0;
@@ -772,12 +809,17 @@ function playerView(C, pid, keep = false) {
   const L = row ? boardLine(C.kind, row, C.g) : null;
   const hi = (S.state.players.find(x => x.id === pid) || {}).hi;
   const others = Sx.rows.filter(r => r.id !== pid);
+  // a name nobody has claimed can be sent a link that joins them as it; the list is asked for once, then this redraws
+  const mayInvite = A.signedIn() && (C.runs || !isMajors(C.g));
+  const free = mayInvite ? heldFree.get(C.gid) : null;
+  const invite = free && free.find(c => c.id === pid)
+    ? `<button class="hrow" data-act="send-name"><span class="t"><b>Invite ${esc(firstName(name))} to the society</b><span>A link that works once and joins them as ${esc(name)}</span></span><span class="chev">›</span></button>` : "";
   shell(C.g, name, `
     <section class="inplay"><div class="rule"></div>
       <div class="k">${esc(FORMAT_NAMES[C.kind])}</div><h1>${esc(name)}</h1>
       <p class="where">${esc([row ? `${placeOrdinal(row)} of ${Sx.rows.length}` : "not in this table", L ? `${L.value} ${L.unit}` : "", hi === undefined ? "" : `index ${fmtIndex(Number(hi))}`].filter(Boolean).join(" · "))}</p></section>
     ${isMajors(C.g) ? `${majorsPlayerBody(C.g, C.Ms, C.members, pid)}
-    <div class="rows"><a class="hrow" href="${personHash(pid)}"><span class="t"><b>Everything they have played</b><span>Every card, in every society</span></span><span class="chev">›</span></a></div>` : `
+    <div class="rows"><a class="hrow" href="${personHash(pid)}"><span class="t"><b>Everything they have played</b><span>Every card, in every society</span></span><span class="chev">›</span></a>${invite}</div>` : `
     ${p ? leaguePlayerBody(C.g, C.Ms, C.members, pid) : `<p class="muted small center">No handicap index on these cards, so ${esc(firstName(name))} counts only in the tables played without a handicap.</p>`}
     ${sect(`${firstName(name)} against`)}
     <div class="rows">${others.slice(0, 5).map(o => `<a class="hrow" href="#league/${C.gid}/vs/${esc(pid)}/${esc(o.id)}">
@@ -786,6 +828,7 @@ function playerView(C, pid, keep = false) {
     ${sect("Elsewhere")}
     <div class="rows">
       <a class="hrow" href="${personHash(pid)}"><span class="t"><b>Everything they have played</b><span>Every card, in every society</span></span><span class="chev">›</span></a>
+      ${invite}
       ${p ? `<button class="hrow" data-act="send-season"><span class="t"><b>Send ${esc(firstName(name))}'s season</b><span>One image: the form, the best, against the rest</span></span><span class="chev">›</span></button>` : ""}
     </div>`}`,
     { back: `#league/${C.gid}`, runs: C.runs, keepScroll: keep });
@@ -804,7 +847,10 @@ function playerView(C, pid, keep = false) {
       return;
     }
     if (b.dataset.act === "send-season") return sendSeason(C.gid, pid, C.kind);
+    if (b.dataset.act === "send-name") return sendNameLink(C.g, pid, name);
   });
+  const here = location.hash;
+  if (mayInvite && !free) freeNames(C.gid).then(() => { if (location.hash === here) playerView(C, pid, true); }, () => {});
 }
 
 // ---------------------------------------------------------------- two players
@@ -1306,9 +1352,11 @@ const memberFrom = (gid, id) => (S.tableRows(gid).find(t => t.golfer_id === id) 
 async function loadMembers(C) {
   const { gid, runs } = C;
   try {
-    const [r, cands, inv] = await Promise.all([F.membersOf(gid), F.candidatesOf(gid).catch(() => ({ candidates: [] })),
+    const [r, cands, inv] = await Promise.all([F.membersOf(gid), F.candidatesOf(gid).catch(() => null),
       runs ? F.invitesOf(gid).catch(() => ({ invites: [] })) : { invites: [] }]);
-    heldMembers.set(gid, { ...r, roster: await withList(r.roster), free: cands.candidates.filter(c => !c.claimedBy), invites: inv.invites });
+    const free = cands ? cands.candidates.filter(c => !c.claimedBy) : [];
+    if (cands) heldFree.set(gid, free);   // a list that failed is asked for again, not kept as empty
+    heldMembers.set(gid, { ...r, roster: await withList(r.roster), free, invites: inv.invites });
   } catch (e) { heldMembers.set(gid, { error: e.message }); }
 }
 
@@ -1397,10 +1445,13 @@ async function otherSheet(C, id, name) {
   const { g, gid } = C, row = S.tableRows(gid).find(t => t.golfer_id === id) || {};
   const counting = S.tableCountingOf(g), from = counting.get(id) || null;
   const was = { pick: counting.has(id) ? (from ? "from" : "all") : "off", date: from };
+  const free = (heldFree.get(gid) || []).some(c => c.id === id);
   const v = await golferSheet({ title: name, lead: "Not a member. They count in the table only once you put them in.",
     count: { pick: was.pick, date: from || row.since || S.today(), canOff: true },
-    actions: [{ label: "Save", value: "save", kind: "primary" }, { label: "Cancel", value: "no" }] });
-  if (v.act === "save" && saveCount(gid, id, was, v, row.since) && location.hash === `#league/${gid}/members`) membersView(ctx(g), true);
+    actions: [{ label: "Save", value: "save", kind: "primary" }, ...(free ? [{ label: `Send ${firstName(name)} a link to join`, value: "link" }] : []), { label: "Cancel", value: "no" }] });
+  // a link sent keeps whatever was picked above it, as Save would
+  if ((v.act === "save" || v.act === "link") && saveCount(gid, id, was, v, row.since) && location.hash === `#league/${gid}/members`) membersView(ctx(g), true);
+  if (v.act === "link") await sendNameLink(g, id, name);
 }
 
 /** Leaving, or resigning from a society with a members list (`roster`), after asking. */
@@ -1440,10 +1491,13 @@ function membersView(C, fresh = false) {
       ? `<div class="list">${R.invites.map(i => i.reusable ? `<div><div><div class="name">Group link</div><div class="muted small">${plural(i.uses || 0, "person", "people")} joined with it · reset it in Settings</div></div></div>`
         : `<div><div><div class="name">${i.personal ? "Invite to a friend" : "Link for one person"}</div><div class="muted small">works once · expires ${esc(shortDate(String(i.expires).slice(0, 10)))}</div></div><button class="btn small" data-act="revoke" data-id="${esc(i.id)}">Revoke</button></div>`).join("")}</div>`
       : `<p class="muted small">No links yet. Invite people makes the group link.</p>`}` : "";
-  const joining = roster ? `${rosterJoin(g, roster)}${inviteBtn}${links}`
+  // a name nobody on Hagolf has said is them, whether or not the golfer behind it has an account
+  const unclaimed = R && R.free && R.free.length && (runs || !isMajors(g))
+    ? `${sect("Not claimed yet")}<p class="muted small says">Nobody on Hagolf has said they are these names. ${esc(nameWords(!!roster))}</p>${nameList(R.free, false)}` : "";
+  const joining = roster ? `${rosterJoin(g, roster)}${inviteBtn}${unclaimed}${links}`
     : `${sect("Joining")}<p class="muted small says">Invite friends to their inbox, or share the group link: one link for everyone, the same each time.</p>
     ${inviteBtn}
-    ${R && R.free && R.free.length ? `${sect("Not on Hagolf yet")}<p class="muted small says">Send one of them a link of their own: it works once, and joins them as that name.</p><div class="list">${R.free.map(c => `<div><span class="lead">${avatar(c.name)}<div><div class="name">${esc(c.name)}</div><div class="muted small">${esc(candidateSub(c, R.free))}</div></div></span><button class="btn small" data-act="send-name" data-pid="${esc(c.id)}" data-name="${esc(c.name)}">Send link</button></div>`).join("")}</div>` : ""}
+    ${unclaimed}
     ${links}`;
   const leave = !S.myMembership(gid) && g.owner !== me ? "" : g.owner === me
     ? (R && R.members && R.members.length > 1 ? `<p class="muted small center lfoot">To leave, first hand the society to another member: Edit beside their name.</p>` : "")
@@ -1479,9 +1533,7 @@ function membersView(C, fresh = false) {
       toast(merged.skipped ? `Merged. ${plural(merged.skipped, "card")} you don't run keep the old name` : "Merged", merged.skipped ? 6000 : undefined); return again();
     }
     if (act === "revoke") { try { await F.revokeInvite(gid, b.dataset.id); toast("Link revoked"); again(); } catch (e) { toast(e.message, 5000); } }
-    if (act === "send-name") {
-      try { const r = await F.playerLink(gid, b.dataset.pid); await shareLink(r.url, `${g.name} on Hagolf`, `Join ${g.name} on Hagolf as ${b.dataset.name}`); } catch (e) { toast(e.message, 5000); }
-    }
+    if (act === "send-name") return sendNameLink(g, b.dataset.pid, b.dataset.name);
     if (act === "claim-me") { try { await claimSheet(gid, (await F.candidatesOf(gid)).candidates); again(); } catch (e) { toast(e.message, 5000); } }
     if (act === "leave") return leaveSociety(C, roster);
   });
