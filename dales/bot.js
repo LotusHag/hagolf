@@ -7,6 +7,13 @@ import * as E from "./engine.js";
 const M = 1000;
 const { idiv } = E;
 
+// on a designed hole a player may shape a shot: the sidespins tried with driver, iron and wedge (the first both ways,
+// the rest only the way that played better), and how far a shaped shot's spin misses (its sd), from the best band to the
+// worst, and Dale's; a shape must beat the straight shot by half that sd, in thousandths of a stroke
+const SHAPES = [[1000, 500], [1000, 500], [1000]], SHAPE_SD = [100, 500], DALE_SHAPE_SD = 300;
+// on a designed hole a player lays up when it pays: LIBRARY.layup
+const { step, min: LAY_MIN, tries: LAY_TRIES, spread: SPREAD, perM: PER_M, perAim: PER_AIM } = LIBRARY.layup, LAY_STEP = step * M;
+
 // direction from (0,0) to (dx,dy), 0 up the hole, clockwise, in 1/4096 of a turn
 export function angleOf(dx, dy) {
   const ax = Math.abs(dx), ay = Math.abs(dy);
@@ -26,10 +33,10 @@ function gauss(rng, sd) {
 const LIE_COST = [800, 250, 0, 0, 0, 450, 1000];
 
 // strokes still to play from a lie and a distance, in thousandths: only for ranking one plan against another
-function expect(lie, dmm) {
+function expect(lie, dmm, perM = 5) {
   const d = idiv(dmm, M);
   if (lie === E.GREEN) return d < 1 ? 1050 : d < 3 ? 1350 : d < 8 ? 1750 : d < 15 ? 1950 : 2150;
-  return 2300 + idiv(d * 1000, 200) + LIE_COST[lie];
+  return 2300 + d * perM + LIE_COST[lie];
 }
 
 const mmOf = ([x, y]) => [idiv(x, M), idiv(y, M)];
@@ -57,8 +64,13 @@ const scaled = (a, per) => [idiv(a[0] * per, 1000), idiv(a[1] * per, 1000)];
 function perceive(hole, skill) {
   const seen = { ...hole, read: skill.slope, wind: { ...hole.wind, a: scaled(hole.wind.a, skill.wind) }, slope: { ...hole.slope, a: scaled(hole.slope.a, skill.slope) } };
   if (!hole.engine.flight) return seen;
+  seen.shapes = !!hole.design && !skill.noShape; seen.shapeSd = skill.shape || 0;
+  seen.lays = !!hole.design; seen.powerSd = skill.power; seen.mishit = skill.mishit;
+  if (seen.lays) seen.perM = PER_M + idiv(skill.aim * PER_AIM, 1000);
   seen.wind.w = idiv(hole.wind.w * skill.wind, 1000); seen.read = 1000; seen.aimSd = skill.aim;
   seen.hills = hole.hills.map(([x, y, r, flat, z]) => [x, y, r, flat, idiv(z * skill.slope, 1000)]);
+  const g = hole.ground, read = ws => ws.map(([L, a, s]) => [L, idiv(a * skill.slope, 1000), s]);
+  if (g) seen.ground = { ...g, fair: read(g.fair), green: read(g.green), pinN: idiv(g.pinN * skill.slope, 1000) };
   return seen;
 }
 // a shot as the engine takes it: engine 2 adds the spin, none here
@@ -126,59 +138,111 @@ function puttAt(seen, st) {
 
 function outcome(seen, st, input) {
   const next = E.step(seen, st, input);
-  return (next.strokes - st.strokes) * 1000 + (next.holed ? 0 : expect(next.lie, dist(mmOf([next.x, next.y]), mmOf(seen.pin))));
+  return (next.strokes - st.strokes) * 1000 + (next.holed ? 0 : expect(next.lie, dist(mmOf([next.x, next.y]), mmOf(seen.pin)), seen.perM));
 }
 // from engine 2 a ball meeting a tree glances off rather than dropping, so off the course a shot is weighed as the player
 // will hit it: straight and a usual miss either way
-function weigh(seen, st, input) {
+function weigh(seen, st, input, bound = Infinity, center = null) {
+  if (seen.lays) return spread(seen, st, input, center ?? outcome(seen, st, input), bound);
   if (!seen.aimSd || st.lie !== E.OFF) return outcome(seen, st, input);
   const [club, aim, ...rest] = input, at = d => outcome(seen, st, [club, (aim + d + 4096) % 4096, ...rest]);
   return idiv(at(0) + at(seen.aimSd) + at(-seen.aimSd), 3);
 }
 
+// a shot as meant (center), pulled and pushed (a shaped one's spin missing the same way) and struck long and short, as
+// a three-point Gauss-Hermite rule in aim and in power; a mishit, as often as the player mishits, comes off short half
+// the time and wide the other half. One that already plays worse as meant than `bound` is not weighed further.
+function spread(seen, st, [club, aim, power, spin], center, bound) {
+  if (center > bound) return center;
+  const da = idiv(seen.aimSd * SPREAD, 1000), dp = idiv(idiv(power * seen.powerSd, 1000) * SPREAD, 1000), ds = spin && idiv(seen.shapeSd * SPREAD, 1000);
+  const at = (a, p, s) => outcome(seen, st, [club, (aim + a + 4096) % 4096, Math.max(0, Math.min(1000, p)), Math.max(-1000, Math.min(1000, s))]);
+  const wide = at(-da, power, spin - ds) + at(da, power, spin + ds);
+  const usual = idiv(2 * center + wide + at(0, power - dp, spin) + at(0, power + dp, spin), 6), m = seen.mishit;
+  return usual + idiv(m * (idiv(at(0, idiv(power * 600, 1000), spin) + idiv(wide, 2), 2) - usual), 1000);
+}
+
 // the shot this player means to hit, before their own error
 function plan(seen, pts, st) {
   if (st.lie === E.GREEN) return puttAt(seen, st);
-  const ball = mmOf([st.x, st.y]), pin = mmOf(seen.pin), toPin = dist(ball, pin), cands = [];
-  for (const club of E.clubsFor(seen, st)) {
-    if (club === E.PUTTER) continue;
-    const full = E.carryOf(seen, st, club, 1000);
+  const ball = mmOf([st.x, st.y]), pin = mmOf(seen.pin), toPin = dist(ball, pin), cands = [], clubs = E.clubsFor(seen, st).filter(c => c !== E.PUTTER);
+  for (const club of clubs) {
+    const full = E.carryOf(seen, st, club, 1000), short = seen.lays && club !== clubs.at(-1) ? idiv(full * LAY_MIN, 1000) : 3000;
     for (const p of pts) {
       const d = dist(ball, p);
-      if (d < 3000 || d * 1000 > full * 1050 || dist(p, pin) > toPin + 10000) continue;
+      if (d < short || d * 1000 > full * 1050 || dist(p, pin) > toPin + 10000) continue;
       const s = E.surfaceAt(seen, p[0], p[1]);
       if (s === E.LOST || E.wet(s) || (s === E.OFF && seen.env.off.penalty)) continue;
-      cands.push({ club, p, cost: expect(s, dist(p, pin)) });
+      cands.push({ club, p, s, cost: expect(s, dist(p, pin)) });
     }
   }
   cands.sort((a, b) => a.cost - b.cost);
-  const tries = cands.slice(0, 3);
   // in the woods the cheap ranking only sees the pin; also try chipping out to the nearest grass, whichever way it lies
+  const out = [];
   if (st.lie === E.OFF) {
-    const out = [];
     for (const p of pts) {
       const d = dist(ball, p), s = E.surfaceAt(seen, p[0], p[1]);
-      if (d >= 3000 && (s === E.FAIRWAY || s === E.ROUGH)) out.push({ club: 2, p, d });   // the wedge
+      if (d >= 3000 && (s === E.FAIRWAY || s === E.ROUGH)) out.push({ club: 2, p, s, d });   // the wedge
     }
     out.sort((a, b) => a.d - b.d);
-    tries.push(...out.slice(0, 3));
   }
-  let best = null, bestCost = 0;
+  const tries = seen.lays ? layups(seen, st, ball, cands, out.slice(0, 3)) : [...cands.slice(0, 3), ...out.slice(0, 3)];
+  let best = null, bestCost = Infinity;
   for (const c of tries) {
-    const shot = swingAt(seen, st, c.club, c.p, false);
+    const shot = c.shot || swingAt(seen, st, c.club, c.p, false);
     if (!shot) continue;
-    const cost = weigh(seen, st, shot);
-    if (!best || cost < bestCost) { best = { ...c, shot }; bestCost = cost; }
+    const cost = weigh(seen, st, shot, bestCost, c.center);
+    if (cost < bestCost) { best = { ...c, shot }; bestCost = cost; }
   }
   // the one chosen is moved for the wind, and kept as it was if moving it would play worse (into a tree it missed)
   if (best) {
     const moved = swingAt(seen, st, best.club, best.p);
-    return !moved ? best.shot : moved.join() !== best.shot.join() && weigh(seen, st, moved) > bestCost ? best.shot : moved;
+    const shot = !moved ? best.shot : moved.join() !== best.shot.join() && weigh(seen, st, moved, bestCost) > bestCost ? best.shot : moved;
+    return seen.shapes ? shape(seen, st, tries, best.s, shot) : shot;
   }
   return swingAt(seen, st, E.suggestClub(seen, st), pin) || input(seen, E.suggestClub(seen, st), angleOf(pin[0] - ball[0], pin[1] - ball[1]), 1000);
 }
 
-function miss(rng, skill, [club, aim, power, ...spin]) {
+function layups(seen, st, ball, cands, out) {
+  const bins = new Map(), flown = [];
+  for (const c of cands) { const k = c.club * 1000 + idiv(dist(ball, c.p), LAY_STEP); if (!bins.has(k)) bins.set(k, c); }
+  for (const c of [...bins.values(), ...out]) {
+    const shot = swingAt(seen, st, c.club, c.p, false);
+    if (shot) flown.push({ ...c, shot, center: outcome(seen, st, shot) });
+  }
+  flown.sort((a, b) => a.center - b.center);
+  const picked = flown.filter((c, i) => flown.findIndex(x => x.club === c.club) === i);
+  for (const c of flown) if (picked.length < LAY_TRIES && !picked.includes(c)) picked.push(c);
+  return picked;
+}
+
+// the straight shot stands unless it meets a tree, costs a penalty or stops on a worse surface than it was aimed at;
+// then every target the planner tried is tried with shapes, aimed and struck by where each lands with the trees away
+function shape(seen, st, tries, want, shot) {
+  let hit = false;
+  const next = E.step(seen, st, shot, (x, y, z, ev) => { hit ||= ev === 2; });
+  if (!hit && next.strokes === st.strokes + 1 && LIE_COST[next.lie] <= LIE_COST[want]) return shot;
+  const bare = { ...seen, trees: [], grid: new Map() }, ball = mmOf([st.x, st.y]), margin = idiv(seen.shapeSd, 2);
+  let best = shot, bestCost = weigh(seen, st, shot);
+  for (const { club, p } of tries) {
+    const base = swingAt(seen, st, club, p, false);
+    if (!base) continue;
+    const curve = spin => {
+      const at = landing(bare, st, [club, base[1], base[2], spin]), d = at && dist(ball, at);
+      if (!d) return Infinity;
+      const aim = (base[1] + angleOf(p[0] - ball[0], p[1] - ball[1]) - angleOf(at[0] - ball[0], at[1] - ball[1]) + 4096) % 4096;
+      const power = idiv(base[2] * dist(ball, p), d);
+      if (power > 1050) return Infinity;
+      const tried = [club, aim, Math.min(1000, power), spin], cost = weigh(seen, st, tried, bestCost - margin) + margin;
+      if (cost < bestCost) { best = tried; bestCost = cost; }
+      return cost;
+    };
+    const [full, ...finer] = SHAPES[club], way = curve(-full) <= curve(full) ? -1 : 1;
+    for (const m of finer) curve(way * m);
+  }
+  return best;
+}
+
+function miss(rng, skill, [club, aim, power, ...rest]) {
   const putt = club === E.PUTTER;
   aim += gauss(rng, putt ? skill.puttAim : skill.aim);
   power += idiv(power * gauss(rng, putt ? skill.puttPower : skill.power), 1000);
@@ -186,7 +250,9 @@ function miss(rng, skill, [club, aim, power, ...spin]) {
     if (rng() % 2) power = idiv(power * 600, 1000);
     else aim += rng() % 2 ? 80 : -80;
   }
-  return [club, ((aim % 4096) + 4096) % 4096, Math.max(0, Math.min(1000, power)), ...spin];
+  // the shape's spin misses by the band's sd; the height (-1, 0 or 1) is kept as planned
+  const [spin, ...height] = rest, shaped = rest.length ? [spin && Math.max(-1000, Math.min(1000, spin + gauss(rng, skill.shape || 0)))] : [];
+  return [club, ((aim % 4096) + 4096) % 4096, Math.max(0, Math.min(1000, power)), ...shaped, ...height];
 }
 
 export function botRound(hole, skill, seed) {
@@ -207,7 +273,7 @@ const live = (x, day) => x.from <= day && (x.until === undefined || x.until === 
 export function daleFor(hole, lib = LIBRARY) {
   const t = lib.dale.filter(d => live(d, hole.day)).at(-1);
   const { rate, ...worse } = t.shocker, shocker = E.hash32(hole.key, 0x73686f63) % 1000 < rate;
-  return { skill: shocker ? { ...t, ...worse } : t, shocker };
+  return { skill: { shape: DALE_SHAPE_SD, ...(shocker ? { ...t, ...worse } : t) }, shocker };
 }
 
 export function daleRound(hole, lib = LIBRARY) {
@@ -219,6 +285,7 @@ export function daleRound(hole, lib = LIBRARY) {
 export function band(k, lib = LIBRARY) {
   const { best, worst, weights } = lib.field, n = weights.length - 1, out = {};
   for (const key of Object.keys(best)) out[key] = best[key] + idiv((worst[key] - best[key]) * k, n);
+  out.shape ??= SHAPE_SD[0] + idiv((SHAPE_SD[1] - SHAPE_SD[0]) * k, n);
   return out;
 }
 

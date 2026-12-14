@@ -1,4 +1,5 @@
-// Me: who you are, and every setting, each on its own short screen instead of one long one.
+// Me: who you are, your golfer, bag and friends, with your stats straight under them; every setting is a tap further
+// in, each on its own short screen instead of one long one.
 import { DATA } from "../data.js";
 import * as S from "../store.js";
 import * as Y from "../sync.js";
@@ -10,7 +11,7 @@ import { fmtIndex, STAT_SWITCHES } from "../model.js";
 import { wipe } from "../idb.js";
 import { KINDS_WORDS } from "./kinds.js";
 import { myLink } from "./people.js";
-import { keepPage, setUnits } from "./mine.js";
+import { keepPage, setUnits, stats } from "./mine.js";
 import { courses } from "./clubs.js";
 import { CLOTH, HAIR, STANCES, BLANK, swatchOf, parseLook, lookString } from "../avatar.js";
 
@@ -25,25 +26,34 @@ async function clearPhone() {
 
 export function me(section) {
   if (section) return SECTIONS[section] ? SECTIONS[section]() : go("#me");
+  stats();
+}
+
+/** The top of Me, above the stats: who you are, your golfer, your bag, your friends, and the way into settings. */
+export function meHead() {
   const acct = A.account();
   const held = F.held();
-  const keep = S.myKeep();
-  const keepWord = !S.keepsAny(keep) ? "Simple: score only" : S.keepPreset(keep) === "all" ? "Advanced" : `Advanced: ${STAT_SWITCHES.filter(k => keep[k.key]).map(k => k.short).join(", ")}`;
   const clubs = S.bag().length;
-  page("Me", `
-    ${acct ? `<div class="person"><a href="#me/golfer" aria-label="Your golfer">${avatar(acct.name || "?", "big", acct.look)}</a><div class="who"><div class="name">${esc(acct.name || "No name yet")}</div>
-      <div class="handle">${[acct.hi !== null && acct.hi !== undefined ? `index ${esc(fmtIndex(Number(acct.hi)))}` : "no index yet"].filter(Boolean).join(" · ")}</div></div><a class="btn small" href="#me/account">Edit</a></div>`
+  return `${acct ? `<div class="person"><a href="#me/golfer" aria-label="Your golfer">${avatar(acct.name || "?", "big", acct.look)}</a><div class="who"><div class="name">${esc(acct.name || "No name yet")}</div>
+      <div class="handle">${acct.hi !== null && acct.hi !== undefined ? `index ${esc(fmtIndex(Number(acct.hi)))}` : "no index yet"}</div></div><a class="btn small" href="#me/account">Edit</a></div>`
       : `<div class="card"><div class="muted small">Not signed in.</div><a class="btn primary" href="#welcome" style="margin-top:8px">Sign in</a></div>`}
     <div class="list">
       ${acct ? row("#me/golfer", "golf", "Your golfer", acct.look ? "How friends and societies see you" : "Initials for now: make one") : ""}
       ${row("#bag", "bag", "My bag", clubs ? `${plural(clubs, "club")} with distances` : "Your club distances, on every hole")}
       ${acct ? row("#people", "people", "People", held.incoming.length ? `${plural(held.incoming.length, "request")} waiting` : `${plural(held.friends.length, "friend")}`) : ""}
+      ${row("#me/settings", "settings", "Your settings", "Stats you keep, updates, privacy, appearance, your data")}
+    </div>`;
+}
+
+function settings() {
+  const acct = A.account();
+  const keep = S.myKeep();
+  const keepWord = !S.keepsAny(keep) ? "Simple: score only" : S.keepPreset(keep) === "all" ? "Advanced" : `Advanced: ${STAT_SWITCHES.filter(k => keep[k.key]).map(k => k.short).join(", ")}`;
+  sub("Your settings", `
+    <div class="list">
       ${row("#me/keep", "chart", "Stats I keep", esc(keepWord))}
       ${acct ? row("#partners", "club", "Courses and companies", (acct.clubs || []).length ? esc(acct.clubs.map(c => c.name).join(", ")) : "Have a code? Use it here") : ""}
       ${acct && acct.admin ? row("#admin", "settings", "Admin", "Course requests, look-ups, scans, partners") : ""}
-    </div>
-    <h2>Settings</h2>
-    <div class="list">
       ${row("#me/updates", "bell", "Updates", N.pushState() === "granted" && S.state.settings.push ? "Push on" : "Push off")}
       ${row("#me/privacy", "shield", "Privacy", acct && acct.hidePublic ? "Initials on shared boards" : "")}
       ${row("#me/look", "sun", "Appearance", `${esc(lookTitle(appTheme()))} theme`)}
@@ -51,8 +61,7 @@ export function me(section) {
       ${acct ? row("#me/data", "db", "Your data", "Download it, or delete your account") : ""}
       ${row("#me/about", "info", "About Hagolf", `v${DATA.version.slice(4, 8)}.${DATA.version.slice(9)}`)}
     </div>
-    ${acct ? `<div class="btnrow" style="margin-top:20px"><button class="btn" data-act="signout">${ICONS.logout} Sign out</button></div>` : ""}`,
-    { back: "", tabs: "me" });
+    ${acct ? `<div class="btnrow" style="margin-top:20px"><button class="btn" data-act="signout">${ICONS.logout} Sign out</button></div>` : ""}`, { back: "#me" });
   bind(async ev => {
     const b = ev.target.closest("[data-act=signout]");
     if (!b) return;
@@ -78,7 +87,7 @@ function signOutWords() {
     : `Your rounds stay on this phone. ${later}`;
 }
 
-const sub = (title, body, extra = {}) => page(title, body, { back: "#me", bell: false, ...extra });
+const sub = (title, body, extra = {}) => page(title, body, { back: "#me/settings", bell: false, ...extra });
 
 // ---------------------------------------------------------------- account
 function account() {
@@ -97,7 +106,7 @@ function account() {
     <div class="btnrow"><button class="btn" data-act="addmail">Add another address</button></div>
     <p class="muted small" style="margin:6px 4px 14px">A place in an event sent to any of these finds you. Nobody else sees them.</p>
     <div id="pkslot"></div>
-    <div class="btnrow"><button class="btn small" data-act="signout-all">Sign out on every phone</button></div>`);
+    <div class="btnrow"><button class="btn small" data-act="signout-all">Sign out on every phone</button></div>`, { back: "#me" });
   // the addresses an invite finds me at: one per way I sign in, and any I added (an Apple relay address hides the real one)
   F.myEmails().then(r => {
     const slot = document.getElementById("mailslot");
@@ -182,7 +191,7 @@ function golfer(keep = false) {
     ${label("Hair")}${segs("hair", [["short", "Short"], ["tied", "Tied back"], ["long", "Long"]])}
     ${label("Hair colour")}${swatches("hairc", "hair", Object.keys(HAIR))}
     ${label("Skin")}${swatches("skin", "skin", [1, 2, 3, 4, 5])}</div>
-    <div class="btnrow" style="margin-top:20px"><button class="btn primary" data-act="save">Save</button>${a.look ? `<button class="btn" data-act="initials">Use my initials</button>` : ""}</div>`, { keepScroll: keep });
+    <div class="btnrow" style="margin-top:20px"><button class="btn primary" data-act="save">Save</button>${a.look ? `<button class="btn" data-act="initials">Use my initials</button>` : ""}</div>`, { keepScroll: keep, back: "#me" });
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
@@ -292,4 +301,4 @@ function about() {
   });
 }
 
-const SECTIONS = { account, golfer: () => golfer(), updates: updatesSettings, privacy: privacySettings, look, scoring: () => go("#me/keep"), keep: keepPage, courses, data, club: () => go("#partners"), about };
+const SECTIONS = { settings, account, golfer: () => golfer(), updates: updatesSettings, privacy: privacySettings, look, scoring: () => go("#me/keep"), keep: keepPage, courses, data, club: () => go("#partners"), about };

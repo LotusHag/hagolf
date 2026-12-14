@@ -80,8 +80,6 @@ function dealt(bag, weekKey, salt) {
   return out;
 }
 
-// a piece without environments is the woods' own
-const envsOf = p => p.envs || ["woods"];
 const live = (x, day) => x.from <= day && (x.until === undefined || x.until === null || day <= x.until);
 
 // a day is a calendar date, counted in days from 1 Jan 1970 (a Thursday); weeks run Monday to Sunday
@@ -171,19 +169,22 @@ export const surfaceAt = (hole, x, y) => surfaceIn(hole.layers, hole.bounds, x, 
 const CELL = 10000;
 const cellKey = (cx, cy) => (cx + 4096) * 8192 + (cy + 4096);
 
-// a hard day's woods stand thicker and closer to the line; a gentle day's thinner and further back
+// a hard day's woods stand thicker and closer to the line; a gentle day's thinner and further back. A place with
+// `trees.rough` also keeps that many per mille in the rough (half on a gentle day, half again on a hard one), clear of
+// the shorter grass by the same gap
 function plantTrees(rng, env, layers, bounds, fixed, level) {
-  const t = env.trees && { ...env.trees, keep: env.trees.keep + (level - 2) * 50, gap: env.trees.gap + 2 - level }, trees = [...fixed];
+  const t = env.trees && { ...env.trees, keep: env.trees.keep + (level - 2) * 50, gap: env.trees.gap + 2 - level, rough: idiv((env.trees.rough || 0) * (2 + level), 4) }, trees = [...fixed];
   if (t) {
-    const step = t.spacing * MM, jit = t.jitter * MM;
+    const step = t.spacing * MM, jit = t.jitter * MM, most = Math.max(t.keep, t.rough);
     for (let y = bounds[1]; y <= bounds[3]; y += step) {
       for (let x = bounds[0]; x <= bounds[2]; x += step) {
         const keep = rng() % 1000, jx = rng() % (2 * jit + 1) - jit, jy = rng() % (2 * jit + 1) - jit;
         const r = (t.radius[0] + rng() % (t.radius[1] - t.radius[0] + 1)) * MM;
         const ht = (t.height[0] + rng() % (t.height[1] - t.height[0] + 1)) * MM;
-        if (keep >= t.keep) continue;
+        if (keep >= most) continue;
         const tx = x + jx, ty = y + jy, clear = r + t.gap * MM;
-        if ([[0, 0], [clear, 0], [-clear, 0], [0, clear], [0, -clear]].every(([dx, dy]) => surfaceIn(layers, bounds, tx + dx, ty + dy) === OFF))
+        const under = [[0, 0], [clear, 0], [-clear, 0], [0, clear], [0, -clear]].map(([dx, dy]) => surfaceIn(layers, bounds, tx + dx, ty + dy));
+        if (keep < (under.every(s => s === OFF) ? t.keep : under.every(s => s === OFF || s === ROUGH) ? t.rough : 0))
           trees.push([tx, ty, r, ht]);
       }
     }
@@ -218,11 +219,74 @@ function hillGrid(hills) {
   return grid;
 }
 
+// a hole's fall [x, y, r, flat, z] in mm: level at z within `flat` of the tee, easing to nothing at r as a hill does, but
+// worked in thousandths of its shoulder so a shoulder a hundred metres wide stays far under 2^53
+function fallAt([x, y, r, flat, z], xm, ym) {
+  const dx = idiv(xm - x, 100), dy = idiv(ym - y, 100), u = isqrt(dx * dx + dy * dy) - idiv(flat, 100), w = idiv(r - flat, 100);
+  if (u <= 0) return z;
+  if (u >= w) return 0;
+  const s = idiv(u * 1000, w), q = 1000000 - s * s;
+  return idiv(idiv(z * q, 1000000) * q, 1000000);
+}
+
+// From rules.terrain.from the ground rolls on seeded noise: gradient noise on a lattice L mm wide, each corner's slope
+// one of 32 directions from its own hash, blended with a quintic fade (6t⁵ − 15t⁴ + 10t³, in 1024ths); -1024..1024.
+// Called every tick, so the fade and the directions are tables and the corner's hash a short fixed one.
+const FADE = Array.from({ length: 1025 }, (_, t) => idiv(idiv(idiv(t * t, 1024) * t, 1024) * (idiv(t * (6 * t - 15360), 1024) + 10240), 1024));
+const GX = Array.from({ length: 32 }, (_, k) => idiv(cos(k * 128), 1024)), GY = Array.from({ length: 32 }, (_, k) => idiv(sin(k * 128), 1024));
+function corner(seed, ix, iy, dx, dy) {
+  let h = Math.imul(seed ^ Math.imul(ix, 0x27d4eb2d), 0x85ebca6b) ^ Math.imul(iy, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 15), 0xc2b2ae35);
+  h = (h ^ (h >>> 13)) & 31;
+  return GX[h] * dx + GY[h] * dy;
+}
+function wave(seed, xm, ym, L) {
+  const ix = Math.floor(xm / L), iy = Math.floor(ym / L), tx = idiv((xm - ix * L) * 1024, L), ty = idiv((ym - iy * L) * 1024, L), fx = FADE[tx], fy = FADE[ty];
+  const d00 = corner(seed, ix, iy, tx, ty), d10 = corner(seed, ix + 1, iy, tx - 1024, ty), d01 = corner(seed, ix, iy + 1, tx, ty - 1024), d11 = corner(seed, ix + 1, iy + 1, tx - 1024, ty - 1024);
+  const lo = d00 + idiv((d10 - d00) * fx, 1024), hi = d01 + idiv((d11 - d01) * fx, 1024);
+  return idiv(lo + idiv((hi - lo) * fy, 1024), 724);
+}
+// octaves [L, amplitude, seed] in mm, summed
+function waves(ws, xm, ym) {
+  let h = 0;
+  for (let i = 0; i < ws.length; i++) h += idiv(wave(ws[i][2], xm, ym, ws[i][0]) * ws[i][1], 1024);
+  return h;
+}
+// 0 within `dead` mm, 1024 from dead + fade on, a smoothstep between
+function ramp(d, dead, fade) {
+  if (d <= dead) return 0;
+  if (d >= dead + fade) return 1024;
+  const u = idiv((d - dead) * 1024, fade);
+  return idiv(idiv(u * u, 1024) * (3072 - 2 * u), 1024);
+}
+// a weight kept on the grid's nodes, blended between the four round a point
+function blend(w, k, nx, fx, fy) {
+  const lo = w[k] + idiv((w[k + 1] - w[k]) * fx, 1024), hi = w[k + nx] + idiv((w[k + nx + 1] - w[k + nx]) * fx, 1024);
+  return lo + idiv((hi - lo) * fy, 1024);
+}
+// the noise's height in mm at a point: the fairway field by its weight, the green's by its own, eased towards its height
+// at the pin within `ease` mm of it so the cup sits near level
+function groundAt(g, xm, ym) {
+  const gx = xm - g.x0, gy = ym - g.y0, i = Math.floor(gx / g.cell), j = Math.floor(gy / g.cell);
+  if (i < 0 || j < 0 || i >= g.nx - 1 || j >= g.ny - 1) return 0;
+  const k = j * g.nx + i, fx = idiv((gx - i * g.cell) * 1024, g.cell), fy = idiv((gy - j * g.cell) * 1024, g.cell);
+  const wf = blend(g.wf, k, g.nx, fx, fy), wg = blend(g.wg, k, g.nx, fx, fy);
+  let h = wf ? idiv(waves(g.fair, xm, ym) * wf, 1024) : 0;
+  if (wg) {
+    let n = waves(g.green, xm, ym);
+    const dx = xm - g.pin[0], dy = ym - g.pin[1], r2 = g.ease * g.ease, d2 = dx * dx + dy * dy;
+    if (d2 < r2) { const u = idiv(d2 * 1024, r2); n = g.pinN + idiv((n - g.pinN) * idiv(u * (2048 - u), 1024), 1024); }
+    h += idiv(n * wg, 1024);
+  }
+  return h;
+}
+
 // height of the ground in mm at a point in mm
 export function heightAt(hole, xm, ym) {
   const near = hole.hillGrid.get(cellKey(Math.floor(xm / HCELL), Math.floor(ym / HCELL)));
-  if (!near) return 0;
-  let h = 0;
+  let h = hole.fall ? fallAt(hole.fall, xm, ym) : 0;
+  if (hole.ground) h += groundAt(hole.ground, xm, ym);
+  if (!near) return h;
   for (const i of near) {
     const [hx, hy, r, flat, z] = hole.hills[i];
     const dx = idiv(xm - hx, 100), dy = idiv(ym - hy, 100), u = isqrt(dx * dx + dy * dy) - idiv(flat, 100), w = idiv(r - flat, 100);
@@ -235,8 +299,8 @@ export function heightAt(hole, xm, ym) {
 }
 
 // the pull of the slope on a rolling ball, in µm per tick², from the fall across a metre around it
-function tilt(hole, x, y) {
-  const xm = idiv(x, M), ym = idiv(y, M), g = hole.engine.roll;
+function tilt(hole, x, y, s) {
+  const xm = idiv(x, M), ym = idiv(y, M), g = s === GREEN && hole.ground ? idiv(hole.engine.roll * hole.ground.pull, 1000) : hole.engine.roll;
   const fx = heightAt(hole, xm + 500, ym) - heightAt(hole, xm - 500, ym), fy = heightAt(hole, xm, ym + 500) - heightAt(hole, xm, ym - 500);
   return [-idiv(fx * g, 1000), -idiv(fy * g, 1000)];
 }
@@ -261,11 +325,31 @@ function scatterHills(rng, env, layers, bounds, shaped, level) {
   return out;
 }
 
+// a mountain hole falls (or climbs) from the tee to the green on one wide shoulder, a ring round the tee: as wide as the
+// stretch from the tee to the green allows clear of every pond, so tees, greens and water stay level, and no steeper
+// than about 1 in 5 (its height within 13% of its width); none where that stretch is narrower than `width` m
+function fallOf(rng, env, layers, [tx, ty]) {
+  const t = env.fall, z = (rng() % 2 ? 1 : -1) * span(rng, t.height) * MM, gap = t.gap * MM;
+  const reach = l => {
+    let lo = Infinity, hi = 0;
+    for (let i = 0; i < l.pts.length; i += 2) { const dx = l.pts[i] - tx, dy = l.pts[i + 1] - ty, d = isqrt(dx * dx + dy * dy); lo = Math.min(lo, d); hi = Math.max(hi, d); }
+    return [lo - gap, hi + gap];
+  };
+  const end = Math.min(...layers.filter(l => l.s === GREEN).map(l => reach(l)[0])), ponds = layers.filter(l => wet(l.s)).map(reach).sort((p, q) => p[0] - q[0]);
+  let from = Math.max(...layers.filter(l => l.s === TEE).map(l => reach(l)[1])), best = [0, 0];
+  for (const [lo, hi] of [...ponds, [end, end]]) {
+    if (Math.min(lo, end) - from > best[1] - best[0]) best = [from, Math.min(lo, end)];
+    from = Math.max(from, hi);
+  }
+  const [flat, r] = best, cap = idiv((r - flat) * 13, 100);
+  return r - flat < t.width * MM ? null : [tx, ty, r, flat, Math.max(-cap, Math.min(cap, z))];
+}
+
 // The shapes a green is given from engine 2: first a fall across it, the shoulder of a wide hill whose middle lies off
 // to one side, then tiers, crowns, hollows and ridges, each a hill (a ridge three in a row), steep as the day is hard
 // but never past the cap, the ground round the pin kept near level, and never under water or a tee
 const SHAPES = [[25000, 10000, 0, 0, 0], [9000, 6000, 45, 20, 0], [4000, 3500, 10, 0, 1], [4000, 3500, 10, 0, -1], [3000, 1500, 20, 0, 1]];
-function shapeGreen(rng, rules, layers, hills, pin, level) {
+function shapeGreen(rng, rules, layers, hills, pin, level, want) {
   const green = layers.filter(l => l.s === GREEN), keep = layers.filter(l => wet(l.s) || l.s === TEE);
   const gb = green.reduce((b, l) => [Math.min(b[0], l.bb[0]), Math.min(b[1], l.bb[1]), Math.max(b[2], l.bb[2]), Math.max(b[3], l.bb[3])], [Infinity, Infinity, -Infinity, -Infinity]);
   const onGreen = (x, y) => green.some(l => surfaceIn([l], null, x, y) === GREEN);
@@ -277,7 +361,7 @@ function shapeGreen(rng, rules, layers, hills, pin, level) {
     for (let x = x0 - r; x <= x0 + r; x += 1000) for (let y = y0 - r; y <= y0 + r; y += 1000) if (onGreen(x, y)) most = Math.max(most, fall(g, x, y));
     return most;
   };
-  const out = [], want = rules.count[level];
+  const out = [];
   let tilted = false;
   for (let t = 0; t < want * 8 + 4 && out.length < want + 1; t++) {
     const kind = tilted ? 1 + rng() % (SHAPES.length - 1) : 0, [r0, rs, flat, fs, sign] = SHAPES[kind], r = r0 + rng() % (rs + 1);
@@ -297,12 +381,92 @@ function shapeGreen(rng, rules, layers, hills, pin, level) {
   return out;
 }
 
+// how far each node of a grid nx wide, c mm apart, lies from the nodes marked 0: two passes, straight steps c and
+// diagonal ones 1.414 c (a chamfer distance, within 8% of the true one)
+function spread(d, nx, c) {
+  const e = idiv(c * 1414, 1000), n = d.length;
+  for (let k = 0; k < n; k++) {
+    const i = k % nx;
+    if (i) d[k] = Math.min(d[k], d[k - 1] + c);
+    if (k >= nx) d[k] = Math.min(d[k], d[k - nx] + c, i ? d[k - nx - 1] + e : Infinity, i < nx - 1 ? d[k - nx + 1] + e : Infinity);
+  }
+  for (let k = n - 1; k >= 0; k--) {
+    const i = k % nx;
+    if (i < nx - 1) d[k] = Math.min(d[k], d[k + 1] + c);
+    if (k + nx < n) d[k] = Math.min(d[k], d[k + nx] + c, i < nx - 1 ? d[k + nx + 1] + e : Infinity, i ? d[k + nx - 1] + e : Infinity);
+  }
+  return d;
+}
+
+// The noise a hole's ground rolls on, from rules.terrain.from. Its weights are kept on a grid over the hole: every
+// corner of a cell a tee, the water or a green reaches into is marked, so they lie exactly level under the fairway
+// field, which eases back in away from them and out towards the hole's edge; the green's own field is whole on the
+// green's corners and fades over its fringe. The green field's height is then scaled to make the green as steep as the
+// day calls for and no steeper, and the ground round the pin no steeper than the pin allows: on a metre lattice, its
+// slope at each point a straight line in the scale, and the points that came close checked again as built.
+const RING = [[0, 0], [1200, 0], [-1200, 0], [0, 1200], [0, -1200], [850, 850], [-850, 850], [850, -850], [-850, -850]];
+function groundOf(rng, T, own, level, layers, bounds, base, pin, greens) {
+  const c = T.cell * MM, [x0, y0] = bounds, nx = idiv(bounds[2] - x0, c) + 2, ny = idiv(bounds[3] - y0, c) + 2;
+  const [flat, round, fringe, edge] = [T.fade.flat, T.fade.green, T.fade.fringe, T.fade.edge].map(m => m * MM);
+  const near = which => {
+    const d = new Array(nx * ny).fill(Infinity), mark = (i, j) => { if (i >= 0 && j >= 0 && i < nx && j < ny) d[j * nx + i] = 0; };
+    for (const l of layers.filter(l => which(l.s))) {
+      const p = l.pts;
+      for (let j = Math.max(0, Math.ceil((l.bb[1] - y0) / c)); j < ny && y0 + j * c <= l.bb[3]; j++) {
+        const y = y0 + j * c, xs = [];
+        for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) if ((p[a + 1] > y) !== (p[b + 1] > y)) xs.push(p[a] + idiv((y - p[a + 1]) * (p[b] - p[a]), p[b + 1] - p[a + 1]));
+        xs.sort((u, v) => u - v);
+        for (let q = 0; q + 1 < xs.length; q += 2) for (let i = Math.ceil((xs[q] - x0) / c); x0 + i * c <= xs[q + 1]; i++) mark(i, j);
+      }
+      for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) {
+        const n = idiv(4 * Math.max(Math.abs(p[a] - p[b]), Math.abs(p[a + 1] - p[b + 1])), c) + 1;
+        for (let s = 0; s <= n; s++) {
+          const i = Math.floor((p[b] + idiv((p[a] - p[b]) * s, n) - x0) / c), j = Math.floor((p[b + 1] + idiv((p[a + 1] - p[b + 1]) * s, n) - y0) / c);
+          mark(i, j); mark(i + 1, j); mark(i, j + 1); mark(i + 1, j + 1);
+        }
+      }
+    }
+    return spread(d, nx, c);
+  };
+  const dW = near(s => s === TEE || wet(s)), dG = near(s => s === GREEN), wf = new Int32Array(nx * ny), wg = new Int32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, rim = ramp(Math.min(i, nx - 1 - i, j, ny - 1 - j) * c, 0, edge);
+    wf[k] = idiv(idiv(ramp(dW[k], 0, flat) * ramp(dG[k], 0, round), 1024) * rim, 1024);
+    wg[k] = idiv((1024 - ramp(dG[k], 0, fringe)) * ramp(dW[k], 0, fringe), 1024);
+  }
+  const lv = T.level[level], fair = own.fair.map(([L, cm]) => [Math.round(L * MM), idiv(cm * 10 * lv, 1000), rng()]);
+  const unit = own.green.map(([L, mm]) => [Math.round(L * MM), mm, rng()]);
+  const grid = { cell: c, x0, y0, nx, ny, wf, wg, fair: [], pin, ease: T.ease * MM };
+  const fieldOf = green => ({ ...grid, green, pinN: waves(green, pin[0], pin[1]) }), one = fieldOf(unit);
+
+  // each point's fall, ‰, without the green field (b) and with it at scale 1024 (u)
+  const fallOn = (h, x, y) => [h(x + 500, y) - h(x - 500, y), h(x, y + 500) - h(x, y - 500)], len = ([sx, sy]) => isqrt(sx * sx + sy * sy);
+  const bare = (x, y) => heightAt(base, x, y), unitAt = (x, y) => groundAt(one, x, y), top = Math.min(greens.cap - 5, idiv(T.green[level] * own.steep, 1000)), pts = [];
+  for (const l of layers.filter(l => l.s === GREEN)) for (let x = l.bb[0]; x <= l.bb[2]; x += 1000) for (let y = l.bb[1]; y <= l.bb[3]; y += 1000) {
+    if (!inside(l.pts, x, y)) continue;
+    const b = fallOn(bare, x, y), m = Math.max(top, len(b));
+    pts.push({ x, y, b, u: fallOn(unitAt, x, y), m2: m * m });
+  }
+  const pinMost = Math.max(greens.pin[level], ...RING.map(([dx, dy]) => len(fallOn(bare, pin[0] + dx, pin[1] + dy))));
+  for (const [dx, dy] of RING) { const x = pin[0] + dx, y = pin[1] + dy; pts.push({ x, y, b: fallOn(bare, x, y), u: fallOn(unitAt, x, y), m2: pinMost * pinMost }); }
+  const scaled2 = (p, k) => { const sx = p.b[0] + idiv(p.u[0] * k, 1024), sy = p.b[1] + idiv(p.u[1] * k, 1024); return sx * sx + sy * sy; };
+  let lo = 0, hi = T.most;
+  while (lo < hi) { const k = idiv(lo + hi + 1, 2); if (pts.every(p => scaled2(p, k) <= p.m2)) lo = k; else hi = k - 1; }
+  // as built, rounding to the millimetre may tip a point that came within 4‰ over
+  for (let k = lo; ; k = idiv(k * 7, 8)) {
+    const g = fieldOf(unit.map(([L, a, s]) => [L, idiv(a * k, 1024), s])), h = { ...base, ground: g };
+    if (!k || pts.every(p => { const m = isqrt(p.m2); return isqrt(scaled2(p, k)) < m - 4 || len(fallOn((x, y) => heightAt(h, x, y), p.x, p.y)) <= m; })) return { ...g, fair, pull: 1000 };
+  }
+}
+
 function fingerprint(hole) {
   const ints = [hole.day, hole.par, ...textCodes(hole.env.id), ...textCodes(hole.pieces.join(",")), ...hole.bounds,
     ...hole.tee, ...hole.pin, hole.wind.dir, hole.wind.w, hole.slope.dir, hole.slope.level];
   for (const l of hole.layers) ints.push(l.s, ...l.pts);
   for (const t of hole.trees) ints.push(...t);
   for (const t of hole.hills) ints.push(...t);
+  if (hole.fall) ints.push(...hole.fall);
+  if (hole.ground) { for (const w of [...hole.ground.fair, ...hole.ground.green]) ints.push(...w); ints.push(hole.ground.pull); }
   let h = 0x811c9dc5;
   for (const x of ints) {
     h = Math.imul(h ^ (x & 0xffff), 0x01000193);
@@ -316,9 +480,11 @@ export const engineFor = (day, lib = LIBRARY) => lib.engines.filter(e => live(e,
 // how hard a day plays, 0 gentle to 4 hard, from its weekday
 export const levelOf = (day, lib = LIBRARY) => lib.rules.weekdays[weekdayOf(day)];
 
-function choosePieces(rng, pool, par, mood, rules, level) {
-  // the mood's pieces weigh more, and so do pieces as hard as the day: hard 0-3 against level 0-4, both on a 0-12 scale
-  const w = p => (mood !== "mixed" && p.tags.includes(mood) ? rules.moodWeight : 1) * rules.fit[Math.abs(p.hard * 4 - level * 3)];
+function choosePieces(rng, pool, par, mood, rules, level, bias = {}) {
+  // the mood's pieces weigh more, and so do pieces as hard as the day: hard 0-3 against level 0-4, both on a 0-12 scale;
+  // a place's bias weighs its own kind of piece more again
+  const w = p => (mood !== "mixed" && p.tags.includes(mood) ? rules.moodWeight : 1) * rules.fit[Math.abs(p.hard * 4 - level * 3)]
+    * p.tags.reduce((b, t) => b * (bias[t] || 1), 1);
   const suits = p => p.pars.includes(par);
   const seq = [];
   let join = null, h = 0, len = 0;
@@ -340,12 +506,52 @@ function choosePieces(rng, pool, par, mood, rules, level) {
 
 // `ids` lays out a given run of pieces instead of the day's own, for the simulations
 
-// A day is one hole, or from `rules.nine.from` nine: three in each environment, a par 3, 4 and 5 in their own order.
+// From rules.draw.from a nine is drawn from the pool of ready-made holes (library.js pool, pool.js) by a key alone: its
+// pars dealt again until no two 3s or two 5s are back to back (six deals in ten pass), then for each par a hole of that
+// par live on the day, every live one as likely and none twice; place and hardness play no part. The day's nine is drawn
+// by its day key, a 1v1's by its own.
+export function drawPool(key, day, lib = LIBRARY) {
+  const d = lib.rules.draw, used = new Set();
+  let pars;
+  for (let t = 0; ; t++) {
+    pars = dealt(d.pars, hash32(key, t), 0x70617273);
+    if (pars.every((p, i) => p === 4 || p !== pars[i - 1])) break;
+  }
+  const rng = prng(hash32(key, 0x706f6f6c));
+  return pars.map(par => {
+    const can = lib.pool.filter(h => h.par === par && live(h, day) && !used.has(h.id));
+    if (!can.length) throw new Error(`no par ${par} in the pool on day ${day}`);
+    const h = can[rng() % can.length];
+    used.add(h.id);
+    return h;
+  });
+}
+
+// A pool hole: laid out from its entry alone (place, par, pieces or design, seed and hardness), with the engine and
+// ground rules of the day it is played; `key` (the hole's key on the day) only changes what never touches play: Dale's
+// luck, the reference bots, the time of day and the scenery's dress.
+export function poolHole(entry, day, no, key, lib = LIBRARY) {
+  const keys = { day: entry.seed, week: 0 }, h = entry.src === "pieces"
+    ? buildHole(day, keys, lib, entry.pieces, { env: entry.place, par: entry.par, no, level: entry.level })
+    : designHole(day, keys, no, entry.place, entry.par, lib.designs.find(d => d.id === entry.src), lib, entry.level);
+  h.pool = entry.id;
+  if (key !== undefined) h.key = key;
+  return h;
+}
+// a pool hole's fingerprint without its day, which pool.js keeps so a change to what lays it out shows
+export const poolFp = hole => fingerprint({ ...hole, day: 0 });
+// a nine from the pool by a key: what a 1v1 plays; the day's nine is poolNine(keys.day, day)
+export const poolNine = (key, day, lib = LIBRARY) => drawPool(key, day, lib).map((h, k) => poolHole(h, day, k, hash32(key, k + 1, 0x6e696e65), lib));
+
+// A day is one hole, or from `rules.nine.from` nine: three in each environment, a par 3, 4 and 5 in their own order; from
+// `rules.draw.from` nine from the pool, as drawPool deals them by the day key.
 export const holesOn = (day, lib = LIBRARY) => day >= lib.rules.nine.from ? lib.rules.nine.envs.length * 3 : 1;
 export function dayHole(day, keys, k, lib = LIBRARY) {
   if (holesOn(day, lib) === 1) return buildHole(day, keys, lib);
+  const own = { day: hash32(keys.day, k + 1, 0x6e696e65), week: keys.week };
+  if (day >= lib.rules.draw.from) return poolHole(drawPool(keys.day, day, lib)[k], day, k, own.day, lib);
   const e = idiv(k, 3), pars = dealt([3, 4, 5], hash32(keys.day, e), 0x70617273);
-  return buildHole(day, { day: hash32(keys.day, k + 1, 0x6e696e65), week: keys.week }, lib, null, { env: lib.rules.nine.envs[e], par: pars[k % 3], no: k });
+  return buildHole(day, own, lib, null, { env: lib.rules.nine.envs[e], par: pars[k % 3], no: k });
 }
 export const buildDay = (day, keys, lib = LIBRARY) => Array.from({ length: holesOn(day, lib) }, (_, k) => dayHole(day, keys, k, lib));
 export const dayFp = fps => fps.length === 1 ? fps[0] : hash32(...fps.map(f => parseInt(f, 16))).toString(16).padStart(8, "0");
@@ -355,23 +561,39 @@ export const dayTotal = (scores, n) => scores.reduce((s, x) => s + x, 0) + 11 * 
 export const nest = (n, x) => n === 1 ? [x || []] : x || [];
 export const unnest = (n, rounds) => n === 1 ? rounds[0] || [] : rounds;
 
-// `fix` gives a nine-hole day's hole its environment, par and number
+// `fix` gives a nine-hole day's hole its environment, par and number, and a pool hole its hardness
 export function buildHole(day, keys, lib = LIBRARY, ids = null, fix = null) {
   const rules = lib.rules, rng = prng(keys.day), slot = weekdayOf(day);
   const env = fix ? lib.envs.find(e => e.id === fix.env) : pick(rng, lib.envs.filter(e => live(e, day)), e => e.weight || 1);
   let par = fix ? fix.par : dealt(rules.pars, keys.week, 0x70617273)[slot];
   const mood = fix ? rules.moods[rng() % rules.moods.length] : dealt(rules.moods, keys.week, 0x6d6f6f64)[slot];
-  const pool = lib.pieces.filter(p => live(p, day) && envsOf(p).includes(env.id));
+  const pool = lib.pieces.filter(p => live(p, day) && p.envs.includes(env.id));
   let seq = ids ? ids.map(id => lib.pieces.find(p => p.id === id)) : null;
   if (seq) par = seq.length;
-  const level = levelOf(day, lib), e = engineFor(day, lib);
-  for (let t = 0; t < rules.tries && !seq; t++) seq = choosePieces(rng, pool, par, mood, rules, level);
+  const level = fix?.level ?? levelOf(day, lib), e = engineFor(day, lib);
+  for (let t = 0; t < rules.tries && !seq; t++) seq = choosePieces(rng, pool, par, mood, rules, level, env.bias);
   if (!seq) throw new Error(`no hole for day ${day}`);
 
-  const { layers, trees: fixed, joins, tee, green, hills: shaped } = stitch(seq);
+  const { layers, trees, joins, tee, green, hills } = stitch(seq);
+  return lay(rng, day, keys, lib, { no: fix ? fix.no : null, level, par, mood, env, pieces: seq.map(p => p.id), len: seq.reduce((s, p) => s + p.len, 0), layers, trees, joins, tee, green, hills });
+}
+
+function liesFor(e, env, level, greens) {
+  const own = e.envs?.[env.id] || env.lies || {};
+  const lie = k => own[k] ? { ...e.lies[k], ...own[k] } : e.lies[k];
+  const lies = [e.envs ? { ...env.off, ...own.off } : env.off, lie("rough"), lie("fairway"), lie("tee"), lie("green"), lie("sand"), null, null];
+  // from engine 2 a hard day's greens run faster and hold an approach less
+  if (greens) { const l = lies[GREEN]; lies[GREEN] = { ...l, decel: idiv(l.decel * greens.pace[level], 1000), bite: idiv(l.bite * greens.hold[level], 1000) }; }
+  return lies;
+}
+
+// a hole's shapes (in mm) made playable: its bounds, pin, wind, woods, hills and green shapes drawn in that order from
+// its own rng, and its lies
+function lay(rng, day, keys, lib, f) {
+  const { env, layers, green } = f, level = f.level ?? levelOf(day, lib), e = engineFor(day, lib);
   const box = layers.filter(l => l.s !== SEA).reduce((b, l) => [Math.min(b[0], l.bb[0]), Math.min(b[1], l.bb[1]), Math.max(b[2], l.bb[2]), Math.max(b[3], l.bb[3])],
     [Infinity, Infinity, -Infinity, -Infinity]);
-  const m = rules.margin * MM, bounds = [box[0] - m, box[1] - m, box[2] + m, box[3] + m];
+  const m = lib.rules.margin * MM, bounds = [box[0] - m, box[1] - m, box[2] + m, box[3] + m];
   // gentle days: the middle pin, little wind, at most a gentle green; hard days: a pin off the middle, at least half
   // the wind and the firmest green the piece allows, less one
   const n = green.pins.length, r = rng() % n, pinNo = level <= 1 ? 0 : level >= 3 && n > 1 ? 1 + r % (n - 1) : r;
@@ -380,26 +602,185 @@ export function buildHole(day, keys, lib = LIBRARY, ids = null, fix = null) {
   const [s0, s1] = green.slope, sHi = level <= 1 ? Math.min(s1, 1) : s1, sLo = level >= 3 ? Math.max(s0, s1 - 1) : s0;
   const wind = { dir: rng() % 4096, w: wLo + rng() % (wHi - wLo + 1) };
   const slope = { dir: rng() % 4096, level: sLo + rng() % (sHi - sLo + 1) };
-  const { trees, grid } = plantTrees(rng, env, layers, bounds, fixed, level);
-  const hills = [...shaped, ...scatterHills(rng, env, layers, bounds, shaped, level)];
-  // from engine 2 the green's shapes do the work the one even tilt did
-  if (e.greens) { slope.level = 0; hills.push(...shapeGreen(rng, e.greens, layers, hills, [pinAt[0], pinAt[1]], level)); }
+  const woods = f.woods && env.trees ? { ...env, trees: { ...env.trees, ...f.woods } } : env;
+  const { trees, grid } = plantTrees(rng, woods, layers, bounds, f.trees, level);
+  // from rules.terrain.from noise does the scattered hills' work, and the green's crowns, hollows and ridges
+  const greens = e.greens && { ...e.greens, ...green.shape }, T = greens && env.ground && day >= lib.rules.terrain.from ? lib.rules.terrain : null;
+  const hills = [...f.hills, ...(T ? [] : scatterHills(rng, env, layers, bounds, f.hills, level))], fall = env.fall ? fallOf(rng, env, layers, f.tee) : null;
+  // from engine 2 the green's shapes do the work the one even tilt did; under the noise only the fall across it is
+  // left, as steep as the place's greens play but never past what the pin allows
+  const lean = T ? { ...greens, tilt: greens.tilt.map((t, l) => Math.min(greens.pin[l], idiv(t * env.ground.steep, 1000))) } : greens;
+  if (greens) { slope.level = 0; hills.push(...shapeGreen(rng, lean, layers, hills, [pinAt[0], pinAt[1]], level, T ? 0 : greens.count[level])); }
+  const hg = hillGrid(hills), ground = T && groundOf(rng, T, env.ground, level, layers, bounds, { hills, hillGrid: hg, fall }, [pinAt[0], pinAt[1]], greens);
+  // a green's slopes pull harder than the engine's roll, but on the steepest the cap allows never past `rest` of its
+  // friction, so a ball still comes to rest anywhere on it
+  const lies = liesFor(e, env, level, greens);
+  if (ground) ground.pull = Math.min(T.pull[level], idiv(lies[GREEN].decel * T.rest * 1000, greens.cap * e.roll));
 
   const accel = (k, dir) => [idiv(k * sin(dir), ONE), idiv(k * cos(dir), ONE)];
-  const own = e.envs?.[env.id] || env.lies || {};
-  const lie = k => own[k] ? { ...e.lies[k], ...own[k] } : e.lies[k];
-  const lies = [e.envs ? { ...env.off, ...own.off } : env.off, lie("rough"), lie("fairway"), lie("tee"), lie("green"), lie("sand"), null, null];
-  // from engine 2 a hard day's greens run faster and hold an approach less
-  if (e.greens) { const g = e.greens, l = lies[GREEN]; lies[GREEN] = { ...l, decel: idiv(l.decel * g.pace[level], 1000), bite: idiv(l.bite * g.hold[level], 1000) }; }
   const hole = {
-    day, no: fix ? fix.no : null, key: keys.day, par, mood, level, env, engine: e, pieces: seq.map(p => p.id), layers, trees, grid, hills, hillGrid: hillGrid(hills), joins, bounds, lies,
-    tee: [tee[0] * M, tee[1] * M], pin: [pinAt[0] * M, pinAt[1] * M],
+    day, no: f.no, key: keys.day, par: f.par, mood: f.mood, level, env, engine: e, pieces: f.pieces, layers, trees, grid, hills, hillGrid: hg, fall, ground, joins: f.joins, bounds,
+    lies, tee: [f.tee[0] * M, f.tee[1] * M], pin: [pinAt[0] * M, pinAt[1] * M],
     wind: { ...wind, a: accel(e.windK * wind.w, wind.dir) },
     slope: { ...slope, a: accel(e.slope[slope.level], slope.dir) },
-    len: seq.reduce((s, p) => s + p.len, 0),
+    len: f.len,
   };
   hole.fp = fingerprint(hole);
   return hole;
+}
+
+// ---------------------------------------------------------------- holes laid out from designs
+// A design is a hole drawn from legs whose lengths are shares of how far a club goes in that place, turns the key may
+// mirror, fairway and rough whose widths run along each leg, and features placed from the legs' ends; in a coast place
+// (env.coast) the sea runs along one side. designHole lays one out in a place, for a par, from the hole's own keys, so
+// the phone and the Worker build the same hole from keys they already hold.
+
+// how far a full, straight shot goes in still air on level fairway in a place, carry and run, in mm
+const reaches = new Map();
+function reachOf(e, env, club) {
+  const id = `${e.id}:${env.id}:${club}`;
+  if (!reaches.has(id)) {
+    const big = 2000000, pts = [-big, -big, big, -big, big, big, -big, big];
+    const flat = { engine: e, env, lies: liesFor(e, env, 0, e.greens), layers: [{ s: FAIRWAY, pts, bb: boxOf(pts) }], bounds: null, hills: [], hillGrid: new Map(),
+      trees: [], grid: new Map(), wind: { dir: 0, w: 0, a: [0, 0] }, slope: { a: [0, 0] }, pin: [0, -big * M], tee: [0, 0] };
+    reaches.set(id, idiv(step(flat, start(flat), e.flight ? [club, 0, 1000, 0] : [club, 0, 1000]).y, M));
+  }
+  return reaches.get(id);
+}
+
+const span = (rng, [lo, hi]) => lo + rng() % (hi - lo + 1);
+// a width in mm at a share of a leg: one width, or [per mille, metres] stations with straight runs between
+function widthAt(ws, pm) {
+  if (!Array.isArray(ws)) return Math.round(ws * MM);
+  let i = 0;
+  while (i < ws.length - 1 && ws[i + 1][0] <= pm) i++;
+  const [p0, w0] = ws[i], [p1, w1] = ws[Math.min(i + 1, ws.length - 1)], a = Math.round(w0 * MM);
+  return pm <= p0 || p1 === p0 ? a : a + idiv((Math.round(w1 * MM) - a) * (pm - p0), p1 - p0);
+}
+// an edge's slow wander, in mm either way, at s mm along it
+function wobble(rng, amp) {
+  const a = rng() % 4096, b = rng() % 4096;
+  return s => idiv(amp * (2 * sin(a + idiv(s * 4096, 61000)) + sin(b + idiv(s * 4096, 23000))), 3 * ONE);
+}
+
+function course(rng, d, env, e, coast) {
+  const flip = d.mirror && rng() % 2 ? -1 : 1, nodes = [[0, 0]], heads = [], lens = [], mm = v => Math.round(v * MM);
+  let h = 0;
+  for (const leg of d.legs) {
+    h += flip * (leg.turn ? span(rng, leg.turn) : 0);
+    const L = leg.reach ? idiv(reachOf(e, env, leg.reach[0]) * span(rng, leg.reach.slice(1)), 1000) : span(rng, leg.len) * MM, [x, y] = nodes.at(-1), [dx, dy] = rotate(0, L, h);
+    nodes.push([x + dx, y + dy]); heads.push(h); lens.push(L);
+  }
+  const last = lens.length, gh = heads[last - 1], shapes = [], trees = [], hills = [];
+  // a node and the heading of the leg that reaches it (the tee, the first leg's), moved along and across it; or a share of a leg
+  const frame = f => {
+    const [k, a, side] = f.on || f.at, hk = f.on ? heads[k] : heads[Math.max(0, k - 1)];
+    const [rx, ry] = rotate(mm(flip * side), f.on ? idiv(lens[k] * a, 1000) : mm(a), hk);
+    return [nodes[k][0] + rx, nodes[k][1] + ry, hk];
+  };
+  const put = (s, [cx, cy], hd, local) => {
+    const pts = [];
+    for (const [x, y] of local) { const [rx, ry] = rotate(x, y, hd); pts.push(cx + rx, cy + ry); }
+    shapes.push({ s, pts, bb: boxOf(pts) });
+  };
+  // an oval len along and wid across, its edge a little uneven, or a plain box
+  const blob = (len, wid, box) => {
+    const a = idiv(len, 2), b = idiv(wid, 2), pts = [];
+    if (box) return [[-b, -a], [b, -a], [b, a], [-b, a]];
+    for (let j = 0; j < 24; j++) { const t = idiv(j * 4096, 24), k = 960 + rng() % 81; pts.push([idiv(idiv(b * sin(t), ONE) * k, 1000), idiv(idiv(a * cos(t), ONE) * k, 1000)]); }
+    return pts;
+  };
+  // a band along leg k, its width from the stations, rounded off where it starts and stops; a width of 0 leaves a gap
+  const strip = (s, k, widths, amp) => {
+    const L = lens[k], n = Math.max(2, idiv(L, 4000)), wl = wobble(rng, amp), wr = wobble(rng, amp), runs = [];
+    let run = null;
+    for (let i = 0; i <= n; i++) {
+      const w = idiv(widthAt(widths, idiv(i * 1000, n)), 2);
+      if (w <= 0) { run = null; continue; }
+      if (!run) runs.push(run = []);
+      run.push([idiv(L * i, n), w]);
+    }
+    for (const r of runs) {
+      const [t0, r0] = r[0], [t1, r1] = r.at(-1), pts = r.map(([t, w]) => [-Math.max(idiv(w, 2), w + wl(t)), t]);
+      for (let j = 1; j < 6; j++) { const a = idiv(j * 2048, 6); pts.push([-idiv(r1 * cos(a), ONE), t1 + idiv(r1 * sin(a), ONE)]); }
+      for (let i = r.length - 1; i >= 0; i--) pts.push([Math.max(idiv(r[i][1], 2), r[i][1] + wr(r[i][0])), r[i][0]]);
+      for (let j = 1; j < 6; j++) { const a = idiv(j * 2048, 6); pts.push([idiv(r0 * cos(a), ONE), t0 - idiv(r0 * sin(a), ONE)]); }
+      put(s, nodes[k], heads[k], pts);
+    }
+  };
+
+  // each leg's rough, by default 16 m either side of its fairway
+  const roughs = d.legs.map((leg, k) => {
+    const fw = leg.fw ?? 32, rough = leg.rough ?? (Array.isArray(fw) ? fw.map(([p, w]) => [p, w + 32]) : fw + 32);
+    strip(ROUGH, k, rough, 1500); strip(FAIRWAY, k, fw, 700);
+    return rough;
+  });
+  put(TEE, nodes[0], heads[0], blob(12000, 10000, true));
+  const g = d.green, [gl, gw] = g.size.map(mm), around = mm(g.rough ?? 10), a = idiv(gl, 5), b = idiv(gw, 5);
+  put(GREEN, nodes[last], gh, blob(gl, gw));
+  if (around) put(ROUGH, nodes[last], gh, blob(gl + 2 * around, gw + 2 * around));
+  const pins = (g.pins ? g.pins.map(([p, q]) => [mm(p), mm(q)]) : [[0, 0], [a, -b], [-a, b], [a, b]])
+    .map(([p, q]) => { const [x, y] = rotate(flip * q, p, gh); return [nodes[last][0] + x, nodes[last][1] + y]; });
+
+  for (const f of d.features || []) {
+    if (f.envs && !f.envs.includes(env.id)) continue;
+    const [x, y, fh] = f.kind === "ring" ? [...nodes[last], gh] : frame(f), hd = fh + flip * (f.angle || 0);
+    if (f.kind === "hill") hills.push([x, y, mm(f.r), mm(f.flat), mm(f.z)]);
+    else if (f.kind === "trees") {
+      const [l, w] = (f.size || [0, 0]).map(v => idiv(mm(v), 2));
+      for (let i = 0; i < f.count;) {
+        const u = rng() % 2001 - 1000, v = rng() % 2001 - 1000;
+        if (u * u + v * v > 1000000) continue;
+        const [rx, ry] = rotate(idiv(w * u, 1000), idiv(l * v, 1000), hd);
+        trees.push([x + rx, y + ry, span(rng, f.r) * MM, span(rng, f.ht) * MM]);
+        i++;
+      }
+    } else if (f.kind === "ring") {
+      const R = mm(f.radius);
+      for (let i = 0; i < f.count; i++) {
+        const t = idiv(i * 4096, f.count) + rng() % 121 - 60, q = 2048 - flip * t, rr = R + rng() % 3001 - 1500;
+        if ((f.gaps || []).some(([c, w]) => 2 * Math.abs(((t - c) % 4096 + 6144) % 4096 - 2048) <= w)) continue;
+        const [rx, ry] = rotate(idiv(rr * sin(q), ONE), idiv(rr * cos(q), ONE), gh);
+        trees.push([x + rx, y + ry, span(rng, f.r) * MM, span(rng, f.ht) * MM]);
+      }
+    } else put(SURFACES.indexOf(f.kind), [x, y], hd, blob(mm(f.size[0]), mm(f.size[1]), f.box));
+  }
+
+  // the sea along one side: the rough's edge pushed out a little, from behind the tee to past the green, kept wherever
+  // it stays as far from the whole line of play, cut into short stretches so the hills inland can stand
+  if (coast) {
+    const side = flip * (d.sea ?? (d.legs.reduce((s, l) => s + (l.turn ? l.turn[0] : 0), 0) > 0 ? -1 : 1)), wl = wobble(rng, 2500), line = [], coastPts = [];
+    for (let k = 0; k < last; k++) for (let t = 0; t <= lens[k]; t += 6000) line.push(rotate(0, t, heads[k]).map((v, i) => v + nodes[k][i]));
+    const greenClear = idiv(Math.max(gl, gw), 2) + around + 3000;
+    for (let k = 0, s = 0; k < last; k++) for (let t = k ? 0 : -30000; t <= lens[k] + (k === last - 1 ? 45000 : 0); t += 6000, s += 6000) {
+      const off = idiv(widthAt(roughs[k],Math.max(0, Math.min(1000, idiv(t * 1000, lens[k])))), 2) + mm(d.coast ?? 3) + wl(s);
+      const [px, py] = rotate(side * off, t, heads[k]).map((v, i) => v + nodes[k][i]), near = (cx, cy, r) => { const dx = px - cx, dy = py - cy; return dx * dx + dy * dy < r * r; };
+      if (line.some(([cx, cy]) => near(cx, cy, off - 1500)) || near(...nodes[last], greenClear)) continue;
+      const [fx, fy] = rotate(side * 150000, 0, heads[k]);
+      coastPts.push([px, py, px + fx, py + fy]);
+    }
+    for (let i = 0; i + 1 < coastPts.length; i += 6) {
+      const run = coastPts.slice(i, i + 7);
+      put(SEA, [0, 0], 0, [...run.map(([x, y]) => [x, y]), ...run.reverse().map(([, , x, y]) => [x, y])]);
+    }
+  }
+
+  shapes.sort((p, q) => q.s - p.s);
+  return {
+    layers: shapes, hills, woods: d.woods, tee: [0, 0], len: idiv(lens.reduce((s, L) => s + L, 0), MM),
+    trees: trees.filter(([x, y]) => { const s = surfaceIn(shapes, null, x, y); return s === ROUGH || s === OFF; }),
+    joins: nodes.map(([x, y], k) => ({ x, y, h: heads[Math.min(k, last - 1)] })),
+    green: { pins, slope: [0, 0], shape: g.shape },
+  };
+}
+
+// a hole from a design: `keys` are the hole's own ({ day, week }), `no` its number in the nine (or null), `env` a place's
+// id; the design must allow that place and par; `level` (0-4) a pool hole's hardness in place of the day's
+export function designHole(day, keys, no, env, par, design, lib = LIBRARY, level = null) {
+  const place = lib.envs.find(e => e.id === env), rng = prng(keys.day);
+  if (!place || !design.envs.includes(env) || !design.pars.includes(par)) throw new Error(`design ${design.id} makes no par ${par} in the ${env}`);
+  const laid = course(rng, design, place, engineFor(day, lib), !!place.coast);
+  return Object.assign(lay(rng, day, keys, lib, { no, level: level ?? undefined, par, env: place, pieces: [design.id], ...laid }), { design: design.id });
 }
 
 // ---------------------------------------------------------------- the ball
@@ -662,7 +1043,7 @@ export function step(hole, st, input, onTick) {
     const lie = hole.lies[s];
     if (!lie.decel) break;
     if (s === GREEN) { vx += hole.slope.a[0]; vy += hole.slope.a[1]; }
-    const [ax, ay] = tilt(hole, x, y);
+    const [ax, ay] = tilt(hole, x, y, s);
     vx += ax; vy += ay;
     const speed = isqrt(vx * vx + vy * vy);
     const px = idiv(x - cx, M), py = idiv(y - cy, M);

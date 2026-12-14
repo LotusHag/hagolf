@@ -12,6 +12,7 @@ import { players } from "./screens/players.js";
 import { stats, bagPage, clubPage } from "./screens/mine.js";
 import { rangeScreen } from "./screens/range.js";
 import { daily } from "./screens/daily.js";
+import { arcade } from "./screens/arcade.js";
 import { joinCard } from "./screens/together.js";
 import { liveScreen } from "./screens/live.js";
 import { score } from "./screens/score.js";
@@ -31,7 +32,7 @@ import { event, newEvent } from "./screens/event.js";
 import { series, eventLink } from "./screens/series.js";
 import { addEmailLink } from "./screens/me.js";
 
-const screens = { home, welcome, signin, join, add, you, get: getApp, j: joinCard, live: liveScreen, stats, bag: bagPage, club: clubPage, range: rangeScreen, daily, board, card, play, new: newRound, loops, players, score, review, attach, graphics,
+const screens = { home, welcome, signin, join, add, you, get: getApp, j: joinCard, live: liveScreen, stats, bag: bagPage, club: clubPage, range: rangeScreen, daily, arcade, board, card, play, new: newRound, loops, players, score, review, attach, graphics,
   people, person, player, leagues, league, leagueimages: leagueImages, leagueposter: leagueImages, statsposter: leagueImages, updates, me, scan, partners, partner, admin, redeem, event, newevent: newEvent, series, ev: eventLink, addemail: addEmailLink,
   legal: which => (which === "terms" ? terms() : privacy()) };
 
@@ -44,7 +45,7 @@ export function route() {
   hideToast();
   arriving();
   const [name, ...args] = location.hash.replace(/^#/, "").split("/");
-  keepAwake(name === "score" || name === "daily" || (name === "live" && args[1] === "tv"));
+  keepAwake(name === "score" || name === "daily" || (name === "arcade" && args[1] !== undefined) || (name === "live" && args[1] === "tv"));
   // In any browser there is one screen: how to get Hagolf onto this device. The link screens stay open, since
   // a shared board, a card or an invite is meant to be opened by somebody who has no app yet, and the door
   // keeps its own way through for anyone it cannot actually help. The hash is left alone, so whoever walks

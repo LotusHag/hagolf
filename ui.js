@@ -170,7 +170,7 @@ const SEGS = ["days", "stats", "vs", "members"];
 function placeOf(h) {
   const [n, a, b] = h.slice(1).split("/");
   if (n === "score" || n === "review") return `card/${a}`;
-  if (n === "stats") return "stats";
+  if (n === "stats" || (n === "me" && !a)) return "stats";   // Me itself is the stats' first tab
   if (n === "league" && b === "table") return `league/${a}/table`;
   if (n === "league" && a && (!b || SEGS.includes(b))) return `league/${a}`;
   return null;
@@ -338,6 +338,8 @@ export const ICONS = {
   menu: I(`<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>`),
   image: I(`<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>`),
   table: I(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M3 15h18"/><path d="M9 4v16"/>`),
+  // a joystick on its base: the Arcade
+  arcade: I(`<path d="M4 17h16v3H4z"/><path d="M12 17v-6"/><circle cx="12" cy="7.5" r="3.5"/><path d="M7 17v-1.5h3V17"/>`),
   vs: I(`<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M2 20a5 5 0 0 1 10 0"/><path d="M12 20a5 5 0 0 1 10 0"/>`),
   edit: I(`<path d="M4 20h4l10-10-4-4L4 16z"/><path d="m12 8 4 4"/>`),
   inbox: I(`<path d="M4 4h16v16H4z"/><path d="M4 14h5l1.5 2h3L15 14h5"/>`),
@@ -417,7 +419,7 @@ export const TROPHIES = {
   bunker: I(`<path d="M4.5 10h10l-1.5 11.5H6z"/><path d="M6 10a3.5 3.5 0 0 1 7 0"/><path d="M19 2.5v11"/><path d="M17 13.5h4l-.6 4.5a1.4 1.4 0 0 1-2.8 0z"/>`),
   blowups:I(`<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="m12.6 4-1.4 2.4 1.8 1.4-1.3 2.4"/><path d="M8 6H5a3 3 0 0 0 3 4"/><path d="M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4"/><path d="M8 21h8"/><path d="M9 17h6v4"/>`),
 };
-export const TABS = [["home", "#home", "Play", "golf"], ["stats", "#stats", "Stats", "chart"], ["leagues", "#leagues", "Societies", "leagues"], ["me", "#me", "Me", "me"]];
+export const TABS = [["home", "#home", "Play", "golf"], ["me", "#me", "Me", "me"], ["leagues", "#leagues", "Societies", "leagues"], ["arcade", "#arcade", "Arcade", "arcade"]];
 
 // ---------------------------------------------------------------- the page shell
 let toastTimer = null;
@@ -431,7 +433,7 @@ export function page(title, body, { back = "#home", bar = "", sub = "", tabs = n
   drawn = true;
   const y = keepScroll ? scrollPos() : 0;
   const badge = N.actionable();
-  const nav = tabs ? `<nav class="tabs">${TABS.map(([k, h, l, ic]) => `<a href="${h}" class="${k === tabs ? "on" : ""}">${ICONS[ic]}${l}${k === "me" && pendingPeople() ? `<span class="n">${pendingPeople()}</span>` : ""}</a>`).join("")}</nav>` : "";
+  const nav = tabs ? `<nav class="tabs">${TABS.map(([k, h, l, ic]) => `<a href="${h}" class="${k === tabs ? "on" : ""}">${ICONS[ic]}${l}${tabBadge(k) ? `<span class="n">${tabBadge(k)}</span>` : ""}</a>`).join("")}</nav>` : "";
   const bellBtn = bell && A.signedIn() ? `<a class="iconbtn ${location.hash === "#updates" ? "on" : ""}" href="#updates" aria-label="Updates">${ICONS.bell}${badge ? `<span class="n">${badge}</span>` : N.unread() ? `<span class="n quiet">${N.unread()}</span>` : ""}</a>` : "";
   const gearBtn = "";
   // a top-level screen (a tab, nothing to go back to) carries the masthead: the title centred between the
@@ -457,6 +459,7 @@ export function page(title, body, { back = "#home", bar = "", sub = "", tabs = n
   fitDonuts(app.querySelector("main"));
 }
 /** Friend requests waiting, for the People tab's badge. */
+const tabBadge = k => (k === "me" ? pendingPeople() : k === "arcade" ? N.held().filter(n => !n.seen && n.kind === "arcade_challenge").length : 0);
 function pendingPeople() { try { return (JSON.parse(localStorage.getItem("hagolf-friends")) || {}).incoming?.length || 0; } catch (e) { return 0; } }
 
 /** Click handler for this screen only: main and the bar are rebuilt by page(), so nothing stacks up. */

@@ -17,9 +17,9 @@ export async function admin(tab = "requests") {
   // a phone with no server to sign in to can only be pointed at one
   if (tab === "phone" && !Y.config()) return thisPhone();
   if (!A.signedIn()) return previewPage("Admin", `<h3>Hagolf's admin desk</h3><p class="muted">Sign in with an admin's account.</p>`, `#admin/${tab}`);
-  if (!(A.account() || {}).admin) return page("Admin", `<div class="banner warn">This account is not an admin.</div>`, { back: "#me", wide: true });
+  if (!(A.account() || {}).admin) return page("Admin", `<div class="banner warn">This account is not an admin.</div>`, { back: "#me/settings", wide: true });
   if (tab === "phone") return thisPhone();
-  page("Admin", `${tabRow(tab)}<div id="dpane"><p class="muted center" style="margin:30px 0">Loading…</p></div>`, { back: "#me", wide: true, bell: false });
+  page("Admin", `${tabRow(tab)}<div id="dpane"><p class="muted center" style="margin:30px 0">Loading…</p></div>`, { back: "#me/settings", wide: true, bell: false });
   bindTabs();
   const pane = document.getElementById("dpane");
   try { await (DESKS[tab] || DESKS.requests)(pane); } catch (e) { pane.innerHTML = `<div class="banner warn">${esc(e.message)}</div>`; }
@@ -154,7 +154,7 @@ function thisPhone() {
     ${S.state.quarantine.length ? `${sect("Refused by the server")}<div class="card"><div class="muted small">${S.state.quarantine.slice(-5).map(q => `${esc(q.table)} · ${esc(refusalText(q.reason))}`).join("<br>")}</div><button class="btn small danger" data-act="clear-q" style="margin-top:8px">Clear this list</button></div>` : ""}
     ${sect("For the desktop kit")}
     <div class="list">${done.slice(0, 20).map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="yaml" data-rid="${r.id}">tournament.yaml</button></div>`).join("") || `<div class="muted small">No finished rounds yet.</div>`}</div>`,
-    { back: "#me", wide: true, bell: false });
+    { back: "#me/settings", wide: true, bell: false });
   if (Y.config() && A.signedIn()) bindTabs();
   document.getElementById("syncf").addEventListener("submit", async ev => {
     ev.preventDefault();

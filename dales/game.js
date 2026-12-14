@@ -10,8 +10,8 @@ import { haptic, hapticSuccess } from "../native.js";
 const THREE = window.THREE;
 const SURF = ["off", "rough", "fairway", "tee", "green", "sand", "water", "sea"];
 const LIE = { rough: "Rough", fairway: "Fairway", tee: "Tee", green: "Green", sand: "Bunker", water: "Water", sea: "The sea" };
-const OFF_NAME = { floor: "Woods floor", heather: "Heather", hardpan: "Hardpan" };
-const lieName = s => s === E.OFF ? OFF_NAME[hole.env.off.name] || "Rough" : LIE[SURF[s]] || "Rough";
+const OFF_NAME = { floor: "Woods floor", heather: "Heather", hardpan: "Hardpan", marram: "Marram", snow: "Snow", jungle: "Jungle", mulch: "Mulch", scree: "Scree", reeds: "Reeds" };
+const lieName = s => s === E.OFF ? OFF_NAME[hole.env.off.name] || "Rough" : s === E.SAND && dressOf(hole).sand || LIE[SURF[s]] || "Rough";
 const CLUB = ["Driver", "Iron", "Wedge", "Putter"];
 // the scene's own palette: the hole wears the woods, whatever the app's theme
 const YOU = "#f5c84c", DALE = "#ff9a5c", FRIEND = "#7fd3ff";
@@ -22,14 +22,65 @@ const m1 = mm => (mm / 1000).toFixed(mm < 10000 ? 1 : 0);
 // ------------------------------------------------------------ painting the ground (2D, in mm, y up)
 
 const polyOn = (g, pts) => { g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); };
-function paintGround(g, h, { shadeCell = 2000, area = null } = {}) {
-  const c = h.env.colours, b = h.bounds, r = E.prng(E.hash32(h.day, 77)), poly = pts => polyOn(g, pts);
+// mown lanes in the place's stripe colour along the line of play, bending with it, every other lane of w mm; the line
+// runs on past the tee and the pin so the lanes cover the fairway's ends
+function lanes(g, colour, w, alpha) {
+  const pts = line.map(([x, y]) => [x * 1000, y * 1000]), n = pts.length, ux = pts[1][0] - pts[0][0], uy = pts[1][1] - pts[0][1], vx = pts[n - 1][0] - pts[n - 2][0], vy = pts[n - 1][1] - pts[n - 2][1];
+  pts.unshift([pts[0][0] - ux * 30, pts[0][1] - uy * 30]); pts.push([pts.at(-1)[0] + vx * 30, pts.at(-1)[1] + vy * 30]);
+  g.save(); g.globalAlpha = alpha; g.strokeStyle = colour; g.lineWidth = w; g.lineJoin = "round";
+  for (let k = -8; k <= 8; k += 2) {
+    g.beginPath();
+    pts.forEach(([x, y], i) => {
+      const [px, py] = pts[Math.max(0, i - 1)], [qx, qy] = pts[Math.min(pts.length - 1, i + 1)], d = Math.hypot(qx - px, qy - py) || 1;
+      g[i ? "lineTo" : "moveTo"](x + (qy - py) / d * k * w, y - (qx - px) / d * k * w);
+    });
+    g.stroke();
+  }
+  g.restore();
+}
+// a tee mown in squares, turned to the line it plays down
+function checker(g, l, alpha) {
+  const s = 2500, [x0, y0] = line[0], [x1, y1] = line[Math.min(5, line.length - 1)], R = Math.hypot(l.bb[2] - l.bb[0], l.bb[3] - l.bb[1]);
+  g.save(); g.translate((l.bb[0] + l.bb[2]) / 2, (l.bb[1] + l.bb[3]) / 2); g.rotate(-Math.atan2(x1 - x0, y1 - y0));
+  g.fillStyle = `rgba(255,255,255,${alpha})`;
+  for (let i = -Math.ceil(R / s); i * s < R; i++) for (let j = -Math.ceil(R / s); j * s < R; j++) if ((i + j) & 1) g.fillRect(i * s, j * s, s, s);
+  g.restore();
+}
+// a place's mires on the off ground (boggy sedge, not water), from the hole: [x, y, rx, ry, turn] in mm, for the paint and the reeds round them
+function pools(h) {
+  const P = dressOf(h).pools, out = [];
+  if (!P) return out;
+  const r = E.prng(E.hash32(h.key, h.no, 0x706f6f6c)), b = h.bounds, off = (x, y) => E.surfaceIn(h.layers, h.bounds, x, y) === E.OFF;
+  for (let i = 0; i < 300 && out.length < P[0]; i++) {
+    const x = b[0] + r() % (b[2] - b[0]), y = b[1] + r() % (b[3] - b[1]), rx = 6000 + r() % 12000, ry = 4000 + r() % 6000, a = (r() % 314) / 100;
+    if ([[0, 0], [rx, 0], [-rx, 0], [0, rx], [0, -rx]].every(([dx, dy]) => off(x + dx, y + dy))) out.push([x, y, rx, ry, a]);
+  }
+  return out;
+}
+function paintGround(g, h, hts = null) {
+  const c = h.env.colours, b = h.bounds, r = E.prng(E.hash32(h.day, 77)), poly = pts => polyOn(g, pts), D = dressOf(h), mow = D.mow;
+  // a fairway's outer edge, without the seams where its pieces meet: each side kept where either side of it is not fairway
+  const rim = p => {
+    g.beginPath();
+    for (let i = 0; i < p.length; i += 2) {
+      const j = (i + 2) % p.length, mx = (p[i] + p[j]) / 2, my = (p[i + 1] + p[j + 1]) / 2, d = Math.hypot(p[j] - p[i], p[j + 1] - p[i + 1]) || 1, nx = (p[j + 1] - p[i + 1]) / d * 1500, ny = (p[i] - p[j]) / d * 1500;
+      if ([1, -1].some(k => E.surfaceIn(h.layers, h.bounds, Math.round(mx + nx * k), Math.round(my + ny * k)) !== E.FAIRWAY)) { g.moveTo(p[i], p[i + 1]); g.lineTo(p[j], p[j + 1]); }
+    }
+  };
   g.fillStyle = c.off; g.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
   for (let i = 0; i < 2600; i++) {
     const x = b[0] + r() % (b[2] - b[0]), y = b[1] + r() % (b[3] - b[1]), k = r() % 3;
     g.fillStyle = k === 0 ? "rgba(0,0,0,.10)" : k === 1 ? "rgba(255,240,180,.08)" : c.speck;
     g.beginPath(); g.ellipse(x, y, 600 + r() % 1800, 400 + r() % 1000, (r() % 314) / 100, 0, 7); g.fill();
   }
+  // each mire three lobes of dark wet sedge, ringed by its reed bed and mottled in its middle: ground, never water, so
+  // nothing in it shines or reads blue (the engine plays it as the off ground round it)
+  for (const [x, y, rx, ry, a] of pools(h)) {
+    const lobes = (k, colour) => { g.fillStyle = colour; g.beginPath(); for (const [u, v, s] of [[0, 0, 1], [0.5, 0.25, 0.6], [-0.45, -0.3, 0.7]]) { const ox = u * rx * Math.cos(a) - v * ry * Math.sin(a), oy = u * rx * Math.sin(a) + v * ry * Math.cos(a); g.moveTo(x + ox + rx * s * k * Math.cos(a), y + oy + rx * s * k * Math.sin(a));
+ g.ellipse(x + ox, y + oy, rx * s * k, ry * s * k, a, 0, 7); } g.fill(); };
+    lobes(1.3, D.pools[3]); lobes(1, D.pools[1]); lobes(0.5, "rgba(36,46,20,.2)");
+  }
+
   for (const l of [...h.layers].reverse()) {
     const nm = SURF[l.s];
     if (nm === "green" || nm === "tee") { g.strokeStyle = c.fairway; g.lineWidth = 2600; g.lineJoin = "round"; poly(l.pts); g.stroke(); }
@@ -38,11 +89,11 @@ function paintGround(g, h, { shadeCell = 2000, area = null } = {}) {
     g.fillStyle = nm === "tee" ? c.green : c[nm] || c.fairway;
     poly(l.pts); g.fill();
     g.save(); poly(l.pts); g.clip();
-    if (nm === "fairway" || nm === "green" || nm === "tee") {
-      const w = nm === "fairway" ? 9000 : 3000;
-      g.fillStyle = "rgba(255,255,255,.075)";
-      for (let y = Math.floor(l.bb[1] / (2 * w)) * 2 * w; y < l.bb[3]; y += 2 * w) g.fillRect(l.bb[0] - 9000, y, l.bb[2] - l.bb[0] + 18000, w);
+    if (mow && nm === "fairway") {
+      lanes(g, c.stripe, mow[0] * 1000, mow[1]);
+      g.strokeStyle = `rgba(20,60,10,${mow[1] * 0.25})`; g.lineWidth = 1600; g.lineCap = "round"; rim(l.pts); g.stroke();
     }
+    if (mow && nm === "tee") checker(g, l, mow[1] * 0.12);
     if (nm === "rough") for (let i = 0; i < 500; i++) {
       const x = l.bb[0] + r() % (l.bb[2] - l.bb[0] + 1), y = l.bb[1] + r() % (l.bb[3] - l.bb[1] + 1);
       g.fillStyle = i % 2 ? "rgba(0,40,0,.08)" : "rgba(255,255,200,.05)"; g.beginPath(); g.arc(x, y, 500 + r() % 1500, 0, 7); g.fill();
@@ -52,19 +103,26 @@ function paintGround(g, h, { shadeCell = 2000, area = null } = {}) {
       for (let y = l.bb[1]; y < l.bb[3]; y += 700) { g.beginPath(); g.moveTo(l.bb[0], y); g.bezierCurveTo(l.bb[0] + 4000, y + 500, l.bb[2] - 4000, y - 500, l.bb[2], y); g.stroke(); }
     }
     g.restore();
-    if (nm === "water") { g.strokeStyle = "rgba(240,230,190,.9)"; g.lineWidth = 900; poly(l.pts); g.stroke(); }
+    if (nm === "water") { g.strokeStyle = D.water?.[1] || "rgba(240,230,190,.9)"; g.lineWidth = 900; poly(l.pts); g.stroke(); }
     if (nm === "sand") { g.strokeStyle = "rgba(90,70,30,.35)"; g.lineWidth = 450; poly(l.pts); g.stroke(); }
   }
-  // light from the north-west on every slope, so the map reads the hills too
-  if (h.hillGrid) {
-    const cs = shadeCell, ar = area || b;
-    for (let x = ar[0]; x < ar[2]; x += cs) for (let y = ar[1]; y < ar[3]; y += cs) {
-      const fx = E.heightAt(h, x + cs, y) - E.heightAt(h, x - cs, y), fy = E.heightAt(h, x, y + cs) - E.heightAt(h, x, y - cs);
-      if (!fx && !fy) continue;
-      const lit = (-fx + fy) / (2 * cs) * 1.6;
-      g.fillStyle = lit > 0 ? `rgba(255,250,215,${Math.min(0.2, lit * 0.5)})` : `rgba(20,30,10,${Math.min(0.26, -lit * 0.6)})`;
-      g.fillRect(x - cs / 2, y - cs / 2, cs + 30, cs + 30);
+  // light on every slope from the hole's sun (behind the tee), so a rise towards the player is lit and the far side of a
+  // roll falls into shade, and the map reads the ground too: one pixel for each vertex of the plane it is painted on
+  // (its heights, sampled once), drawn stretched and smoothed, so the light runs across a slope with no tiles
+  if (hts) {
+    const { nx, ny, cw, ch, y: Y } = hts, sc = document.createElement("canvas"); sc.width = nx; sc.height = ny;
+    const img = sc.getContext("2d").createImageData(nx, ny), at = (i, j) => Y[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)];
+    // the sun's way across the ground, east and north; with it overhead, from the south
+    const sl = Math.hypot(SUN.x, SUN.z), lx = sl > 0.05 ? SUN.x / sl : 0, ly = sl > 0.05 ? -SUN.z / sl : -1;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      // rows run from the north edge down: j + 1 is a step south
+      const fx = (at(i + 1, j) - at(i - 1, j)) / (2 * cw), fy = (at(i, j - 1) - at(i, j + 1)) / (2 * ch);
+      const lit = -(fx * lx + fy * ly) * 4.5;
+      img.data.set(lit > 0 ? [255, 250, 215, Math.min(0.2, lit * 0.5) * 255] : [20, 30, 10, Math.min(0.26, -lit * 0.6) * 255], (j * nx + i) * 4);
     }
+    sc.getContext("2d").putImageData(img, 0, 0);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true;
+    g.drawImage(sc, -hts.px * 0.5, -hts.py * 0.5, nx * hts.px, ny * hts.py); g.restore();
   }
 }
 // ------------------------------------------------------------ reading the green: its height as light and dark, a line for
@@ -104,11 +162,14 @@ function readGreen(h) {
   // smoothed over about a metre: the ground comes in whole millimetres, which reads as steps at 25 cm
   blur(z, nx, ny, 2); blur(z, nx, ny, 2);
   const relief = hi - lo, step = relief < FLAT ? 0 : STEPS.find(s => relief / s <= 12) || 1000;
+  // the light by slope reads the ground smoothed over about three metres more: the slope of the smallest waves comes out
+  // as a mottle that hides the break, while their height still shows in the shade and the lines
+  const zs = z.slice(); blur(zs, nx, ny, 3); blur(zs, nx, ny, 3);
   // the fall a cell turns fully lit or dark at: the green's steepest quarter, never under 0.4%
-  const at = (i, j) => z[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)], fall = [];
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (on[j * nx + i]) fall.push(Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2 * CELLMM));
+  const at = (i, j) => z[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)], atS = (i, j) => zs[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)], fall = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (on[j * nx + i]) fall.push(Math.hypot(atS(i + 1, j) - atS(i - 1, j), atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM));
   fall.sort((a, b) => a - b);
-  return { Hf, greens, x0, y0, nx, ny, z, on, at, lo, hi, relief, step, full: Math.max(0.004, fall[Math.floor(fall.length * 0.75)] || 0) };
+  return { Hf, greens, x0, y0, nx, ny, z, on, at, atS, lo, hi, relief, step, full: Math.max(0.004, fall[Math.floor(fall.length * 0.75)] || 0) };
 }
 // the green's contour lines by marching squares, each level's crossings on the cell edges joined within each cell, kept
 // where they cross the green: [thin, every fourth level], each a flat list of segments in mm
@@ -142,9 +203,9 @@ function paintRead(g, h, r) {
   const [L, C, Hh] = oklchOf(h.env.colours.green), N = 32;
   const ramp = Array.from({ length: N + 1 }, (_, i) => { const s = i / N * 2 - 1; return srgb(`oklch(${clamp(L - 0.12 + 0.5 * s, 0.15, 0.97)} ${C * (1 - 0.2 * Math.max(0, s))} ${Hh})`); });
   const tc = document.createElement("canvas"); tc.width = nx; tc.height = ny;
-  const tg = tc.getContext("2d"), img = tg.createImageData(nx, ny), { at, full } = r;
+  const tg = tc.getContext("2d"), img = tg.createImageData(nx, ny), { atS, full } = r;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const k = j * nx + i, gx = (at(i + 1, j) - at(i - 1, j)) / (2 * CELLMM), gy = (at(i, j + 1) - at(i, j - 1)) / (2 * CELLMM);
+    const k = j * nx + i, gx = (atS(i + 1, j) - atS(i - 1, j)) / (2 * CELLMM), gy = (atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM);
     const lit = clamp((gy - gx) * 0.7071 / full, -1, 1), up = relief > FLAT ? (z[k] - lo) / relief * 2 - 1 : 0;
     const c = ramp[Math.round((clamp(0.75 * up + 0.3 * lit, -1, 1) + 1) / 2 * N)];
     img.data[k * 4] = c.r * 255; img.data[k * 4 + 1] = c.g * 255; img.data[k * 4 + 2] = c.b * 255; img.data[k * 4 + 3] = 255;
@@ -182,8 +243,7 @@ try {
 export const canDraw = () => !!renderer;
 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(46, 1, 0.2, 5000);
-const HORIZON = "#cfe3ea";
-scene.fog = new THREE.Fog(HORIZON, 320, 1500);
+scene.fog = new THREE.Fog(0xffffff, 320, 1500);
 let groundHole = null;
 const G = (xm, ym) => groundHole ? E.heightAt(groundHole, Math.round(xm * 1000), Math.round(ym * 1000)) / 1000 : 0;
 const W3 = (xm, ym, h = 0) => new THREE.Vector3(xm, h + G(xm, ym), -ym);
@@ -195,27 +255,42 @@ const lin = css => srgb(css).convertSRGBToLinear();
 const canvasTex = (c, colour = true) => { const t = new THREE.CanvasTexture(c); if (colour) t.encoding = THREE.sRGBEncoding; if (renderer) t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t; };
 const YOU_L = lin(YOU);
 
-const sky = (() => {
-  const c = document.createElement("canvas"); c.width = 2048; c.height = 512;
-  const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, "#3d86d6"); gr.addColorStop(0.7, "#8fc3ee"); gr.addColorStop(1, HORIZON);
-  g.fillStyle = gr; g.fillRect(0, 0, 2048, 256); g.fillStyle = HORIZON; g.fillRect(0, 256, 2048, 256);
-  const r = E.prng(0xc10d);
-  for (let i = 0; i < 26; i++) {
+const skyCanvas = document.createElement("canvas"); skyCanvas.width = 2048; skyCanvas.height = 512;
+const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), new THREE.MeshBasicMaterial({ map: canvasTex(skyCanvas), side: THREE.BackSide, fog: false, depthWrite: false }));
+sky.renderOrder = -1; scene.add(sky);
+const SUN = new THREE.Vector3(), hemi = new THREE.HemisphereLight(0xdcecff, 0x5d6b3a, 0.5), sun = new THREE.DirectionalLight();
+scene.add(hemi);
+// the times of day, one for each hole from its key and never from the clock: the sky's top, middle and horizon, the
+// clouds' shade and light, where the sun stands (x east, y up, z south: always behind a hole played north) and its colour
+// and strength, and the hemisphere light's sky and ground
+const TIMES = {
+  morning: { sky: ["#5e9ade", "#b4d3ee", "#e9e8dc"], cloud: ["#dce6f0", "#ffffff"], sun: [0.8, 0.6, 0.45], light: 0xffe8c8, li: 0.66, hemi: [0xe8eefc, 0x5d6b3a] },
+  midday: { sky: ["#3d86d6", "#8fc3ee", "#cfe3ea"], cloud: ["#d6e4f0", "#ffffff"], sun: [-0.55, 1, 0.45], light: 0xfff2dc, li: 0.62, hemi: [0xdcecff, 0x5d6b3a] },
+  golden: { sky: ["#4f86cf", "#b5cde2", "#f1e0c4"], cloud: ["#eeded6", "#fff7ee"], sun: [-0.85, 0.5, 0.4], light: 0xffd2a0, li: 0.72, hemi: [0xf3dcc6, 0x6a5a3a] },
+};
+// lights the hole for its time of day and paints its sky, tinted towards the place's own; returns the horizon's colour,
+// which the fog and the backdrop fade into
+function daylight(h, D) {
+  const names = D.times || Object.keys(TIMES), T = TIMES[names[E.hash32(h.key, h.no, 0x74696d65) % names.length]];
+  const [n, tint, k] = D.sky, mix = (c, f) => tint ? new THREE.Color(c).lerp(new THREE.Color(tint), k * f).getStyle() : c;
+  const hor = mix(T.sky[2], 1), g = skyCanvas.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 256), r = E.prng(E.hash32(h.key, h.no, 0x636c64));
+  gr.addColorStop(0, T.sky[0]); gr.addColorStop(0.7, mix(T.sky[1], 0.5)); gr.addColorStop(1, hor);
+  g.fillStyle = gr; g.fillRect(0, 0, 2048, 256); g.fillStyle = hor; g.fillRect(0, 256, 2048, 256);
+  for (let i = 0; i < n; i++) {
     const cx = r() % 2048, cy = 150 + r() % 85, w = 60 + r() % 120;
-    for (let k = 0; k < 7; k++) {
-      const x = cx + (k - 3) * w * 0.28, y = cy - Math.sin(k / 6 * Math.PI) * w * 0.22, rr = w * (0.18 + (r() % 100) / 700);
-      g.fillStyle = "rgba(214,228,240,.95)"; g.beginPath(); g.ellipse(x, y + rr * 0.25, rr, rr * 0.62, 0, 0, 7); g.fill();
-      g.fillStyle = "#fff"; g.beginPath(); g.ellipse(x, y, rr * 0.92, rr * 0.55, 0, 0, 7); g.fill();
+    for (let j = 0; j < 7; j++) {
+      const x = cx + (j - 3) * w * 0.28, y = cy - Math.sin(j / 6 * Math.PI) * w * 0.22, rr = w * (0.18 + (r() % 100) / 700);
+      g.fillStyle = T.cloud[0]; g.beginPath(); g.ellipse(x, y + rr * 0.25, rr, rr * 0.62, 0, 0, 7); g.fill();
+      g.fillStyle = T.cloud[1]; g.beginPath(); g.ellipse(x, y, rr * 0.92, rr * 0.55, 0, 0, 7); g.fill();
     }
   }
-  const m = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), new THREE.MeshBasicMaterial({ map: canvasTex(c), side: THREE.BackSide, fog: false, depthWrite: false }));
-  m.renderOrder = -1; scene.add(m); return m;
-})();
+  sky.material.map.needsUpdate = true;
+  scene.fog.color.copy(lin(hor));
+  SUN.set(...T.sun).normalize(); sun.color.setHex(T.light); sun.intensity = T.li;
+  hemi.color.setHex(T.hemi[0]); hemi.groundColor.setHex(T.hemi[1]);
+  return hor;
+}
 
-const SUN = new THREE.Vector3(-0.55, 1, 0.45).normalize();
-scene.add(new THREE.HemisphereLight(0xdcecff, 0x5d6b3a, 0.5));
-const sun = new THREE.DirectionalLight(0xfff2dc, 0.62);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 function shadowOver(x, z, half) {
@@ -302,56 +377,90 @@ const polySegs = (pts, out = []) => { for (let i = 1; i < pts.length; i++) out.p
 function fatLine(segs, mat) { const m = new THREE.Mesh(fatGeometry(new Float32Array(segs)), mat); m.frustumCulled = false; m.renderOrder = 5; return m; }
 
 const shared = g => (g.userData.shared = true, g);
-// merge parts into one geometry; a part given as [geometry, "#colour"] gets that colour as vertex colour
+// merge parts into one geometry, flat shaded (each face its own normal: the low-poly look under the toon ramp); a part
+// given as [geometry, "#colour"] gets that colour as vertex colour
 function merge(list) {
   const parts = list.map(x => Array.isArray(x) ? x : [x, null]).map(([g, c]) => [g.index ? g.toNonIndexed() : g, c]);
   const coloured = parts.some(([, c]) => c), n = parts.reduce((s, [p]) => s + p.attributes.position.count, 0);
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = coloured ? new Float32Array(n * 3) : null;
+  const pos = new Float32Array(n * 3), col = coloured ? new Float32Array(n * 3) : null;
   let o = 0;
   for (const [p, c] of parts) {
     const k = p.attributes.position.count;
-    pos.set(p.attributes.position.array, o * 3); nor.set(p.attributes.normal.array, o * 3);
+    pos.set(p.attributes.position.array, o * 3);
     if (col) { const cc = lin(c || "#ffffff"); for (let i = 0; i < k; i++) col.set([cc.r, cc.g, cc.b], (o + i) * 3); }
     o += k;
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   if (col) g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  return shared(g);
+  g.computeVertexNormals();
+  return g;
 }
+const low = list => shared(merge(list));
 const TAU = Math.PI * 2;
+// low-poly parts: an icosahedron blob (20 faces, 80 at detail 1), a few-sided cone and cylinder
+const blob = (r, x, y, z, sy = 1, d = 0) => new THREE.IcosahedronGeometry(r, d).scale(1, sy, 1).translate(x, y, z);
+const cone = (r, h, y, n = 7) => new THREE.ConeGeometry(r, h, n).translate(0, y, 0);
+const cyl = (r0, r1, h, n = 6, open = false) => new THREE.CylinderGeometry(r0, r1, h, n, 1, open);
 // unit trees: crown spans y 0..1 and radius about 1, scaled per tree to the engine's radius and height; each place has
-// its own, and a kind with no trunk is all crown
-const sphere = (r, x, y, z, sy = 1) => new THREE.SphereGeometry(r, 9, 7).scale(1, sy, 1).translate(x, y, z);
+// its own, and a kind with no trunk is all crown; thin narrows the trunk. A crown with coloured parts keeps them, times
+// the tree's leaf colour (a snowy spruce: green tiers and white caps, with a near-white leaf)
+const GORSE = low([blob(0.72, 0, 0.42, 0, 0.75), blob(0.55, 0.48, 0.36, 0.12, 0.8), blob(0.52, -0.45, 0.34, -0.2, 0.8)]);
+const BROOM = low([blob(0.68, 0, 0.45, 0, 0.8), blob(0.5, 0.42, 0.4, -0.18, 0.8), blob(0.46, -0.38, 0.38, 0.22, 0.8)]);
+const PALM = low([blob(0.16, 0, 0.3, 0), ...[0, 1, 2, 3, 4, 5, 6].map(k => new THREE.ConeGeometry(0.16, 1, 4).scale(1, 1, 0.3).rotateZ(-Math.PI / 2 - 0.35).translate(0.48, 0.18, 0).rotateY(k * TAU / 7))]);
+const BIRCH = low([blob(0.55, 0, 0.38, 0, 1.3, 1), blob(0.42, 0.32, 0.62, 0.1), blob(0.4, -0.3, 0.7, -0.1)]);
+const POPLAR = low([blob(0.62, 0, 0.5, 0, 1.62, 1)]);
+const ROUND = low([blob(0.78, 0, 0.5, 0, 0.9, 1), blob(0.5, 0.5, 0.36, 0.2), blob(0.48, -0.5, 0.38, -0.2)]);
+// a spruce of four open tiers (no bases, never seen from below); snowy, each tier carries a white cap
+const tier = (r, h, y) => new THREE.ConeGeometry(r, h, 7, 1, true).translate(0, y, 0);
+const tiers = (snow = null) => low([0, 1, 2, 3].flatMap(k => { const t = tier(1 - k * 0.22, 0.38, 0.2 + k * 0.22); return snow ? [[t, "#2c5a44"], [tier((1 - k * 0.22) * 0.55, 0.17, 0.31 + k * 0.22), snow]] : [t]; }));
 const TREES = { woods: [
-  { name: "oak", base: 0.3, weight: 40, trunk: "#7a5232", leaf: ["#3f9f3b", "#4cae42", "#2f8c39", "#5bb849"], geo: merge([
-    new THREE.SphereGeometry(0.62, 10, 8).translate(0, 0.42, 0), new THREE.SphereGeometry(0.5, 10, 8).translate(0.45, 0.32, 0.15),
-    new THREE.SphereGeometry(0.5, 10, 8).translate(-0.4, 0.36, -0.2), new THREE.SphereGeometry(0.46, 10, 8).translate(0.05, 0.62, 0.05)]) },
-  { name: "pine", base: 0.14, weight: 32, trunk: "#6b4a2e", leaf: ["#2b7c47", "#236d3e", "#33894f"], geo: merge([
-    new THREE.ConeGeometry(1, 0.5, 9).translate(0, 0.25, 0), new THREE.ConeGeometry(0.78, 0.45, 9).translate(0, 0.55, 0), new THREE.ConeGeometry(0.52, 0.4, 9).translate(0, 0.8, 0)]) },
-  { name: "birch", base: 0.32, weight: 16, trunk: "#efeee6", leaf: ["#8cc63f", "#9fd04b", "#7dbb3a"], geo: merge([
-    new THREE.SphereGeometry(0.55, 9, 8).scale(1, 1.3, 1).translate(0, 0.38, 0), new THREE.SphereGeometry(0.42, 9, 7).translate(0.32, 0.62, 0.1), new THREE.SphereGeometry(0.4, 9, 7).translate(-0.3, 0.7, -0.1)]) },
-  { name: "poplar", base: 0.12, weight: 12, trunk: "#6e5236", leaf: ["#4a9a4a", "#3e8a45"], geo: merge([new THREE.SphereGeometry(0.62, 10, 12).scale(1, 1.62, 1).translate(0, 0.5, 0)]) },
+  { name: "oak", base: 0.3, weight: 40, trunk: "#7a5232", leaf: ["#3f9f3b", "#4cae42", "#2f8c39", "#5bb849"], geo: low([blob(0.62, 0, 0.42, 0, 1, 1), blob(0.5, 0.45, 0.32, 0.15), blob(0.5, -0.4, 0.36, -0.2), blob(0.46, 0.05, 0.62, 0.05)]) },
+  { name: "pine", base: 0.14, weight: 32, trunk: "#6b4a2e", leaf: ["#2b7c47", "#236d3e", "#33894f"], geo: low([cone(1, 0.5, 0.25), cone(0.78, 0.45, 0.55), cone(0.52, 0.4, 0.8)]) },
+  { name: "birch", base: 0.32, weight: 16, trunk: "#efeee6", thin: 0.55, leaf: ["#8cc63f", "#9fd04b", "#7dbb3a"], geo: BIRCH },
+  { name: "poplar", base: 0.12, weight: 12, trunk: "#6e5236", leaf: ["#4a9a4a", "#3e8a45"], geo: POPLAR },
 ], cliffs: [
-  { name: "gorse", base: 0, weight: 55, leaf: ["#4f7f33", "#5d8a37", "#46752f"], geo: merge([sphere(0.72, 0, 0.42, 0, 0.75), sphere(0.55, 0.48, 0.36, 0.12, 0.8), sphere(0.52, -0.45, 0.34, -0.2, 0.8)]) },
-  { name: "broom", base: 0, weight: 25, leaf: ["#c9b43c", "#d8c24a", "#b9a535"], geo: merge([sphere(0.68, 0, 0.45, 0, 0.8), sphere(0.5, 0.42, 0.4, -0.18, 0.8), sphere(0.46, -0.38, 0.38, 0.22, 0.8)]) },
-  { name: "boulder", base: 0, weight: 20, flat: true, leaf: ["#8f8b80", "#a09a8c", "#7f7b72"], geo: shared(new THREE.DodecahedronGeometry(0.8, 0).scale(1, 0.62, 0.9).translate(0, 0.42, 0)) },
+  { name: "gorse", base: 0, weight: 55, leaf: ["#4f7f33", "#5d8a37", "#46752f"], geo: GORSE },
+  { name: "broom", base: 0, weight: 25, leaf: ["#c9b43c", "#d8c24a", "#b9a535"], geo: BROOM },
+  { name: "boulder", base: 0, weight: 20, leaf: ["#8f8b80", "#a09a8c", "#7f7b72"], geo: shared(new THREE.DodecahedronGeometry(0.8, 0).scale(1, 0.62, 0.9).translate(0, 0.42, 0)) },
 ], desert: [
-  { name: "saguaro", base: 0, weight: 55, leaf: ["#4f8a4a", "#5a9450", "#467f43"], geo: merge([
-    new THREE.CylinderGeometry(0.2, 0.22, 0.96, 9).translate(0, 0.48, 0), new THREE.SphereGeometry(0.2, 9, 5, 0, TAU, 0, Math.PI / 2).scale(1, 0.25, 1).translate(0, 0.96, 0),
-    new THREE.CylinderGeometry(0.13, 0.13, 0.4, 7).rotateZ(Math.PI / 2).translate(0.32, 0.42, 0), new THREE.CylinderGeometry(0.13, 0.13, 0.36, 7).translate(0.52, 0.6, 0),
-    new THREE.CylinderGeometry(0.12, 0.12, 0.36, 7).rotateZ(Math.PI / 2).translate(-0.3, 0.55, 0), new THREE.CylinderGeometry(0.12, 0.12, 0.26, 7).translate(-0.48, 0.68, 0)]) },
-  { name: "palm", base: 0.78, weight: 20, trunk: "#8a6a44", thin: 0.5, leaf: ["#5f9a3c", "#6aa443", "#558f36"], geo: merge([sphere(0.16, 0, 0.3, 0),
-    ...[0, 1, 2, 3, 4, 5, 6].map(k => new THREE.ConeGeometry(0.16, 1, 4).scale(1, 1, 0.3).rotateZ(-Math.PI / 2 - 0.35).translate(0.48, 0.18, 0).rotateY(k * TAU / 7))]) },
-  { name: "creosote", base: 0, weight: 25, leaf: ["#7d8f45", "#8a9a4a", "#6f8240"], geo: merge([sphere(0.6, 0, 0.4, 0, 0.7), sphere(0.45, 0.42, 0.32, 0.1, 0.7), sphere(0.42, -0.4, 0.3, -0.16, 0.7)]) },
+  { name: "saguaro", base: 0, weight: 55, leaf: ["#4f8a4a", "#5a9450", "#467f43"], geo: low([
+    cyl(0.2, 0.22, 0.96, 7).translate(0, 0.48, 0), blob(0.2, 0, 0.96, 0, 0.3),
+    cyl(0.13, 0.13, 0.4).rotateZ(Math.PI / 2).translate(0.32, 0.42, 0), cyl(0.13, 0.13, 0.36).translate(0.52, 0.6, 0),
+    cyl(0.12, 0.12, 0.36).rotateZ(Math.PI / 2).translate(-0.3, 0.55, 0), cyl(0.12, 0.12, 0.26).translate(-0.48, 0.68, 0)]) },
+  { name: "palm", base: 0.78, weight: 20, trunk: "#8a6a44", thin: 0.5, leaf: ["#5f9a3c", "#6aa443", "#558f36"], geo: PALM },
+  { name: "creosote", base: 0, weight: 25, leaf: ["#7d8f45", "#8a9a4a", "#6f8240"], geo: low([blob(0.6, 0, 0.4, 0, 0.7), blob(0.45, 0.42, 0.32, 0.1, 0.7), blob(0.42, -0.4, 0.3, -0.16, 0.7)]) },
+], links: [
+  { name: "gorse", base: 0, weight: 70, leaf: ["#56763a", "#4c6c34", "#5f7f3e"], geo: GORSE },
+  { name: "broom", base: 0, weight: 30, leaf: ["#d6bd45", "#c9b03c"], geo: BROOM },
+], frost: [
+  { name: "spruce", base: 0.1, weight: 75, trunk: "#4e3826", leaf: ["#ffffff", "#eef4ee", "#f6f8f2"], geo: tiers("#f2f6fa") },
+  { name: "fir", base: 0.08, weight: 25, trunk: "#4e3826", leaf: ["#ffffff", "#f2f6f2"], geo: low([0, 1, 2].flatMap(k => [[tier(0.8 - k * 0.22, 0.5, 0.25 + k * 0.27), "#3d6e55"], [tier((0.8 - k * 0.22) * 0.8, 0.3, 0.38 + k * 0.27), "#f4f7fa"]])) },
+], palms: [
+  { name: "palm", base: 0.7, weight: 30, trunk: "#8f7350", thin: 0.8, leaf: ["#4f9a3a", "#5aa640", "#468c34"], geo: low([blob(0.2, 0, 0.3, 0),
+    ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(k => new THREE.ConeGeometry(0.26, 1.2, 4).scale(1, 1, 0.3).rotateZ(-Math.PI / 2 - (k % 2 ? 0.15 : 0.55)).translate(0.56, k % 2 ? 0.42 : 0.22, 0).rotateY(k * TAU / 11))]) },
+  { name: "broadleaf", base: 0.3, weight: 70,
+ trunk: "#6b5a44", leaf: ["#2f7d3a", "#3a8a3f", "#2a6e35"], geo: low([blob(0.7, 0, 0.5, 0, 0.65, 1), blob(0.55, 0.55, 0.42, 0.2, 0.7), blob(0.5, -0.5, 0.45, -0.25, 0.7)]) },
+], park: [
+  { name: "oak", base: 0.3, weight: 50, trunk: "#6e4b2e", leaf: ["#3f8f3a", "#4c9c40", "#367f35"], geo: ROUND },
+  { name: "beech", base: 0.3, weight: 8, trunk: "#6e5a48", leaf: ["#6e4a3e", "#63443a"], geo: ROUND },
+  { name: "cedar", base: 0.2, weight: 22, trunk: "#5e432c", leaf: ["#2f6a4a", "#2a5f43"], geo: low([0, 1, 2, 3].map(k => cyl(1 - k * 0.2, 0.92 - k * 0.2, 0.14, 8).translate(0, 0.2 + k * 0.25, 0))) },
+  { name: "cypress", base: 0.06, weight: 16, trunk: "#5e432c", leaf: ["#3a6e3f", "#336339"], geo: low([blob(0.55, 0, 0.5, 0, 0.9, 1)]) },
+], alpine: [
+  { name: "spruce", base: 0.1, weight: 65, trunk: "#5a3f2a", leaf: ["#2c5e43", "#285a3e", "#336a4a"], geo: tiers() },
+  { name: "larch", base: 0.14, weight: 35, trunk: "#6a4a2e", leaf: ["#7f9e46", "#89a64c", "#779641"], geo: low([cone(0.9, 0.6, 0.3, 6), cone(0.62, 0.55, 0.7, 6)]) },
+], fens: [
+  { name: "willow", base: 0.22, weight: 70, trunk: "#6b5a44", leaf: ["#8fae55", "#9bb860", "#84a34d"], geo: low([blob(0.72, 0, 0.6, 0, 0.6, 1), cyl(0.95, 0.62, 0.55, 9, true).translate(0, 0.3, 0)]) },
+  { name: "alder", base: 0.14, weight: 25, trunk: "#5e4a36", leaf: ["#3f7a44", "#46824a"], geo: POPLAR },
+  { name: "birch", base: 0.32, weight: 10, trunk: "#efeee6", thin: 0.55, leaf: ["#9cc25a", "#8cb84e"], geo: BIRCH },
 ] };
-const trunkGeo = shared(new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0));
+const trunkGeo = low([cyl(0.6, 1, 1, 6, true).translate(0, 0.5, 0)]);
 Object.values(TREES).flat().forEach(t => t.leafL = t.leaf.map(lin));
 const dotTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.beginPath(); g.arc(16, 16, 14, 0, 7); g.fill(); return canvasTex(c); })();
 const KEEP = new Set([grain, ripples, dotTex]);
 function dispose(g) {
   g.traverse(o => {
     if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
-    for (const m of [].concat(o.material || [])) { if (m.map && !KEEP.has(m.map)) m.map.dispose(); m.dispose(); }
+    for (const m of [].concat(o.material || [])) { if (m.userData.shared) continue; if (m.map && !KEEP.has(m.map)) m.map.dispose(); m.dispose(); }
   });
   g.parent && g.parent.remove(g);
 }
@@ -359,9 +468,32 @@ function dispose(g) {
 // trees as the engine sees them: a ball is knocked down anywhere inside the radius and below the height
 let woods = [];
 // the trees standing in the lower part of a view between its camera and what it looks at are taken out while it
-// looks, so a crown by the camera never fills the bottom of the screen; with no view they all stand again
+// looks, so a crown by the camera never fills the bottom of the screen; with no view they all stand again. From the
+// tee the clear stretch runs TEE_CLEAR m past the ball, but only crowns well off the line go: any a shot pushed or
+// pulled 20 degrees could reach stay, so nothing that can stop the ball is ever hidden. The ones out are kept in cleared
+const TEE_CLEAR = 30, cleared = new Set();
+// every tree standing round the hole, by 10 m square, so the camera can be kept out of their crowns each frame
+const treeCells = new Map(), cellKey = (i, j) => (i + 4096) * 8192 + j + 4096;
+function fileTrees(trees) {
+  treeCells.clear();
+  for (const t of trees) { const k = cellKey(Math.floor(t[0] / 10), Math.floor(t[1] / 10)); if (!treeCells.has(k)) treeCells.set(k, []); treeCells.get(k).push(t); }
+}
+// the height a camera at (x, y) m must rise to so it is not inside a crown still standing in the view: a camera
+// within 2.5 m of the ground is left alone, as it means to stand under the trees
+function outOfCrowns(x, y, cy) {
+  if (cy - G(x, y) < 2.5) return cy;
+  const ci = Math.floor(x / 10), cj = Math.floor(y / 10);
+  for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const t of treeCells.get(cellKey(i, j)) || []) {
+    if (cleared.has(t) || (x - t[0]) ** 2 + (y - t[1]) ** 2 > (t[2] + 0.5) ** 2) continue;
+    const g = G(t[0], t[1]);
+    if (cy < g + t[3] + 0.5 && cy > g + t[3] * 0.08) cy = g + t[3] + 0.5;
+  }
+  return cy;
+}
 function clearView(g) {
   let cx = 0, cy = 0, ux = 0, uy = 0, reach = 0, slope = 0, wide = 0;
+  const past = g && st && !st.strokes && view !== 2 ? TEE_CLEAR : 0;
+  cleared.clear();
   if (g) {
     cx = g.pos.x; cy = -g.pos.z; ux = g.look.x - g.pos.x; uy = -(g.look.z - g.pos.z);
     reach = Math.hypot(ux, uy); ux /= reach || 1; uy /= reach || 1;
@@ -374,7 +506,8 @@ function clearView(g) {
     m.userData.trees.forEach(([x, y, r, ht], i) => {
       const s = (x - cx) * ux + (y - cy) * uy, off = Math.abs((x - cx) * uy - (y - cy) * ux);
       // up to level with the ball, but never a crown over the line just ahead of it, which can stop the shot
-      const out = g && s > -r && s < reach + r && !(s > reach - 3 && off < r + 1.5) && off - r < s * wide + 1 && G(x, y) + ht > g.pos.y - s * slope;
+      const out = g && s > -r && s < reach + r + past && !(s > reach - 3 && off - r < 2 + Math.max(0, s - reach) * 0.36) && off - r < s * wide + 1 && G(x, y) + ht > g.pos.y - s * slope;
+      if (out) cleared.add(m.userData.trees[i]);
       for (let k = 0; k < 16; k++) a[i * 16 + k] = out ? 0 : ms[i * 16 + k];
     });
     m.instanceMatrix.needsUpdate = true;
@@ -386,14 +519,14 @@ function forest(list, env) {
   const out = [], o = new THREE.Object3D();
   kinds.forEach((ts, kind) => {
     const n = ts.length, T = KINDS[kind]; if (!n) return;
-    const crowns = new THREE.InstancedMesh(T.geo, toon({ flatShading: !!T.flat }), n), trunks = T.trunk && new THREE.InstancedMesh(trunkGeo, toon({ color: lin(T.trunk) }), n);
+    const crowns = new THREE.InstancedMesh(T.geo, toon({ vertexColors: !!T.geo.attributes.color }), n), trunks = T.trunk && new THREE.InstancedMesh(trunkGeo, toon({ color: lin(T.trunk) }), n);
     ts.forEach(([x, y, r, ht], i) => {
       o.rotation.set(0, (i * 2.399) % 6.283, 0);
       const gy = G(x, y);
       o.position.set(x, gy + ht * T.base, -y); o.scale.set(r, ht * (1 - T.base), r); o.updateMatrix(); crowns.setMatrixAt(i, o.matrix);
       crowns.setColorAt(i, T.leafL[Math.abs(i * 7 + Math.round(x)) % T.leafL.length]);
       if (!trunks) return;
-      const tw = T.name === "birch" ? 0.22 : (0.3 + r * 0.03) * (T.thin || 1);
+      const tw = (0.3 + r * 0.03) * (T.thin || 1);
       o.position.set(x, gy - 0.4, -y); o.scale.set(tw, ht * (T.base + 0.1) + 0.4, tw); o.updateMatrix(); trunks.setMatrixAt(i, o.matrix);
     });
     crowns.castShadow = true; crowns.receiveShadow = true;
@@ -408,16 +541,16 @@ function forest(list, env) {
 // engine's ball can't be, or is low and flat enough that a ball passing through it reads as fine
 
 const A = {
-  bush: merge([new THREE.SphereGeometry(0.7, 9, 7).translate(0, 0.45, 0), new THREE.SphereGeometry(0.55, 9, 7).translate(0.55, 0.35, 0.1), new THREE.SphereGeometry(0.5, 9, 7).translate(-0.5, 0.32, -0.15)]),
+  bush: low([blob(0.7, 0, 0.45, 0), blob(0.55, 0.55, 0.35, 0.1), blob(0.5, -0.5, 0.32, -0.15)]),
   rock: shared(new THREE.DodecahedronGeometry(0.6, 0)),
-  log: merge([[new THREE.CylinderGeometry(0.3, 0.3, 1, 9).rotateZ(Math.PI / 2), "#7a5634"], [new THREE.CircleGeometry(0.29, 9).rotateY(Math.PI / 2).translate(0.501, 0, 0), "#d9b27c"], [new THREE.CircleGeometry(0.29, 9).rotateY(-Math.PI / 2).translate(-0.501, 0, 0), "#d9b27c"]]),
-  mushroom: merge([[new THREE.CylinderGeometry(0.035, 0.045, 0.12, 6).translate(0, 0.06, 0), "#f3ecd9"], [new THREE.SphereGeometry(0.11, 10, 5, 0, TAU, 0, Math.PI / 2).scale(1, 0.7, 1).translate(0, 0.11, 0), "#d8432f"]]),
-  flower: merge([[new THREE.CylinderGeometry(0.008, 0.008, 0.14, 4).translate(0, 0.07, 0), "#3f7f2a"], [new THREE.SphereGeometry(0.045, 7, 4).scale(1, 0.55, 1).translate(0, 0.15, 0), "#ffffff"]]),
-  tuft: merge([0, 1, 2, 3].map(k => new THREE.ConeGeometry(0.03, 0.32, 4).translate(0, 0.16, 0).rotateZ(0.32 * Math.cos(k * 1.7)).rotateX(0.32 * Math.sin(k * 1.7)).translate(0.04 * Math.cos(k * 2.1), 0, 0.04 * Math.sin(k * 2.1)))),
-  reed: merge([0, 1, 2, 3, 4].flatMap(k => { const x = 0.12 * Math.cos(k * 1.3), z = 0.12 * Math.sin(k * 1.3), h = 1.1 + 0.12 * k;
-    return [[new THREE.CylinderGeometry(0.012, 0.018, h, 4).translate(x, h / 2, z), "#5f8f3a"], ...(k % 2 ? [] : [[new THREE.CylinderGeometry(0.04, 0.04, 0.2, 6).translate(x, h - 0.05, z), "#6b4426"]])]; })),
-  pad: shared(new THREE.CircleGeometry(0.42, 14, 0.35, TAU - 0.7).rotateX(-Math.PI / 2)),
-  post: shared(new THREE.CylinderGeometry(0.09, 0.09, 0.8, 8).translate(0, 0.4, 0)),
+  log: low([[cyl(0.3, 0.3, 1, 7).rotateZ(Math.PI / 2), "#7a5634"], [new THREE.CircleGeometry(0.29, 7).rotateY(Math.PI / 2).translate(0.501, 0, 0), "#d9b27c"], [new THREE.CircleGeometry(0.29, 7).rotateY(-Math.PI / 2).translate(-0.501, 0, 0), "#d9b27c"]]),
+  mushroom: low([[cyl(0.035, 0.045, 0.12, 5).translate(0, 0.06, 0), "#f3ecd9"], [cone(0.11, 0.07, 0.14), "#d8432f"]]),
+  flower: low([[cyl(0.008, 0.008, 0.14, 3, true).translate(0, 0.07, 0), "#3f7f2a"], [new THREE.OctahedronGeometry(0.045).scale(1, 0.55, 1).translate(0, 0.15, 0), "#ffffff"]]),
+  tuft: low([0, 1, 2].map(k => new THREE.ConeGeometry(0.035, 0.32, 3, 1, true).translate(0, 0.16, 0).rotateZ(0.32 * Math.cos(k * 2.1)).rotateX(0.32 * Math.sin(k * 2.1)).translate(0.05 * Math.cos(k * 2.1), 0, 0.05 * Math.sin(k * 2.1)))),
+  reed: low([0, 1, 2, 3, 4].flatMap(k => { const x = 0.12 * Math.cos(k * 1.3), z = 0.12 * Math.sin(k * 1.3), h = 1.1 + 0.12 * k;
+    return [[cyl(0.012, 0.018, h, 3, true).translate(x, h / 2, z), "#5f8f3a"], ...(k % 2 ? [] : [[cyl(0.04, 0.04, 0.2, 5).translate(x, h - 0.05, z), "#6b4426"]])]; })),
+  pad: shared(new THREE.CircleGeometry(0.42, 10, 0.35, TAU - 0.7).rotateX(-Math.PI / 2)),
+  fern: low([0, 1, 2, 3, 4, 5, 6].map(k => new THREE.ConeGeometry(0.16, 0.9, 3).scale(1, 1, 0.3).rotateZ(-0.75).translate(0.32, 0.36, 0).rotateY(k * TAU / 7))),
 };
 function scatter(geo, mat, items) {
   const m = new THREE.InstancedMesh(geo, mat, Math.max(1, items.length)), o = new THREE.Object3D();
@@ -428,17 +561,109 @@ function scatter(geo, mat, items) {
   m.count = items.length; m.castShadow = true; m.receiveShadow = true;
   return m;
 }
-const boxAt = (w, h, d, x, y, z, colour, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon({ color: lin(colour) })); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; return m; };
-
-// what each place scatters: [how many, colour]; logs and mushrooms only under the woods' trees
-const DRESS = {
-  woods: { bushes: [220, "#3d8f3a"], rocks: [90, "#9a9a8e", 1], logs: 30, shrooms: true, tufts: [3500, "#4f8f37"], flowers: [160, ["#ffffff", "#ffd84a", "#c58ae8", "#ff8fb0"]], far: ["#a9c9b6", "#9bbfae"] },
-  cliffs: { bushes: [90, "#4f7f33"], rocks: [240, "#8f8b80", 1.5], logs: 0, shrooms: false, tufts: [3500, "#7a5a7e"], flowers: [260, ["#b77fc4", "#9a63a8", "#d9a3df"]], far: ["#a8c0b8", "#9ab4ad"] },
-  desert: { bushes: [70, "#8a9a4a"], rocks: [200, "#b4734c", 1.3], logs: 0, shrooms: false, tufts: [1600, "#b8a65a"], flowers: [40, ["#f2c14e", "#e86a4a"]], far: ["#d9a77a", "#c99468"] },
+// a hole's static props gathered into one vertex-coloured mesh: each part placed in a frame (where a prop stands and
+// which way it faces) at an offset, tilted rx about its own x
+const frame = (p, ry = 0) => new THREE.Matrix4().makeRotationY(ry).setPosition(p);
+function kit() {
+  const parts = [], m = new THREE.Matrix4(), e = new THREE.Euler();
+  const add = (geo, colour, f, x = 0, y = 0, z = 0, rx = 0) => parts.push([geo.applyMatrix4(m.makeRotationFromEuler(e.set(rx, 0, 0)).setPosition(x, y, z)).applyMatrix4(f), colour]);
+  return { parts, add, box: (w, h, d, ...at) => add(new THREE.BoxGeometry(w, h, d), ...at) };
+}
+// the frame of a run from a to b: at its middle, facing along it, with its length and the tilt that follows the ground
+const runOf = (a, b) => { const len = Math.hypot(b.x - a.x, b.z - a.z); return { f: frame(a.clone().lerp(b, 0.5), Math.atan2(b.x - a.x, b.z - a.z)), len, rx: -Math.atan2(b.y - a.y, len) }; };
+// edge props, one run of about 3 m at a time: a split-rail fence (post, rail), a dry-stone wall (three stones in turn, the
+// cope), a clipped hedge (two greens in turn), white out-of-bounds stakes (one every other run)
+const EDGES = {
+  fence(K, a, b, [post, rail]) {
+    const R = runOf(a, b);
+    for (const p of [a, b]) K.box(0.14, 1.05, 0.14, post, frame(p), 0, 0.45);
+    for (const y of [0.45, 0.85]) K.box(0.08, 0.1, R.len + 0.1, rail, R.f, 0, y, 0, R.rx);
+  },
+  wall(K, a, b, stones, i) {
+    const R = runOf(a, b), ht = 0.42 + 0.05 * (i % 3);
+    K.box(0.6, ht, R.len + 0.05, stones[i % 3], R.f, 0, ht / 2 - 0.05, 0, R.rx);
+    K.box(0.66, 0.12, R.len + 0.05, stones[3], R.f, 0, ht, 0, R.rx);
+  },
+  hedge(K, a, b, leaves, i) { const R = runOf(a, b); K.box(0.9, 1.3, R.len + 0.1, leaves[i % 2], R.f, 0, 0.6, 0, R.rx); },
+  stakes(K, a, b, [post], i) { if (i % 2) K.box(0.07, 0.9, 0.07, post, frame(a), 0, 0.4); },
+};
+// the horizon's shapes: a height in m at each angle round the hole, from three phases drawn from the hole
+const RINGS = {
+  hills: (a, p) => 70 + 35 * Math.sin(a * 3 + p[0]) + 22 * Math.sin(a * 7 + p[1]) + 10 * Math.sin(a * 17 + p[2]),
+  cliffs: (a, p) => Math.max(18, 45 + 30 * Math.sin(a * 2 + p[0]) + 18 * Math.sin(a * 5 + p[1])),
+  mesas: (a, p) => { const m = Math.sin(a * 5 + p[0]) + 0.6 * Math.sin(a * 13 + p[1]); return m > 0.75 ? 150 + 30 * Math.sin(a * 2 + p[2]) : m > 0.45 ? 95 : 22 + 8 * Math.sin(a * 9 + p[2]); },
+  dunes: (a, p) => 14 + 9 * Math.abs(Math.sin(a * 11 + p[0])) + 6 * Math.abs(Math.sin(a * 23 + p[1])),
+  downs: (a, p) => 40 + 18 * Math.sin(a * 4 + p[0]) + 10 * Math.sin(a * 9 + p[1]),
+  peaks: (a, p) => { const t = x => 1 - Math.abs((x % 1 + 1) % 1 * 2 - 1); return 60 + 150 * t(a * 7 / TAU + p[0]) * (0.6 + 0.4 * Math.sin(a * 2 + p[1])) + 25 * t(a * 19 / TAU + p[2]); },
+  isles: (a, p) => 35 + 130 * Math.max(0, Math.sin(a * 3 + p[0])) ** 3 + 20 * Math.sin(a * 8 + p[1]) + 8 * Math.sin(a * 21 + p[2]),
+  flat: (a, p) => 8 + 3 * Math.sin(a * 13 + p[0]) + 2 * Math.sin(a * 31 + p[1]),
+  sea: () => 7,
 };
 
-function decorate(h, visTrees, seaSide) {
-  const D = DRESS[h.env.id] || DRESS.woods, g = new THREE.Group(), rnd = E.prng(E.hash32(h.day, 0x646563)), rf = () => (rnd() % 100000) / 100000;
+// each place's dressing, all for the eye. What it scatters: [how many, colour]; logs and mushrooms only under trees;
+// tufts in the rough, and on the off ground too where the third is true. outer: the trees past the hole's edge, [share
+// kept %, radius, its spread, height, its spread]. ring: the horizon, a RINGS shape with its near and far layer's colours,
+// teeth (m) for a treeline along the near one, cap (a share of the top) for snow above it. sky: [clouds, a tint, how far
+// towards it], and times to keep to some of TIMES. edge: an EDGES kind, where ("side": out of bounds down the side away
+// from the sea, "tee": across the back of the tee) and its colours. mow: [lane width m, strength], or none. A bush may
+// be another A shape (third), a tuft bigger (fourth); reeds: how many stand on the off ground too; pools: mires on
+// the off ground, of wet sedge that never reads as water [how many, tint, reeds round each, the reed bed's tint]; water: a pond's colour and its bank's. A ring's sea: the far layer
+// is the sea in that colour, seen past the green where the near one dips. land: the landing sound and puff on a
+// surface, where it is not grass; sand: the place's word for its bunkers; tip: a TIPS line for the place
+const DRESS = {
+  woods: { bushes: [220, "#3d8f3a"], rocks: [90, "#9a9a8e", 1], logs: 30, shrooms: true, tufts: [3500, "#4f8f37"], flowers: [160, ["#ffffff", "#ffd84a", "#c58ae8", "#ff8fb0"]],
+    outer: [78, 3, 2, 14, 9], ring: { shape: "hills", near: "#86ab98", far: "#a3c2b4", teeth: 8 }, sky: [26], edge: { kind: "fence", at: ["tee"], colours: ["#7a5634", "#9a6f42"] }, mow: [7, 0.5] },
+  cliffs: { bushes: [90, "#4f7f33"], rocks: [240, "#8f8b80", 1.5], logs: 0, shrooms: false, tufts: [3500, "#7a5a7e", true], flowers: [260, ["#b77fc4", "#9a63a8", "#d9a3df"]],
+    outer: [14, 1.5, 1.5, 1.5, 1.5], ring: { shape: "cliffs", near: "#8aa29a", far: "#aebfbb" }, sky: [34, "#c9d6dc", 0.35], edge: { kind: "wall", at: ["side", "tee"], colours: ["#9c978a", "#8d887c", "#aaa597", "#7b766b"] }, mow: [7, 0.5] },
+  desert: { bushes: [70, "#8a9a4a"], rocks: [200, "#b4734c", 1.3], logs: 0, shrooms: false, tufts: [1600, "#b8a65a", true], flowers: [40, ["#f2c14e", "#e86a4a"]],
+    outer: [7, 1, 1, 3, 4], ring: { shape: "mesas", near: "#c99468", far: "#d9a77a" }, sky: [6, "#f0dcc0", 0.4], mow: [7, 0.5], land: { off: "hard" } },
+  links: { bushes: [40, "#5d7a3a"], rocks: [30, "#9a958a", 0.9], logs: 0, shrooms: false, tufts: [6000, "#c4b67c", true, 1.8], flowers: [60, ["#f4b6c8", "#ffffff", "#f2d46a"]],
+    outer: [5, 1, 1, 1, 1], ring: { shape: "dunes", near: "#b9b48e", far: "#c9c7b0", sea: "#4f86a8" }, sky: [40, "#d3dbdc", 0.45], edge: { kind: "stakes", at: ["side"], colours: ["#f4f4ee"] }, mow: [9, 0.25], sand: "Pot bunker" },
+  frost: { bushes: [90, "#e8eef2"], rocks: [60, "#8c929a", 1], logs: 10, shrooms: false, tufts: [1200, "#b8b49a"], flowers: [0, []],
+    outer: [60, 2.5, 1.5, 10, 6], ring: { shape: "downs", near: "#d3dde4", far: "#e4eaef", teeth: 6 }, sky: [26, "#e8eef2", 0.5], times: ["morning", "midday"],
+    edge: { kind: "fence", at: ["tee"], colours: ["#5a4632", "#6e5840"] }, land: { off: "snow", rough: "snow" } },
+  palms: { bushes: [420, "#3f8a3e", "fern"], rocks: [30, "#5c5a55", 1], logs: 0, shrooms: false, tufts: [2500, "#a9a35a"], flowers: [140, ["#e8434f", "#ff8a3d", "#f06aa8", "#ffd84a"]],
+    outer: [80, 4, 2, 12, 6], ring: { shape: "isles", near: "#4f8a5a", far: "#86b09c", teeth: 5 }, sky: [18, "#c4e8f2", 0.25], mow: [7, 0.5], land: { off: "leaves" } },
+  park: { bushes: [160, "#3f7f3a"], rocks: [20, "#9a9a8e", 0.8], logs: 8, shrooms: true, tufts: [2000, "#4f8f37"], flowers: [220, ["#ffd84a", "#ffffff", "#f2a33a"]],
+    outer: [40, 5, 3, 16, 8], ring: { shape: "downs", near: "#86ad8c", far: "#aac5b4", teeth: 8 }, sky: [22], edge: { kind: "hedge", at: ["tee"], colours: ["#3e7a3a", "#376f34"] }, mow: [6, 0.65] },
+  alpine: { bushes: [80, "#3f6a45"], rocks: [320, "#8e939a", 1.4], logs: 12, shrooms: false, tufts: [2500, "#6f9050"], flowers: [120, ["#4a6fe0", "#ffffff", "#f2d046"]],
+    outer: [55, 2.5, 1.5, 16, 8], ring: { shape: "peaks", near: "#5f7888", far: "#8ea4b2", cap: 0.5 }, sky: [14, "#dfeaf4", 0.2], times: ["morning", "midday"],
+    edge: { kind: "fence", at: ["side"], colours: ["#6d6355", "#857a69"] }, mow: [7, 0.4], land: { off: "hard" }, tip: "thin" },
+  fens: { bushes: [60, "#6b8a48"], rocks: [0, "#8f8f84", 1], logs: 6, shrooms: false, tufts: [4000, "#8a9a52", true], flowers: [80, ["#f2e04a", "#b98ae8", "#ffffff"]], reeds: 500,
+    pools: [20, "rgba(78,92,46,.6)", 110, "rgba(178,160,92,.5)"], water: ["#4d7f86", "rgba(92,82,52,.7)"],
+    outer: [18, 4, 2, 9, 4], ring: { shape: "flat", near: "#7f9a7a", far: "#a9bcae", teeth: 7 }, sky: [36, "#d8dde0", 0.35], times: ["morning", "golden"], mow: [7, 0.4], land: { off: "reeds" } },
+};
+const dressOf = h => DRESS[h.env.id] || DRESS.woods;
+
+// the horizon: one ring round the hole of two layers, far and near, each a RINGS shape seeded from the hole, shading from
+// the haze at its foot to its own colour at the top, open on the sea side. Over the cap a band of its own in snow, so the
+// snow line is level and never a streak down a face
+function backdrop(h, R, hor, seaSide) {
+  const r = E.prng(E.hash32(h.key, h.no, 0x72696e67)), b = h.bounds.map(v => v / 1000), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+  const haze = lin(hor), snow = new THREE.Color(1, 1, 1), pos = [], col = [], N = 720, foot = -40;
+  const open = a => seaSide ? clamp((0.05 - Math.cos(a) * seaSide) / 0.3, 0, 1) : 1;
+  // past the green (a quarter turn) the near layer dips to a quarter where there is sea beyond it
+  const dip = a => R.sea ? 0.25 + 0.75 * clamp((Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) - 0.4) / 0.5, 0, 1) : 1;
+  [[2300, 1.35, R.sea || R.far, 0, R.sea ? "sea" : R.shape, () => 1], [1750, 1, R.near, R.teeth || 0, R.shape, dip]].forEach(([d, k, colour, teeth, shape, low]) => {
+    const p = [0, 1, 2].map(() => (r() % 6000) / 1000), c = lin(colour);
+    const ys = Array.from({ length: N + 1 }, (_, i) => (RINGS[shape](i / N * TAU, p) + (i % 2 ? teeth : 0)) * k * open(i / N * TAU) * low(i / N * TAU));
+    const most = Math.max(...ys), cap = R.cap ? most * R.cap : Infinity;
+    const P = (j, y, white) => { const a = j / N * TAU; pos.push(cx + Math.cos(a) * d, y, -(cy + Math.sin(a) * d)); const s = haze.clone().lerp(c, 0.25 + 0.75 * clamp((y - foot) / (most * 0.8 - foot), 0, 1)); if (white) s.lerp(snow, 0.9); col.push(s.r, s.g, s.b); };
+    const band = (i, a0, a1, b0, b1, white) => { P(i, a0, white); P(i + 1, a1, white); P(i, b0, white); P(i, b0, white); P(i + 1, a1, white); P(i + 1, b1, white); };
+    for (let i = 0; i < N; i++) {
+      if (!ys[i] && !ys[i + 1]) continue;
+      const l0 = Math.min(ys[i], cap), l1 = Math.min(ys[i + 1], cap);
+      band(i, foot, foot, l0, l1, false);
+      if (ys[i] > cap || ys[i + 1] > cap) band(i, l0, l1, ys[i], ys[i + 1], true);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+}
+
+function decorate(h, visTrees, seaSide, hor) {
+  const D = dressOf(h), g = new THREE.Group(), rnd = E.prng(E.hash32(h.day, 0x646563)), rf = () => (rnd() % 100000) / 100000;
   const surf = (x, y) => E.surfaceIn(h.layers, h.bounds, Math.round(x * 1000), Math.round(y * 1000));
   const cell = new Map(), key = (x, y) => `${Math.floor(x / 10)},${Math.floor(y / 10)}`;
   for (const t of visTrees) { const k = key(t[0], t[1]); if (!cell.has(k)) cell.set(k, []); cell.get(k).push(t); }
@@ -454,9 +679,9 @@ function decorate(h, visTrees, seaSide) {
   const logs = take(D.logs, 3000, (x, y) => offFree(x, y, 3), (x, y) => ({ x, y, h: 0.28, s: [2.5 + rf() * 3, 1, 1], ry: rf() * TAU }));
   const shrooms = [];
   if (D.shrooms) for (const [tx, ty] of visTrees) if (rf() < 0.12 && surf(tx, ty) === E.OFF) for (let k = 0; k < 1 + rnd() % 3; k++) { const a = rf() * TAU, d = 0.5 + rf() * 1.2; shrooms.push({ x: tx + Math.cos(a) * d, y: ty + Math.sin(a) * d, s: Array(3).fill(0.7 + rf() * 0.9), ry: rf() * TAU }); }
-  g.add(scatter(A.bush, toon(), bushes), scatter(A.rock, toon({ flatShading: true }), rocks), scatter(A.log, toon({ vertexColors: true }), logs), scatter(A.mushroom, toon({ vertexColors: true }), shrooms.slice(0, 400)));
+  g.add(scatter(A[D.bushes[2] || "bush"], toon(), bushes), scatter(A.rock, toon(), rocks), scatter(A.log, toon({ vertexColors: true }), logs), scatter(A.mushroom, toon({ vertexColors: true }), shrooms.slice(0, 400)));
 
-  const tufts = take(D.tufts[0], 9000, (x, y) => surf(x, y) === E.ROUGH || (h.env.id !== "woods" && surf(x, y) === E.OFF), (x, y) => ({ x, y, s: Array(3).fill(0.8 + rf() * 0.8), ry: rf() * TAU, c: tint(D.tufts[1], 0.15) }));
+  const tufts = take(D.tufts[0], 9000, (x, y) => surf(x, y) === E.ROUGH || (D.tufts[2] && surf(x, y) === E.OFF), (x, y) => ({ x, y, s: Array(3).fill((0.8 + rf() * 0.8) * (D.tufts[3] || 1)), ry: rf() * TAU, c: tint(D.tufts[1], 0.15) }));
   const FLOWERS = D.flowers[1];
   const flowers = [];
   take(D.flowers[0], 8000, (x, y) => { const s = surf(x, y); return (s === E.OFF || s === E.ROUGH) && nearRough(x, y, 6) && !nearTree(x, y, 0.5); }, (x, y) => [x, y]).forEach(([x, y]) => {
@@ -489,10 +714,18 @@ function decorate(h, visTrees, seaSide) {
       }
     }
   }
-  g.add(scatter(A.reed, toon({ vertexColors: true }), reeds), scatter(A.pad, toon({ side: THREE.DoubleSide }), pads), scatter(A.rock, toon({ flatShading: true }), bankRocks));
+  const reed = (x, y) => ({ x, y, s: [0.8 + rf() * 0.6, 0.8 + rf() * 0.5, 0.8 + rf() * 0.6], ry: rf() * TAU });
+  reeds.push(...take(D.reeds || 0, 9000, (x, y) => surf(x, y) === E.OFF && !nearTree(x, y, 0.5), reed));
+  // a bed of reeds round each mire
+  for (const [px, py, rx, ry, a] of pools(h)) for (let k = 0; k < D.pools[2]; k++) {
+    const t = rf() * TAU, u = 0.8 + rf() * 0.45, ex = Math.cos(t) * rx / 1000 * u, ey = Math.sin(t) * ry / 1000 * u;
+    const x = px / 1000 + ex * Math.cos(a) - ey * Math.sin(a), y = py / 1000 + ex * Math.sin(a) + ey * Math.cos(a);
+    if (surf(x, y) === E.OFF && !nearTree(x, y, 0.5)) reeds.push(reed(x, y));
+  }
+  g.add(scatter(A.reed, toon({ vertexColors: true }), reeds), scatter(A.pad, toon({ side: THREE.DoubleSide }), pads), scatter(A.rock, toon(), bankRocks));
 
   // bunkers: a raised grass lip round the edge and a rake left in the sand
-  const rough = lin(h.env.colours.rough), lipMat = toon({ color: rough.clone().offsetHSL(0, 0, 0.04), side: THREE.DoubleSide }), rakes = new THREE.Group();
+  const K = kit(), lips = [];
   for (const l of h.layers.filter(l => l.s === E.SAND)) {
     const pts = []; for (let i = 0; i < l.pts.length; i += 2) pts.push([l.pts[i] / 1000, l.pts[i + 1] / 1000]);
     let area = 0; for (let i = 0; i < pts.length; i++) { const [a, c] = [pts[i], pts[(i + 1) % pts.length]]; area += a[0] * c[1] - c[0] * a[1]; }
@@ -501,16 +734,14 @@ function decorate(h, visTrees, seaSide) {
       const q = pts[(i + 1) % pts.length], o = pts[(i - 1 + pts.length) % pts.length], dx = q[0] - o[0], dy = q[1] - o[1], d = Math.hypot(dx, dy) || 1, nx = dy / d * sgn, ny = -dx / d * sgn;
       ring.push([W3(p[0], p[1], 0.03), W3(p[0] + nx * 0.35, p[1] + ny * 0.35, 0.2), W3(p[0] + nx * 1.1, p[1] + ny * 1.1, 0.0)]);
     });
-    const pos = [];
-    for (let i = 0; i < ring.length; i++) { const A0 = ring[i], B0 = ring[(i + 1) % ring.length]; for (let k = 0; k < 2; k++) pos.push(A0[k], B0[k], A0[k + 1], A0[k + 1], B0[k], B0[k + 1]); }
-    const geo = new THREE.BufferGeometry().setFromPoints(pos); geo.computeVertexNormals();
-    const lip = new THREE.Mesh(geo, lipMat); lip.receiveShadow = true; g.add(lip);
-    const [cx, cy] = pts[rnd() % pts.length], [mx, my] = [(l.bb[0] + l.bb[2]) / 2000, (l.bb[1] + l.bb[3]) / 2000], rx = cx + (mx - cx) * 0.25, ry = cy + (my - cy) * 0.25, a = rf() * TAU;
-    const rake = new THREE.Group();
-    rake.add(boxAt(1.7, 0.04, 0.04, 0, 0.05, 0, "#c9a06a"), boxAt(0.05, 0.05, 0.55, 0.85, 0.05, 0, "#3a3a36"));
-    rake.position.copy(W3(rx, ry, 0)); rake.rotation.y = a; rakes.add(rake);
+    for (let i = 0; i < ring.length; i++) { const A0 = ring[i], B0 = ring[(i + 1) % ring.length]; for (let k = 0; k < 2; k++) lips.push(A0[k], B0[k], A0[k + 1], A0[k + 1], B0[k], B0[k + 1]); }
+    const [cx, cy] = pts[rnd() % pts.length], [mx, my] = [(l.bb[0] + l.bb[2]) / 2000, (l.bb[1] + l.bb[3]) / 2000], rx = cx + (mx - cx) * 0.25, ry = cy + (my - cy) * 0.25, F = frame(W3(rx, ry, 0), rf() * TAU);
+    K.box(1.7, 0.04, 0.04, "#c9a06a", F, 0, 0.05); K.box(0.05, 0.05, 0.55, "#3a3a36", F, 0.85, 0.05);
   }
-  g.add(rakes);
+  if (lips.length) {
+    const lip = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(lips), toon({ color: lin(h.env.colours.rough).offsetHSL(0, 0, 0.04), side: THREE.DoubleSide }));
+    lip.geometry.computeVertexNormals(); lip.receiveShadow = true; g.add(lip);
+  }
 
   // a footbridge where a river crosses the line of play, off to the side in the rough
   for (const l of h.layers.filter(l => l.s === E.WATER)) {
@@ -522,12 +753,13 @@ function decorate(h, visTrees, seaSide) {
       let a = 0, c = 0; while (a < 20 && E.surfaceIn([l], null, Math.round((cx - ux * a) * 1000), Math.round((cy - uy * a) * 1000)) === E.WATER) a += 0.5;
       while (c < 20 && E.surfaceIn([l], null, Math.round((cx + ux * c) * 1000), Math.round((cy + uy * c) * 1000)) === E.WATER) c += 0.5;
       if (a + c < 2 || a + c > 18) continue;
-      const span = a + c + 3, mx = cx + ux * (c - a) / 2, my = cy + uy * (c - a) / 2, br = new THREE.Group(), n = Math.ceil(span / 0.5);
-      for (let k = 0; k < n; k++) { const t = (k + 0.5) / n - 0.5, z = t * span, lift = 0.55 * (1 - 4 * t * t) + 0.15; br.add(boxAt(2.2, 0.08, 0.46, 0, lift, z, k % 2 ? "#a67a4b" : "#9a6f42")); }
-      for (const sx of [-1.05, 1.05]) for (let k = 0; k <= 4; k++) { const t = k / 4 - 0.5, z = t * span, lift = 0.55 * (1 - 4 * t * t) + 0.15; br.add(boxAt(0.1, 0.9, 0.1, sx, lift + 0.45, z, "#7d5634")); }
-      for (const sx of [-1.05, 1.05]) for (let k = 0; k < 8; k++) { const t0 = k / 8 - 0.5, t1 = (k + 1) / 8 - 0.5, z0 = t0 * span, z1 = t1 * span, l0 = 0.55 * (1 - 4 * t0 * t0) + 1.0, l1 = 0.55 * (1 - 4 * t1 * t1) + 1.0, len = Math.hypot(z1 - z0, l1 - l0);
-        const r = boxAt(0.08, 0.08, len, sx, (l0 + l1) / 2, (z0 + z1) / 2, "#8a6038"); r.rotation.x = -Math.atan2(l1 - l0, z1 - z0); br.add(r); }
-      br.position.copy(W3(mx, my, 0)); br.rotation.y = Math.atan2(ux, uy) + Math.PI; g.add(br);
+      const span = a + c + 3, n = Math.ceil(span / 0.5), F = frame(W3(cx + ux * (c - a) / 2, cy + uy * (c - a) / 2, 0), Math.atan2(ux, uy) + Math.PI), lift = t => 0.55 * (1 - 4 * t * t);
+      for (let k = 0; k < n; k++) { const t = (k + 0.5) / n - 0.5; K.box(2.2, 0.08, 0.46, k % 2 ? "#a67a4b" : "#9a6f42", F, 0, lift(t) + 0.15, t * span); }
+      for (const sx of [-1.05, 1.05]) for (let k = 0; k <= 4; k++) { const t = k / 4 - 0.5; K.box(0.1, 0.9, 0.1, "#7d5634", F, sx, lift(t) + 0.6, t * span); }
+      for (const sx of [-1.05, 1.05]) for (let k = 0; k < 8; k++) {
+        const t0 = k / 8 - 0.5, t1 = (k + 1) / 8 - 0.5, z0 = t0 * span, z1 = t1 * span, l0 = lift(t0) + 1, l1 = lift(t1) + 1;
+        K.box(0.08, 0.08, Math.hypot(z1 - z0, l1 - l0), "#8a6038", F, sx, (l0 + l1) / 2, (z0 + z1) / 2, -Math.atan2(l1 - l0, z1 - z0));
+      }
       break;
     }
   }
@@ -540,61 +772,65 @@ function decorate(h, visTrees, seaSide) {
     const [x0, y0] = line[i], [x1, y1] = line[Math.min(line.length - 1, i + 1)], d = Math.hypot(x1 - x0, y1 - y0) || 1, nx = (y1 - y0) / d, ny = -(x1 - x0) / d;
     let k = 0; while (k < 30 && surf(x0 + nx * k, y0 + ny * k) === E.FAIRWAY) k += 0.5;
     const px = x0 + nx * (k + 1.2), py = y0 + ny * (k + 1.2);
-    if (surf(px, py) === E.ROUGH) { const post = new THREE.Mesh(A.post, toon({ color: lin(colour) })); post.position.copy(W3(px, py, 0)); post.castShadow = true; g.add(post); }
+    if (surf(px, py) === E.ROUGH) K.add(cyl(0.09, 0.09, 0.8, 6), colour, frame(W3(px, py)), 0, 0.4);
   });
 
-  // the tee: a bench, a ball washer and a sign with the day
-  const [tx, ty] = [h.tee[0] / 1e6, h.tee[1] / 1e6], tee = new THREE.Group();
-  const bench = new THREE.Group();
-  bench.add(boxAt(1.6, 0.06, 0.42, 0, 0.45, 0, "#a67a4b"), boxAt(1.6, 0.36, 0.06, 0, 0.72, -0.2, "#a67a4b"));
-  for (const sx of [-0.7, 0.7]) bench.add(boxAt(0.08, 0.45, 0.4, sx, 0.22, 0, "#4a4a44"));
-  bench.position.copy(W3(tx - 11, ty - 3)); bench.rotation.y = Math.PI / 2; tee.add(bench);
-  const washer = new THREE.Group();
-  washer.add(boxAt(0.08, 1.0, 0.08, 0, 0.5, 0, "#2f5f3a"), boxAt(0.32, 0.3, 0.2, 0, 1.05, 0, "#2f6fd8"), boxAt(0.06, 0.2, 0.06, 0.2, 1.15, 0, "#d9d9cf"));
-  washer.position.copy(W3(tx + 8, ty - 2)); tee.add(washer);
+  // the tee: its markers, a bench, a ball washer and a sign with the day
+  const [tx, ty] = [h.tee[0] / 1e6, h.tee[1] / 1e6];
+  for (const dx of [-2.5, 2.5]) K.add(new THREE.IcosahedronGeometry(0.13, 1), "#2f6fd8", frame(W3(tx + dx, ty + 1.5)), 0, 0.1);
+  const bench = frame(W3(tx - 11, ty - 3), Math.PI / 2), washer = frame(W3(tx + 8, ty - 2)), post = frame(W3(tx - 7.5, ty + 3), 0.35);
+  K.box(1.6, 0.06, 0.42, "#a67a4b", bench, 0, 0.45); K.box(1.6, 0.36, 0.06, "#a67a4b", bench, 0, 0.72, -0.2);
+  for (const sx of [-0.7, 0.7]) K.box(0.08, 0.45, 0.4, "#4a4a44", bench, sx, 0.22);
+  K.box(0.08, 1.0, 0.08, "#2f5f3a", washer, 0, 0.5); K.box(0.32, 0.3, 0.2, "#2f6fd8", washer, 0, 1.05); K.box(0.06, 0.2, 0.06, "#d9d9cf", washer, 0.2, 1.15);
+  K.box(1.3, 0.82, 0.06, "#1e4029", post, 0, 1.25); for (const sx of [-0.5, 0.5]) K.box(0.08, 1.0, 0.08, "#7d5634", post, sx, 0.5);
   const sc = document.createElement("canvas"); sc.width = 256; sc.height = 160; const sg = sc.getContext("2d");
   sg.fillStyle = "#1e4029"; sg.fillRect(0, 0, 256, 160); sg.strokeStyle = "#f5c84c"; sg.lineWidth = 6; sg.strokeRect(6, 6, 244, 148);
   sg.fillStyle = "#f5ecd0"; sg.textAlign = "center"; sg.font = "600 50px Oswald, 'Arial Narrow', sans-serif"; sg.fillText(h.no === null ? dateWords(h.day) : `Hole ${h.no + 1}`, 128, 76, 230);
   sg.font = "600 30px Oswald, 'Arial Narrow', sans-serif"; sg.fillText(`Par ${h.par} · ${h.len} m`, 128, 126, 230);
-  const face = toon({ color: lin("#1e4029") });
-  const sign = new THREE.Group(), board = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.82, 0.06), [face, face, face, face, new THREE.MeshBasicMaterial({ map: canvasTex(sc) }), face]);
-  board.position.y = 1.25; board.castShadow = true;
-  sign.add(board); for (const sx of [-0.5, 0.5]) sign.add(boxAt(0.08, 1.0, 0.08, sx, 0.5, 0, "#7d5634"));
-  sign.position.copy(W3(tx - 7.5, ty + 3)); sign.rotation.y = 0.35; tee.add(sign);
-  g.add(tee);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.82), new THREE.MeshBasicMaterial({ map: canvasTex(sc) }));
+  face.position.set(0, 1.25, 0.031); face.applyMatrix4(post); g.add(face);
 
-  // the horizon, pale with distance: hills, or the desert's mesas, and open sea on the cliffs' sea side
-  const hills = new THREE.Group(), [hx, hy] = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], dome = new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI / 2), mesa = new THREE.CylinderGeometry(1, 1.25, 1, 14).translate(0, 0.5, 0);
-  for (let k = 0; k < 22; k++) {
-    const a = k / 22 * TAU + rf() * 0.2, d = 1700 + rf() * 500, r = 260 + rf() * 320, ht = 90 + rf() * 170, flat = h.env.id === "desert" && k % 3 === 0;
-    if (seaSide && Math.cos(a) * seaSide > -0.25) continue;
-    const m = new THREE.Mesh(flat ? mesa : dome, new THREE.MeshBasicMaterial({ color: srgb(D.far[k % 2]).convertSRGBToLinear(), fog: false }));
-    if (flat) m.scale.set(r * 0.45, ht * 0.8, r * 0.4); else m.scale.set(r, h.env.id === "desert" ? ht * 0.35 : ht, r * 0.8);
-    m.position.copy(W3(hx + Math.cos(a) * d, hy + Math.sin(a) * d, -2)); hills.add(m);
+  // fences and walls where the place has them, on the off ground or the rough and clear of the trees, in runs of 3 m
+  if (D.edge) {
+    const runs = [], s = seaSide ? -seaSide : rf() < 0.5 ? -1 : 1, x = s < 0 ? b[0] + 3 : b[2] - 3, [x1, y1] = line[Math.min(5, line.length - 1)], d = Math.hypot(x1 - tx, y1 - ty) || 1, ux = (x1 - tx) / d, uy = (y1 - ty) / d;
+    if (D.edge.at.includes("side")) runs.push(Array.from({ length: Math.floor((b[3] - b[1] - 6) / 3) }, (_, i) => [x, b[1] + 3 + i * 3]));
+    if (D.edge.at.includes("tee")) runs.push(Array.from({ length: 9 }, (_, i) => [tx - ux * 16 + uy * (i - 4) * 3, ty - uy * 16 - ux * (i - 4) * 3]));
+    const ok = ([x, y]) => surf(x, y) <= E.ROUGH && !nearTree(x, y, 0.8);
+    for (const run of runs) for (let i = 1; i < run.length; i++) if (ok(run[i - 1]) && ok(run[i])) EDGES[D.edge.kind](K, W3(...run[i - 1]), W3(...run[i]), D.edge.colours, i);
   }
-  g.add(hills);
-  // a lighthouse on the headland past the green
+
+  // the horizon, and on the cliffs a lighthouse on the headland past the green
+  g.add(backdrop(h, D.ring, hor, seaSide));
   if (seaSide) {
-    const lh = new THREE.Group();
-    for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(2.6 - k * 0.22, 2.8 - k * 0.22, 3, 16), toon({ color: lin(k % 2 ? "#d8433a" : "#f4f1e8") })); m.position.y = 1.5 + k * 3; m.castShadow = true; lh.add(m); }
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.2, 12), new THREE.MeshBasicMaterial({ color: lin("#ffe9a8") })), roof = new THREE.Mesh(new THREE.ConeGeometry(2, 2, 12), toon({ color: lin("#2c2c2a") }));
-    lamp.position.y = 19.1; roof.position.y = 21.2; lh.add(lamp, roof);
-    lh.position.copy(W3(seaSide * (b[2] - b[0]) * 0.36 + hx, b[3] + 70)); g.add(lh);
+    const lh = frame(W3(seaSide * (b[2] - b[0]) * 0.36 + (b[0] + b[2]) / 2, b[3] + 70));
+    for (let k = 0; k < 6; k++) K.add(cyl(2.6 - k * 0.22, 2.8 - k * 0.22, 3, 12), k % 2 ? "#d8433a" : "#f4f1e8", lh, 0, 1.5 + k * 3);
+    K.add(cyl(1.5, 1.5, 2.2, 12), "#ffe9a8", lh, 0, 19.1); K.add(new THREE.ConeGeometry(2, 2, 12), "#2c2c2a", lh, 0, 21.2);
   }
+  const props = new THREE.Mesh(merge(K.parts), toon({ vertexColors: true }));
+  props.castShadow = props.receiveShadow = true; g.add(props);
   return g;
 }
 
+// a plane over box (mm) painted by paint(g, hts) at up to kMax pixels a metre, and laid on the ground with a vertex every
+// seg m or a little less. The ground's heights are sampled once, at the vertices, and handed to the paint for its light;
+// the normals come from the heights a metre either side, not from the next vertex, so the ground's whole millimetres
+// don't show as facets in the light on a close-cut green
 function paintPlane(box, kMax, maxPx, paint, seg = 2) {
   const wm = (box[2] - box[0]) / 1000, hm = (box[3] - box[1]) / 1000, k = Math.min(kMax, maxPx / Math.max(wm, hm));
   const c = document.createElement("canvas"); c.width = Math.ceil(wm * k); c.height = Math.ceil(hm * k);
+  const pw = c.width / k, ph = c.height / k, nx = Math.ceil(pw / seg) + 1, ny = Math.ceil(ph / seg) + 1, cw = pw / (nx - 1), ch = ph / (ny - 1);
+  const geo = new THREE.PlaneGeometry(pw, ph, nx - 1, ny - 1).rotateX(-Math.PI / 2);
+  geo.translate(box[0] / 1000 + pw / 2, 0, -(box[3] / 1000 - ph / 2));
+  const pos = geo.attributes.position, Y = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = -pos.getZ(i); Y[i] = G(x, y); pos.setY(i, seaAt(x, y) ? SEA_Y - 3 : Y[i]); }
   const g = c.getContext("2d");
   g.setTransform(k / 1000, 0, 0, -k / 1000, -box[0] * k / 1000, box[3] * k / 1000);
-  paint(g);
-  const pw = c.width / k, ph = c.height / k, geo = new THREE.PlaneGeometry(pw, ph, Math.ceil(pw / seg), Math.ceil(ph / seg)).rotateX(-Math.PI / 2);
-  geo.translate(box[0] / 1000 + pw / 2, 0, -(box[3] / 1000 - ph / 2));
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = -pos.getZ(i); pos.setY(i, seaAt(x, y) ? SEA_Y - 3 : G(x, y)); }
-  geo.computeVertexNormals();
+  paint(g, { nx, ny, cw, ch, y: Y, px: cw * k, py: ch * k });
+  const nm = geo.attributes.normal, sp = Math.max(1, Math.round(1 / Math.min(cw, ch))), at = (i, j) => pos.getY(clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1));
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const dx = (at(i + sp, j) - at(i - sp, j)) / ((Math.min(nx - 1, i + sp) - Math.max(0, i - sp)) * cw), dz = (at(i, j + sp) - at(i, j - sp)) / ((Math.min(ny - 1, j + sp) - Math.max(0, j - sp)) * ch), l = Math.hypot(dx, 1, dz);
+    nm.setXYZ(j * nx + i, -dx / l, 1 / l, -dz / l);
+  }
   return { canvas: c, geo, pw, ph, box };
 }
 
@@ -653,6 +889,45 @@ ball.add(ballSpin, new THREE.Mesh(new THREE.SphereGeometry(R * 1.14, 16, 12), ne
 scene.add(ball);
 const ballAt = new THREE.Vector3(), lastBall = new THREE.Vector3();
 
+// shadows: real ones from the sun, unless the app's first frames come too slowly; then for the rest of the app's life no
+// shadow map, and a soft dot on the ground under each tree, set off away from the sun, and one under the ball
+let slow = false, probe = [], drewAt = 0, standing = [];
+const blobTex = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 4, 32, 32, 31);
+  gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(0.6, "rgba(0,0,0,.75)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return canvasTex(c, false);
+})();
+KEEP.add(blobTex);
+const blobMat = new THREE.MeshBasicMaterial({ color: 0x0c1a08, map: blobTex, transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+blobMat.userData.shared = true;   // the trees' dots join each hole's world, which is thrown away with the hole; this stays
+const blobGeo = shared(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+const ballShade = new THREE.Mesh(blobGeo, blobMat);
+ballShade.renderOrder = 3; ballShade.visible = false; scene.add(ballShade);
+// one instanced dot for every tree; it joins the woods, so a tree cleared from a view takes its dot with it
+function blobs(trees) {
+  const m = new THREE.InstancedMesh(blobGeo, blobMat, trees.length), o = new THREE.Object3D(), lx = -SUN.x / SUN.y, ly = SUN.z / SUN.y;
+  trees.forEach(([x, y, r, ht], i) => {
+    const k = Math.min(r, ht * 0.2);
+    o.position.copy(W3(x + lx * k, y + ly * k, 0.12)); o.rotation.set(0, (i * 1.7) % TAU, 0); o.scale.set(r * 2.4, 1, r * 2.1); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+  });
+  m.renderOrder = 3; m.userData.trees = trees; m.userData.mats = m.instanceMatrix.array.slice(); woods.push(m);
+  return m;
+}
+// the gaps between frames drawn one after another, the first 24 of the app's life: a median over 45 ms (under about 22
+// frames a second) turns the shadow map off
+function timeFrame(now) {
+  if (drewAt) probe.push(now - drewAt);
+  drewAt = now;
+  if (probe.length < 24) return;
+  probe.sort((a, b) => a - b);
+  if (probe[12] > 45) {
+    slow = true; renderer.shadowMap.enabled = false;
+    scene.traverse(o => { for (const m of [].concat(o.material || [])) m.needsUpdate = true; });
+    world.add(blobs(standing));
+  }
+  probe = null;
+}
+
 // the aim: for full shots a line along the ground to the target, seen over any rise, and the flight faint above it; a row
 // of dots for putts
 let aimLine = null, aimKey = "";
@@ -675,10 +950,80 @@ scene.add(ring, dots, pin3);
 const fieldG = new THREE.Group();
 scene.add(fieldG);
 
+// the green's drift: while putting, faint flecks of light slide slowly downhill over its shading, faster where it falls
+// faster, each living a few seconds where the putt is (between the ball and the cup) and then lit again elsewhere. One
+// Points mesh whose buffers are written in place each frame; gone at the strike, and never with reduced motion
+const DRIFT_N = 240, DRIFT_SPEED = 6, DRIFT_MAX = 0.3;   // m/s for each unit of fall (1% falls at 6 cm/s), and the most
+const driftP = new Float32Array(DRIFT_N * 4);            // each fleck's x and y (m), its age and its life (s)
+const driftGeo = new THREE.BufferGeometry();
+driftGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(DRIFT_N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+driftGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(DRIFT_N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+driftGeo.userData.shared = true;
+const fleckTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"), gr = g.createRadialGradient(16, 16, 0, 16, 16, 15); gr.addColorStop(0, "#fff"); gr.addColorStop(0.45, "rgba(255,255,255,.6)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return canvasTex(c); })();
+const drift = new THREE.Points(driftGeo, new THREE.PointsMaterial({ size: 0.11, map: fleckTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+drift.frustumCulled = false; drift.renderOrder = 3; drift.visible = false; scene.add(drift);
+// the way and speed downhill on each cell of the green's read, m/s east and north; and the cells on the green
+let flow = null;
+function driftField(r) {
+  flow = null;
+  if (!r || reduce) return;
+  const { nx, ny, atS, on } = r, v = new Float32Array(nx * ny * 2), cells = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, gx = (atS(i + 1, j) - atS(i - 1, j)) / (2 * CELLMM), gy = (atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM), f = Math.hypot(gx, gy);
+    const sp = Math.min(DRIFT_MAX, f * DRIFT_SPEED) / (f || 1);
+    v[k * 2] = -gx * sp; v[k * 2 + 1] = -gy * sp;
+    if (on[k]) cells.push(k);
+  }
+  flow = { r, v, cells: Int32Array.from(cells) };
+  for (let n = 0; n < DRIFT_N; n++) { driftP[n * 4 + 3] = 1; driftP[n * 4 + 2] = 1 + Math.random(); }   // all lit afresh on the first frame
+}
+// a fleck lit again: on the green, near the line from the ball to the cup where it can
+function relight(n, bx, by, px, py, rad) {
+  const { r, cells } = flow;
+  let x = 0, y = 0;
+  for (let t = 0; t < 8; t++) {
+    const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * rad, u = Math.random();
+    x = bx + (px - bx) * u + Math.cos(a) * d; y = by + (py - by) * u + Math.sin(a) * d;
+    const i = Math.round((x * 1000 - r.x0) / CELLMM), j = Math.round((y * 1000 - r.y0) / CELLMM);
+    if (i >= 0 && j >= 0 && i < r.nx && j < r.ny && r.on[j * r.nx + i]) break;
+    const k = cells[Math.floor(Math.random() * cells.length)];
+    x = (r.x0 + (k % r.nx) * CELLMM) / 1000; y = (r.y0 + Math.floor(k / r.nx) * CELLMM) / 1000;
+  }
+  driftP[n * 4] = x; driftP[n * 4 + 1] = y; driftP[n * 4 + 2] = 0; driftP[n * 4 + 3] = 2.5 + Math.random() * 2.5;
+}
+function stepDrift(dt) {
+  const { r, v } = flow, pos = driftGeo.attributes.position.array, col = driftGeo.attributes.color.array;
+  const [bx, by] = ballM(), [px, py] = pinM(), rad = clamp(Math.hypot(px - bx, py - by) * 0.35, 2, 8);
+  for (let n = 0; n < DRIFT_N; n++) {
+    const o = n * 4;
+    driftP[o + 2] += dt;
+    let x = driftP[o], y = driftP[o + 1];
+    const i = Math.round((x * 1000 - r.x0) / CELLMM), j = Math.round((y * 1000 - r.y0) / CELLMM), k = j * r.nx + i;
+    if (driftP[o + 2] >= driftP[o + 3] || i < 0 || j < 0 || i >= r.nx || j >= r.ny || !r.on[k]) { relight(n, bx, by, px, py, rad); x = driftP[o]; y = driftP[o + 1]; }
+    else { x += v[k * 2] * dt; y += v[k * 2 + 1] * dt; driftP[o] = x; driftP[o + 1] = y; }
+    // in and out over its life, never bright
+    const a = 0.32 * Math.sin(Math.PI * clamp(driftP[o + 2] / driftP[o + 3], 0, 1));
+    pos[n * 3] = x; pos[n * 3 + 1] = G(x, y) + DET_UP + 0.02; pos[n * 3 + 2] = -y;
+    col[n * 3] = a; col[n * 3 + 1] = a; col[n * 3 + 2] = a * 0.9;
+  }
+  driftGeo.attributes.position.needsUpdate = true; driftGeo.attributes.color.needsUpdate = true;
+}
+
+// a strip of the world past the hole, just under the ground: flat, unless a mountain hole's fall runs out past the
+// hole's edge, when it is cut every 6 m within the fall's reach of the tee and follows it
+function sheet(h, x0, x1, y0, y1) {
+  const f = h.fall?.map(v => v / 1000), pos = [], idx = [];
+  const cuts = (a, b, c) => { const o = [a]; if (f) for (let v = Math.ceil((c - f[2]) / 6) * 6; v < Math.min(b, c + f[2]); v += 6) if (v > a) o.push(v); return [...o, b]; };
+  const xs = cuts(x0, x1, f?.[0]), ys = cuts(y0, y1, f?.[1]), n = xs.length;
+  for (const y of ys) for (const x of xs) pos.push(x, G(x, y) - 0.08, -y);
+  for (let j = 1; j < ys.length; j++) for (let i = 1; i < n; i++) { const a = (j - 1) * n + i - 1, c = a + n; idx.push(a, a + 1, c, c, a + 1, c + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  return g;
+}
 function buildWorld(h) {
   if (world) dispose(world);
   world = new THREE.Group(); scene.add(world);
-  const c = h.env.colours, b = h.bounds, bm = b.map(v => v / 1000), cx = (bm[0] + bm[2]) / 2, cy = (bm[1] + bm[3]) / 2, inset = 1;
+  const D = dressOf(h), hor = daylight(h, D), c = h.env.colours, b = h.bounds, bm = b.map(v => v / 1000), cx = (bm[0] + bm[2]) / 2, cy = (bm[1] + bm[3]) / 2, inset = 1;
   // the sea: the side it lies on, and where the ground drops under it (to the hole's edge, and all the way out past it)
   const seas = h.layers.filter(l => l.s === E.SEA), side = Math.sign(seas.reduce((t, l) => t + l.bb[0] + l.bb[2], 0)), edge = side > 0 ? bm[2] : bm[0];
   const inSea = (x, y) => E.surfaceIn(seas, null, Math.round(x * 1000), Math.round(y * 1000)) === E.SEA;
@@ -688,11 +1033,9 @@ function buildWorld(h) {
   const strips = [[cx - far, bm[0] + inset, cy - far, cy + far], [bm[2] - inset, cx + far, cy - far, cy + far],
     [side < 0 ? edge : bm[0] + inset, side > 0 ? edge : bm[2] - inset, cy - far, bm[1] + inset], [side < 0 ? edge : bm[0] + inset, side > 0 ? edge : bm[2] - inset, bm[3] - inset, cy + far]];
   if (side) strips.splice(side > 0 ? 1 : 0, 1);
-  for (const [x0, x1, y0, y1] of strips) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -0.08, -(y0 + y1) / 2), fm);
-    m.receiveShadow = true; world.add(m);
-  }
   groundHole = h;
+  const around = new THREE.Mesh(merge(strips.map(s => sheet(h, ...s))), fm);
+  around.receiveShadow = true; world.add(around);
   if (side) {
     const sm = new THREE.MeshPhongMaterial({ color: lin(c.water), specular: 0x9fc8e8, shininess: 50, normalMap: ripples, normalScale: new THREE.Vector2(0.6, 0.6) });
     for (const l of seas) {
@@ -715,17 +1058,19 @@ function buildWorld(h) {
     const wall = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(pos), toon({ color: lin(c.rock), side: THREE.DoubleSide }));
     wall.geometry.computeVertexNormals(); world.add(wall);
   }
-  base = paintPlane(b, 8, 4096, g => paintGround(g, h), 2);
+  // a vertex about every 1.25 m, so a fairway's rolls show from the tee, but no more than about 64 000 squares on the
+  // biggest holes (then up to 1.45 m)
+  base = paintPlane(b, 8, 4096, (g, hts) => paintGround(g, h, hts), clamp(Math.sqrt((bm[2] - bm[0]) * (bm[3] - bm[1]) / 64000), 1.25, 2));
   const baseMesh = new THREE.Mesh(base.geo, groundMaterial(canvasTex(base.canvas), base.pw / 2.5, base.ph / 2.5)); baseMesh.receiveShadow = true;
   const gb = [Infinity, Infinity, -Infinity, -Infinity];
   for (const l of h.layers) if (l.s === E.GREEN) { gb[0] = Math.min(gb[0], l.bb[0]); gb[1] = Math.min(gb[1], l.bb[1]); gb[2] = Math.max(gb[2], l.bb[2]); gb[3] = Math.max(gb[3], l.bb[3]); }
   const box = [gb[0] - 12000, gb[1] - 12000, gb[2] + 12000, gb[3] + 12000];
-  const det = paintPlane(box, 60, 2048, g => paintGround(g, h, { shadeCell: 500, area: box }), 0.5);
+  const det = paintPlane(box, 60, 2048, (g, hts) => paintGround(g, h, hts), 0.4);
   det.geo.translate(0, DET_UP, 0); detBox = box.map(v => v / 1000);
   const detMesh = new THREE.Mesh(det.geo, groundMaterial(canvasTex(det.canvas), det.pw / 2.5, det.ph / 2.5)); detMesh.receiveShadow = true;
   detMesh.material.polygonOffset = true; detMesh.material.polygonOffsetFactor = -2; detMesh.material.polygonOffsetUnits = -2;
-  greenRead = readGreen(h);
-  const read = paintPlane(box, 80, 2048, g => paintRead(g, h, greenRead), 0.5);
+  greenRead = readGreen(h); driftField(greenRead);
+  const read = paintPlane(box, 80, 2048, g => paintRead(g, h, greenRead), 0.4);
   read.geo.translate(0, DET_UP + 0.005, 0);
   readMesh = new THREE.Mesh(read.geo, new THREE.MeshLambertMaterial({ map: canvasTex(read.canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   readMesh.material.onBeforeCompile = sh => cutCup(sh);
@@ -738,20 +1083,21 @@ function buildWorld(h) {
   terrain = [baseMesh, detMesh];
   for (const l of h.layers.filter(l => l.s === E.WATER)) {
     const sh = new THREE.Shape(); for (let i = 0; i < l.pts.length; i += 2) sh[i ? "lineTo" : "moveTo"](l.pts[i] / 1000, l.pts[i + 1] / 1000);
-    const w = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, 0.05 + E.heightAt(h, l.pts[0], l.pts[1]) / 1000, 0), new THREE.MeshPhongMaterial({ color: lin("#3f9fd8"), specular: 0xbfe4ff, shininess: 70, normalMap: ripples, normalScale: new THREE.Vector2(0.5, 0.5), transparent: true, opacity: 0.9 }));
+    const w = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, 0.05 + E.heightAt(h, l.pts[0], l.pts[1]) / 1000, 0), new THREE.MeshPhongMaterial({ color: lin(D.water?.[0] || "#3f9fd8"), specular: 0xbfe4ff
+, shininess: 70, normalMap: ripples, normalScale: new THREE.Vector2(0.5, 0.5), transparent: true, opacity: 0.9 }));
     w.receiveShadow = true; world.add(w);
   }
   const trees = h.trees.map(([x, y, r, ht]) => [x / 1000, y / 1000, r / 1000, ht / 1000]);
-  // trees past the hole's edge, for the eye only: the engine never reaches them. [share kept %, radius, its spread, height, its spread]
-  const rnd = E.prng(E.hash32(h.day, 0x6661)), M = 170, [keepPct, r0, rs, h0, hs] = { woods: [78, 3, 2, 14, 9], cliffs: [14, 1.5, 1.5, 1.5, 1.5], desert: [7, 1, 1, 3, 4] }[h.env.id] || [78, 3, 2, 14, 9];
+  // trees past the hole's edge, for the eye only: the engine never reaches them
+  const rnd = E.prng(E.hash32(h.day, 0x6661)), M = 170, [keepPct, r0, rs, h0, hs] = D.outer;
   for (let x = bm[0] - M; x < bm[2] + M; x += 10) for (let y = bm[1] - M; y < bm[3] + M; y += 10) {
     const tx = x + (rnd() % 700) / 100, ty = y + (rnd() % 700) / 100, keep = rnd() % 100, r = r0 + (rnd() % 100) / 100 * rs, ht = h0 + (rnd() % 100) / 100 * hs;
     if ((tx > bm[0] && tx < bm[2] && ty > bm[1] && ty < bm[3]) || (side && side * tx > side * edge - 4)) continue;
     if (keep < keepPct) trees.push([tx, ty, r, ht]);
   }
-  woods = []; world.add(...forest(trees, h.env.id));
-  world.add(decorate(h, trees, side));
-  for (const dx of [-2.5, 2.5]) { const t = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), toon({ color: lin("#2f6fd8") })); t.position.copy(W3(h.tee[0] / 1e6 + dx, h.tee[1] / 1e6 + 1.5, 0.1)); t.castShadow = true; world.add(t); }
+  woods = []; standing = trees; fileTrees(trees); world.add(...forest(trees, h.env.id));
+  world.add(decorate(h, trees, side, hor));
+  if (slow) world.add(blobs(trees));
   flag.position.copy(U3(h.pin[0], h.pin[1]));
   cup.position.copy(flag.position); cupU.cupC.value.set(flag.position.x, flag.position.z);
   cupMark.position.copy(flag.position).setY(flag.position.y + DET_UP + 0.008);
@@ -764,7 +1110,7 @@ function buildWorld(h) {
 
 let opts = null, els = {}, stage = null, mounted = false;
 let hole = null, st = null, inputs = [], club = 0, mode = "play", lines = [], friends = [], stepK = 1, dale = null;
-let look = false, aimRad = 0, tgt = 100, drag = null, flight = null, fly = null, goal = null, swing = null, line = [];
+let aimRad = 0, tgt = 100, drag = null, flight = null, fly = null, goal = null, swing = null, line = [];
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const orbit = { theta: 0, phi: 0.9, r: 400, target: new THREE.Vector3() };
 let W = 1, H = 1, awake = 0;
@@ -813,9 +1159,41 @@ function blocked(ax, ay, bx, by, near) {
   return near.some(([tx, ty]) => { const u = clamp(((tx - ax) * vx + (ty - ay) * vy) / L2, 0, 1); return Math.hypot(ax + vx * u - tx, ay + vy * u - ty) < 0.9; });
 }
 const addressGoal = () => { const g = viewGoal(); clearView(g); return g; };
+// the views the camera button turns through for a full shot, kept on the phone: behind the ball, high behind it with
+// the whole line in sight, and high over where it comes down. A putt has its own
+const VIEWS = ["behind the ball", "high behind the ball", "over where it lands"], VIEW_KEY = "dales-view";
+let view = (() => { try { return clamp(Math.round(+localStorage.getItem(VIEW_KEY)) || 0, 0, VIEWS.length - 1); } catch (e) { return 0; } })();
+function nextView() {
+  view = (view + 1) % VIEWS.length;
+  try { if (view) localStorage.setItem(VIEW_KEY, String(view)); else localStorage.removeItem(VIEW_KEY); } catch (e) { /* private mode: this visit only */ }
+}
+// the tops of the crowns standing near a point (m), above the ground there
+const crownsOver = (x, y, d) => Math.max(0, ...standing.filter(([tx, ty, r]) => Math.abs(tx - x) < d + r && Math.abs(ty - y) < d + r && Math.hypot(tx - x, ty - y) < d + r).map(([tx, ty, , ht]) => G(tx, ty) + ht - G(x, y)));
+// how high (m over the ball) a camera `back` m behind it must be to see over every crown ahead to a spot `D` m down the
+// aim, 0.4 m over the ground there: the green on a par 3 ringed by trees, the fairway past a copse. Crowns the view
+// clears anyway (back by the ball) are left out
+function seeOver(bx, by, ux, uy, back, D) {
+  const hb = G(bx, by), hp = G(bx + ux * D, by + uy * D) + 0.4 - hb, total = back + D;
+  let need = 0;
+  for (const [tx, ty, r, ht] of standing) {
+    const u = (tx - bx) * ux + (ty - by) * uy;
+    if (u < 4 || u > D - 1) continue;
+    if (Math.abs((tx - bx) * uy - (ty - by) * ux) > r + 0.3) continue;
+    const f = (back + u) / total, top = G(tx, ty) + ht - hb + 0.3;
+    need = Math.max(need, (top - hp * f) / (1 - f));
+  }
+  return need;
+}
+// the pitch that puts the ball `under` radians under the middle of the screen, unless that would push a spot `D` m on
+// (`rise` m over the ball) off the top; and the point 50 m along it the camera looks at
+function lookFrom(pos, dir, up, back, D, rise) {
+  const half = camera.fov / 2 * Math.PI / 180, ball = Math.atan2(up, back), far = Math.atan2(up - rise, back + D);
+  const down = Math.min(ball - 15 * Math.PI / 180, far + half - 0.06);
+  return pos.clone().addScaledVector(dir, Math.cos(down) * 50).add(new THREE.Vector3(0, -Math.sin(down) * 50, 0));
+}
 function viewGoal() {
   const [bx, by] = ballM(), b = W3(bx, by), dir = new THREE.Vector3(Math.sin(aimRad), 0, -Math.cos(aimRad));
-  if (look && !putting()) {
+  if (view === 2 && !putting()) {
     // high over where the ball comes down, still facing down the line, above any crowns there
     const ux = Math.sin(aimRad), uy = Math.cos(aimRad), tx = bx + ux * tgt, ty = by + uy * tgt;
     const up = Math.max(34, ...treesNear(tx, ty, 36).map(t => t[3] + 10));
@@ -837,13 +1215,18 @@ function viewGoal() {
   }
   // the longer the club, the higher and further back, so where it comes down is seen about 6 degrees down rather than
   // squashed onto the horizon; turned down so the ball sits 15 degrees under the middle, clear of the buttons. Set by the
-  // club, not the target, so the view holds still while the target is dragged
-  const d = clamp(maxCarry(), 20, 260);
-  let back = 4 + d * 0.2;
-  const up = 1.5 + d * 0.12;
-  for (const k of [1, 0.7, 0.5, 0.35]) { back = (4 + d * 0.2) * k; if (!blocked(bx - Math.sin(aimRad) * back, by - Math.cos(aimRad) * back, bx, by, near)) break; }
-  const pos = b.clone().addScaledVector(dir, -back).setY(b.y + up), down = Math.atan2(up, back) - 15 * Math.PI / 180;
-  return { pos, look: pos.clone().addScaledVector(dir, Math.cos(down) * 50).add(new THREE.Vector3(0, -Math.sin(down) * 50, 0)), rate: 4 };
+  // club, not the target, so the view holds still while the target is dragged. High behind: about three times as high
+  // and half as far back again, so the whole flight and where it comes down are seen from above
+  const d = clamp(maxCarry(), 20, 260), ux = Math.sin(aimRad), uy = Math.cos(aimRad), [px, py] = pinM(), high = view === 1;
+  const reach = Math.min(d, Math.hypot(px - bx, py - by)), D = !st.strokes && hole.par === 3 ? Math.hypot(px - bx, py - by) : reach;
+  const full = high ? 8 + d * 0.3 : 4 + d * 0.2;
+  let back = full, up = high ? 6 + d * 0.3 : 1.5 + d * 0.12;
+  for (const k of [1, 0.7, 0.5, 0.35]) { back = full * k; if (!blocked(bx - ux * back, by - uy * back, bx, by, near)) break; }
+  // high enough to see over the crowns ahead to where it comes down (on a par 3's tee, to the green), up to 40 m over the
+  // ball; and never inside a crown where it stands
+  up = Math.max(up, Math.min(40, seeOver(bx, by, ux, uy, back, D)), crownsOver(bx - ux * back, by - uy * back, 1.5) + 2);
+  const pos = b.clone().addScaledVector(dir, -back).setY(b.y + up);
+  return { pos, look: lookFrom(pos, dir, up, back, D, G(bx + ux * D, by + uy * D) - G(bx, by)), rate: 4 };
 }
 const snapAddress = () => { goal = null; const g = addressGoal(); camPos.copy(g.pos); camLook.copy(g.look); wake(); };
 
@@ -858,8 +1241,8 @@ function loop(now) {
   raf = requestAnimationFrame(loop);
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!hole) return;
-  const putView = aiming() && putting();
-  if (!(now < awake || flight || fly || goal || swing || ripple.visible || fieldMoving())) return;
+  const putView = aiming() && putting(), drifting = !!(flow && putView && mode === "play" && !st.holed);
+  if (!(now < awake || flight || fly || goal || swing || ripple.visible || drifting || fieldMoving())) { drewAt = 0; return; }
   clock += dt;
   if (fly) stepFly(now);
   if (flight) stepFlight(now, dt);
@@ -878,11 +1261,13 @@ function loop(now) {
     if (fr) { const k = reduce ? 1 : 1 - Math.exp(-dt * 2.5); orbit.target.lerp(fr.target, k); if (!orbit.held) orbit.r += (fr.r - orbit.r) * k; }
     const o = orbit, s = Math.sin(o.phi);
     camera.position.set(o.target.x + o.r * s * Math.sin(o.theta), o.r * Math.cos(o.phi), o.target.z + o.r * s * Math.cos(o.theta));
+    camera.position.y = outOfCrowns(camera.position.x, -camera.position.z, camera.position.y);
     camera.lookAt(o.target);
     shadowOver(o.target.x, o.target.z, Math.min(320, o.r * 0.8));
   } else {
     const floorY = G(camPos.x, -camPos.z) + 0.5;
     if (camPos.y < floorY) camPos.y = floorY;
+    camPos.y = outOfCrowns(camPos.x, -camPos.z, camPos.y);
     camera.position.copy(camPos);
     const ko = kickOffset(now); if (ko) camera.position.add(ko);
     camera.lookAt(camLook);
@@ -892,6 +1277,9 @@ function loop(now) {
   sky.position.copy(camera.position);
   if (!reduce) ripples.offset.set(clock * 0.004, clock * 0.0025);
   if (readMesh) readLines.visible = readMesh.visible = mode === "play" && (putView || (swing?.putt ?? false) || !!flight?.putt);
+  // the drift runs while the putt is lined up and the meter runs, and stops at the strike
+  drift.visible = !!(flow && mode === "play" && !flight && !st.holed && (putView || swing?.putt));
+  if (drift.visible) stepDrift(dt);
   preview();
   // the flag stays in for a long putt, so the cup can be found, and comes out from close in
   const from = flight?.before || st, close = E.distMM(from.x, from.y, hole.pin[0], hole.pin[1]) < 2500;
@@ -907,8 +1295,11 @@ function loop(now) {
   const dx = ballAt.x - lastBall.x, dz = ballAt.z - lastBall.z, moved = Math.hypot(dx, dz);
   if (moved > 1e-5 && moved < 20 && ballAt.y - G(ballAt.x, -ballAt.z) < 0.02) ballSpin.rotateOnWorldAxis(new THREE.Vector3(dz, 0, -dx).normalize(), moved / (R * s));
   lastBall.copy(ballAt);
+  ballShade.visible = slow && ball.visible && under < 0.01;
+  if (ballShade.visible) { ballShade.position.set(ballAt.x, ballAt.y + under + onDrawn(ballAt.x, -ballAt.z), ballAt.z); ballShade.scale.setScalar(R * 3 * s); }
   hudWind(); if (mapOn) drawMini();
   renderer.render(scene, camera);
+  if (probe) timeFrame(now);
 }
 
 function stepFly(now) {
@@ -1008,15 +1399,17 @@ function groundColour(s) {
   const c = hole.env.colours;
   return lin(s === E.SAND ? c.sand : s === E.GREEN ? c.green : s === E.FAIRWAY || s === E.TEE ? c.fairway : s === E.ROUGH ? c.rough : s === E.WATER || s === E.SEA ? "#ffffff" : c.off);
 }
-const landKind = s => s === E.SAND ? "sand" : s === E.GREEN ? "green" : s === E.WATER ? "water" : s === E.SEA ? "sea" : s === E.OFF && hole.env.off.name === "hardpan" ? "hard" : "grass";
+const landKind = s => s === E.SAND ? "sand" : s === E.GREEN ? "green" : s === E.WATER ? "water" : s === E.SEA ? "sea" : dressOf(hole).land?.[SURF[s]] || "grass";
+// what a landing throws up, by its kind; snow and sand most, a green hardly at all
+const PUFF = { sand: { n: 26, up: 3, spread: 1.4 }, snow: { n: 26, up: 2.4, spread: 1.6 }, water: { n: 22, up: 3.2, spread: 0.8, life: 800 }, green: { n: 6, up: 1.2, spread: 0.6 }, reeds: { n: 8, up: 1.4, spread: 0.6 } };
 // the ball touching down (gain 1) or bouncing (less): its sound, and a puff and a knock where it first comes down
 function touchDown(f, j, gain, now) {
   const a = f.arr, at = new THREE.Vector3(a[j * 3], a[j * 3 + 1], a[j * 3 + 2]), s = surfAt(at.x, -at.z), kind = landKind(s);
   F.land(kind, gain);
   if (gain < 1) return;
   haptic("LIGHT");
-  if (kind === "water") splash(now, at, 4, new THREE.Color(0xffffff));
-  puff(at, groundColour(s), kind === "sand" ? { n: 26, up: 3, spread: 1.4 } : kind === "water" ? { n: 22, up: 3.2, spread: 0.8, life: 800 } : kind === "green" ? { n: 6, up: 1.2, spread: 0.6 } : { n: 14 });
+  if (kind === "water" || kind === "reeds") splash(now, at, kind === "water" ? 4 : 1.5, new THREE.Color(0xffffff));
+  puff(at, groundColour(s), PUFF[kind] || { n: 14 });
 }
 
 // your ball's line through the air, drawn behind it as it goes and faded out once it has stopped
@@ -1219,19 +1612,28 @@ function hops(arr, landIdx, n, putt) {
   return { y: out, contacts };
 }
 
+// what a penalty shot went into: the sea (where it first came down), the place's lost ground (where it stopped: the
+// jungle) or water; with what the note and the callout say
+const surfOf = p => p[0] === null ? null : E.surfaceIn(hole.layers, hole.bounds, Math.round(p[0] / 1000), Math.round(p[1] / 1000));
+const penaltyOf = s => surfOf(s.land) === E.SEA ? "sea" : hole.env.off.penalty && surfOf(s.rest) === E.OFF ? hole.env.off.name : "water";
+const PENALTY = {
+  sea: ["In the sea: one shot penalty, dropped by where it went over.", "In the sea", "Dropped by where it went over"],
+  water: ["In the water or lost: one shot penalty, dropped where it went in.", "Water or lost", "Dropped where it went in"],
+  jungle: ["Lost in the jungle: one shot penalty, dropped where it went in.", "Lost in the jungle", "Dropped where it went in"],
+};
 function hit(input, note) {
-  look = false; tipKey = null;
-  const shot = shotFrames(input, true), before = shot.before, s = st.shots.at(-1);
-  const sea = !!s.penalty && s.land[0] !== null && E.surfaceIn(hole.layers, hole.bounds, Math.round(s.land[0] / 1000), Math.round(s.land[1] / 1000)) === E.SEA;
+  tipKey = null;
+  const shot = shotFrames(input, true), before = shot.before, s = st.shots.at(-1), pen = s.penalty && (PENALTY[penaltyOf(s)] || PENALTY.water), sea = pen === PENALTY.sea;
   const arr = sea ? seaFall(shot.arr) : shot.arr, n = arr.length / 3;
   opts.onShot?.(inputs.slice(), st);
   const done = () => {
     if (trail) { trail.fade = performance.now(); wake(1300); }
-    const what = sea ? "In the sea: one shot penalty, dropped by where it went over." : s.penalty ? "In the water or lost: one shot penalty, dropped where it went in." : st.holed ? "In the hole." : `${CLUB[input[0]]}: ${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m, now ${lieName(st.lie)}.`;
+    const what = pen ? pen[0] : st.holed ? "In the hole." : `${CLUB[input[0]]}: ${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m, now ${lieName(st.lie)}.`;
     $("note").textContent = `${what} ${note || ""}`;
     const left = m1(E.distMM(s.rest[0], s.rest[1], hole.pin[0], hole.pin[1]));
-    if (st.holed) callout(scoreWord(st.strokes, hole.par), `In the hole · ${st.strokes} shot${st.strokes > 1 ? "s" : ""}`);
-    else if (s.penalty) callout("Penalty", sea ? "In the sea · dropped where it went over" : "Water or lost · dropped where it went in");
+    if (st.holed) callout(scoreWord(st.strokes, hole.par), `${st.strokes} shot${st.strokes > 1 ? "s" : ""}`);
+    // the penalty stroke is said in the note and counted on the card: the callout says where it went and the drop
+    else if (pen) callout(pen[1], pen[2]);
     // on the green the putt's line is the picture, and the cards already say where the ball is
     else if (st.lie !== E.GREEN) callout(`${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m`, lieName(st.lie));
     if (!st.over) { club = E.suggestClub(hole, st); firstLine(); goal = addressGoal(); goal.rate = 3; }
@@ -1262,8 +1664,8 @@ function hit(input, note) {
   if (!putt) {
     // a puff of what it sat on, thrown forward; the camera knocked back off the ball as hard as it was hit; its line
     const at = U3(before.x, before.y), fwd = new THREE.Vector3(dx, 0, -dy), back = camPos.clone().sub(at).setY(0);
-    const kind = landKind(before.lie), p = input[2] / 1000;
-    puff(at, groundColour(before.lie), { dir: fwd, n: kind === "sand" ? 28 : before.lie === E.TEE ? 8 : 14, up: kind === "sand" ? 3.4 : 2, spread: kind === "sand" ? 1.6 : 1.1 });
+    const deep = ["sand", "snow"].includes(landKind(before.lie)), p = input[2] / 1000;
+    puff(at, groundColour(before.lie), { dir: fwd, n: deep ? 28 : before.lie === E.TEE ? 8 : 14, up: deep ? 3.4 : 2, spread: deep ? 1.6 : 1.1 });
     if (back.lengthSq() > 1e-6) kick = { t0: now, v: back.normalize().multiplyScalar(0.08 + 0.3 * p).setY(0.03 + 0.05 * p) };
     makeTrail(arr, n);
   }
@@ -1298,7 +1700,9 @@ function preview() {
       for (let i = 0; i <= n; i++) { const s = 0.6 + (d - 0.6) * i / n; on.push(W3(bx + ux * s, by + uy * s, 0.12)); }
       aimLine = new THREE.Group(); aimLine.add(fatLine(polySegs(pts), arcMat), fatLine(polySegs(on), aimMat)); scene.add(aimLine);
       ring.position.copy(W3(bx + ux * d, by + uy * d, 0.06)); ring.material.color.copy(YOU_L);
-      $("target").textContent = `${Math.round(d)} m`;
+      const plays = playsShown(power, ux, uy, d), tg = $("target");
+      tg.textContent = `${Math.round(d)} m`;
+      if (plays) { const sm = document.createElement("small"); sm.textContent = `plays ${Math.round(plays)}`; tg.append(sm); }
     }
   }
   ring.scale.setScalar(putting() ? 0.16 : Math.max(1.2, camera.position.distanceTo(ring.position) * 0.016));
@@ -1309,6 +1713,27 @@ function preview() {
   if (on) tg.style.transform = `translate(${((v.x + 1) / 2 * W).toFixed(1)}px, ${((1 - v.y) / 2 * H + 10).toFixed(1)}px) translateX(-50%)`;
 }
 const tagAt = new THREE.Vector3();
+// what the shot plays as, for the eye only: the still-air carry that comes down on the target after its rise or drop,
+// stretched or shrunk by how much the wind moves where the planned shot comes down along the line; said only when that
+// is 5% or more from the target. The meter's mark is left to the still-air plan, as the aim line is
+const DOWN = {};
+function landOf(h, input) {
+  let at = null;
+  try { E.step(h, st, input, (x, y, z, ev) => { if (ev) { at = [x / 1e6, y / 1e6]; throw DOWN; } }); } catch (e) { if (e !== DOWN) throw e; }
+  return at;
+}
+function playsShown(power, ux, uy, d) {
+  let need = playsAs();
+  if (hole.wind.w) {
+    try {
+      const input = shotInput(power, aimFor(power)), [bx, by] = ballM(), open = { ...hole, grid: new Map() };
+      const still = landOf({ ...open, wind: { ...hole.wind, w: 0, a: [0, 0] } }, input), blown = landOf(open, input);
+      const along = p => p ? (p[0] - bx) * ux + (p[1] - by) * uy : 0, cs = along(still), cw = along(blown);
+      if (cs > 1 && cw > 1) need *= cs / cw;
+    } catch (e) { /* a plan the engine turns down: the rise alone */ }
+  }
+  return Math.abs(need - d) >= d * 0.05 ? need : 0;
+}
 // the still-air flight the planned power gives: the engine's own where it can say, else the first engine's parabola
 function flightLine(power, bx, by, ux, uy, d) {
   if (E.flightPreview) {
@@ -1387,7 +1812,7 @@ function hud() {
   $("cdot2").style.transform = `translate(${(shape.spin - 2) * 8}px, ${(1 - shape.high) * 11}px)`;
   for (const [el, on] of [["cdraw", shape.spin < 2], ["cfade", shape.spin > 2], ["chigh", shape.high > 1], ["clow", shape.high < 1]]) $(el).setAttribute("aria-pressed", String(on));
   $("look").hidden = !idle || putt;
-  $("look").setAttribute("aria-pressed", String(look)); $("look").setAttribute("aria-label", look ? "Back to the ball" : "View where it lands");
+  $("look").dataset.view = String(view); $("look").setAttribute("aria-label", `Camera: ${VIEWS[view]}. Tap for ${VIEWS[(view + 1) % VIEWS.length]}`);
 }
 // what the shot did, said big over the hole for a moment once the ball has stopped
 let calloutT = 0;
@@ -1520,6 +1945,14 @@ const TIPS = {
   woods: "In the woods only the iron and wedge work, 60% as far. Chip out.",
   heather: "Heather: only the iron and wedge work, about 70% as far.",
   hardpan: "Hardpan: the iron and wedge go three quarters as far, and run.",
+  marram: "Marram: only the iron and wedge work, about 60% as far.",
+  snow: "Snow: only the iron and wedge work, short, and the ball stops where it lands.",
+  jungle: "The jungle is lost: a shot, and a drop where it went in.",
+  mulch: "Mulch: only the iron and wedge work, about 70% as far.",
+  scree: "Scree: only the iron and wedge work, about 70% as far, and it kicks on.",
+  reeds: "Reeds: only the wedge gets out, about two thirds as far.",
+  pot: "Pot bunker: only the wedge gets out, and it comes out short.",
+  thin: "Thin air: off the tee and the fairway a shot carries 8% further.",
   sea: "The sea costs a shot. You drop by where it went over.",
   sand: "Out of sand the ball comes up short. The wedge loses least.",
   water: "Water or lost costs a shot. You drop where it went in.",
@@ -1532,10 +1965,11 @@ function tipFor() {
   if (st.over || flight || fly || swing || mode !== "play" || !$("intro").hidden) return null;
   const want = [];
   const last = st.shots.at(-1);
-  if (last?.penalty) want.push(last.land[0] !== null && E.surfaceIn(hole.layers, hole.bounds, Math.round(last.land[0] / 1000), Math.round(last.land[1] / 1000)) === E.SEA ? "sea" : "water");
+  if (last?.penalty) want.push(penaltyOf(last));
   if (st.lie === E.OFF) want.push(hole.env.id === "woods" ? "woods" : hole.env.off.name);
-  if (st.lie === E.SAND) want.push("sand");
+  if (st.lie === E.SAND) want.push(dressOf(hole).sand ? "pot" : "sand");
   want.push(putting() ? "putt" : "aim");
+  if (dressOf(hole).tip) want.push(dressOf(hole).tip);
   if (putting() && greenRead && greenRead.relief >= 30) want.push("green");
   if (!putting() && hole.wind.w >= 15) want.push("wind");
   if (!putting() && Math.abs(riseTo()) >= 2) want.push("rise");
@@ -1686,7 +2120,7 @@ const MARKUP = `<div class="dh-stage" data-el="stage">
     <div class="dh-plate dh-holecard"><b class="dh-no" data-el="holeno"></b><div><p class="dh-sr" data-el="label"></p><p class="dh-where" data-el="where"></p><p class="dh-status" data-el="status"></p></div></div>
     <div class="dh-side">
       <div class="dh-plate dh-wind"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><path d="M20 4v3M20 33v3M4 20h3M33 20h3" class="tick"/><path data-el="windarrow" d="M20 8l7 12h-4.5v12h-5V20H13z"/></svg><span data-el="windtxt">calm</span></div>
-      <button type="button" class="dh-ic dh-look" data-el="look" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+      <button type="button" class="dh-ic dh-look" data-el="look" data-view="0" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 10a1.5 1.5 0 0 1 1.5-1.5h1.8l1.4-2h3.6l1.4 2h1.8a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"/><circle cx="9" cy="13.5" r="2.8"/><path class="v1" d="M19.5 11V4M17 6.5l2.5-2.5 2.5 2.5"/><path class="v2" d="M19.5 4v7M17 8.5l2.5 2.5 2.5-2.5"/></svg></button>
       <button type="button" class="dh-ic dh-map" data-el="map" aria-label="Map of the hole" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/></svg></button>
       <button type="button" class="dh-ic dh-sound" data-el="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
     </div>
@@ -1775,7 +2209,7 @@ export function mountGame(root, o) {
   $("map").addEventListener("click", () => { mapOn = !mapOn; hud(); wake(); });
   $("tipgo").addEventListener("click", () => opts.onNext?.());
   $("introplay").addEventListener("click", startPlay);
-  $("look").addEventListener("click", () => { look = !look; goal = addressGoal(); hud(); wake(); });
+  $("look").addEventListener("click", () => { nextView(); goal = addressGoal(); hud(); wake(); });
   $("club").addEventListener("click", () => {
     const clubs = E.clubsFor(hole, st);
     if (swing || clubs.length < 2) return;
@@ -1795,7 +2229,7 @@ export function mountGame(root, o) {
   });
 
   hole = o.hole; st = E.start(hole); inputs = []; resetShape(); hideCallout(); dale = o.dale; lines = []; friends = []; stepK = 1;
-  tipKey = null; look = false;
+  tipKey = null;
   flight = null; fly = null; goal = null; drag = null; swing = null; aimKey = ""; mode = "play";
   line = centreline(); buildWorld(hole);
   while (fieldG.children.length) dispose(fieldG.children[0]);

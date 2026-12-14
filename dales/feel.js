@@ -82,7 +82,7 @@ export function strike(club, power, q) {
   noise(t + 0.03, 0.25 + 0.4 * p, { f: 1500, f2: 450, q: 0.9, gain: 0.05 + 0.08 * p, attack: 0.04 });
 }
 
-/** The ball comes down, or bounces (gain under 1). kind: grass, green, hard, sand, water, sea. */
+/** The ball comes down, or bounces (gain under 1). kind: grass, green, hard, sand, snow, reeds, leaves, water, sea. */
 export function land(kind, gain = 1) {
   if (!live()) return;
   const t = ctx.currentTime, g = Math.max(0.05, Math.min(1, gain));
@@ -96,6 +96,22 @@ export function land(kind, gain = 1) {
   if (kind === "sand") {
     noise(t, 0.2, { f: 1900, f2: 800, q: 0.7, gain: 0.35 * g, attack: 0.008 });
     tone(t, 0.06, { f: 110, f2: 70, gain: 0.18 * g });
+    return;
+  }
+  // snow: a soft crunch and no knock; reeds: a dull thud in wet ground; leaves: a rush of them as it goes into the jungle
+  if (kind === "snow") {
+    noise(t, 0.16, { type: "lowpass", f: 1400, f2: 500, q: 0.8, gain: 0.32 * g, attack: 0.006 });
+    noise(t + 0.02, 0.08, { f: 3000, q: 2, gain: 0.08 * g });
+    return;
+  }
+  if (kind === "reeds") {
+    tone(t, 0.08, { f: 120, f2: 60, gain: 0.35 * g });
+    noise(t, 0.25, { type: "lowpass", f: 2200, f2: 500, q: 0.6, gain: 0.2 * g, attack: 0.01 });
+    return;
+  }
+  if (kind === "leaves") {
+    noise(t, 0.35, { type: "highpass", f: 2800, gain: 0.16 * g, attack: 0.03 });
+    noise(t, 0.08, { f: 900, q: 2, gain: 0.15 * g });
     return;
   }
   if (kind === "hard") {

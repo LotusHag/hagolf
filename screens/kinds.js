@@ -7,4 +7,7 @@ export const KINDS_WORDS = {
   contact_linked: "Somebody I kept score for joins Hagolf",
   friend_request: "Somebody wants to be my friend",
   course_request: "Hagolf answers a course I asked for",
+  arcade_challenge: "A friend challenges me in the Arcade",
+  arcade_accepted: "A friend takes up my challenge",
+  arcade_done: "A nine of mine in the Arcade is over",
 };

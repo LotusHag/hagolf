@@ -357,7 +357,7 @@
 }
 /* arcade: how this theme moves. The screen change, a score landing, the theme being picked and its charts;
    STYLEGUIDE.md and DESIGN-RULES.md (Motion) say what each may do. */
-/* Arcade: every moment is a neon tube or the cabinet's tube striking on, with one stutter; only dark glows */
+/* Pinball (key arcade): every moment is a neon tube or the cabinet's tube striking on, with one stutter; only dark glows */
 
 /* 1. Screen change: the cabinet clears the screen for a frame, then the next one strikes on with one dim frame */
 [data-theme="arcade"][data-nav] .vt-old { animation: arcade-clear 120ms steps(1, start) both; }

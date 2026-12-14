@@ -1,5 +1,5 @@
-// What is mine: the Stats tab (my numbers, and every round I can see), my bag of club distances, and which extras I
-// keep. Stats is one row of tabs over the same numbers.
+// What is mine: my stats under the top of the Me tab (my numbers, and every round I can see), my bag of club distances,
+// and which extras I keep. The stats are one row of tabs over the same numbers.
 import * as S from "../store.js";
 import * as A from "../auth.js";
 import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, emptyState, ordinal, sheet, formSheet, confirmSheet, subtabs } from "../ui.js";
@@ -8,6 +8,7 @@ import { computeLeaving, fix, STAT_SWITCHES, matchWith } from "../model.js";
 import { myGame, gameBody } from "./stats.js";
 import { dayBlock, nowCard, formatLabel } from "./home.js";
 import { sendMine } from "../images.js";
+import { meHead } from "./me.js";
 
 const TOPICS = [
   ["scoring", "Scoring"],
@@ -20,7 +21,7 @@ const TOPICS = [
 // Head to head lives inside a society now, so its old link lands on Scoring.
 const FORMER = { extras: "shots", sg: "shots", h2h: "scoring" };
 
-/** One row of tabs for everything under Stats: each topic is a view of the same numbers, not a page of its own. */
+/** One row of tabs for all the stats: each topic is a view of the same numbers, not a page of its own. */
 function tabRow(on) {
   return subtabs(TOPICS
     .map(([k, label]) => `<button data-act="stab" data-t="${k}" class="${k === on ? "on" : ""}">${esc(label)}</button>`).join(""));
@@ -53,14 +54,15 @@ export function stats(view, topic) {
   if (on === "rounds") return roundsList();
   const game = myGame(), { p } = game;
   const anyExtras = p && p.statline.any;
-  page("Stats", `
+  page("Me", `
+    ${meHead()}
     ${tabRow(on)}
     ${p ? `${on === "scoring" ? tiles(p) : ""}${gameBody(game, on)}
         ${on === "scoring" ? `<div class="sendrow"><button class="sendlink" data-act="send-mine">Send your season</button></div>` : ""}
         ${on === "shots" && !anyExtras ? `<p class="muted small center">Keep putts and fairways on your card and greens, the spread off the tee and your putting appear here. <a href="#me/keep">Choose what you keep ›</a></p>` : ""}`
       : missedLine(game, true) ? emptyState("chart", "No numbers yet") : emptyState("chart", "No numbers yet", "Play a round, or scan an old card, and they start here.")}
     ${missedLine(game, !p)}`,
-    { back: "", tabs: "stats", keepScroll: ui.statsTab === on });
+    { back: "", tabs: "me", keepScroll: ui.statsTab === on });
   ui.statsTab = on;
   bindTabs();
 }
@@ -70,7 +72,7 @@ function bindTabs() {
     if (ev.target.closest("[data-act=send-mine]")) { const { St, p } = myGame(); return p && sendMine(St, p); }
     const b = ev.target.closest("[data-act=stab]");
     if (!b) return;
-    go(b.dataset.t === "rounds" ? "#stats/rounds" : b.dataset.t === "scoring" ? "#stats" : `#stats/t/${b.dataset.t}`);
+    go(b.dataset.t === "rounds" ? "#stats/rounds" : b.dataset.t === "scoring" ? "#me" : `#stats/t/${b.dataset.t}`);
   });
 }
 
@@ -117,7 +119,8 @@ function roundsList() {
   const list = shown.filter(hit);
   // a round of an event that was called off went with the event: it is not this phone's to bring back
   const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
-  page("Stats", `
+  page("Me", `
+    ${meHead()}
     ${tabRow("rounds")}
     ${open.length ? `<h2>Playing now</h2>${open.map(nowCard).join("")}` : ""}
     <div class="filter mini"><button data-act="rf" data-v="all" class="${f === "all" ? "on" : ""}">All</button><button data-act="rf" data-v="mine" class="${f === "mine" ? "on" : ""}">Mine</button><button data-act="rf" data-v="shared" class="${f === "shared" ? "on" : ""}">Shared</button></div>
@@ -125,7 +128,7 @@ function roundsList() {
     ${list.length ? `<div class="rows rlist">${list.map(row).join("")}</div>` : (finished.length ? `<p class="muted center small">Nothing here.</p>` : emptyState("golf", "No rounds yet", "Press Play, or scan an old paper card."))}
     ${gone.length ? `<h2>Recently deleted</h2>
     <div class="list">${gone.map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="restore" data-rid="${r.id}">Restore</button></div>`).join("")}</div>` : ""}`,
-    { back: "", tabs: "stats", actions: `<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>` });
+    { back: "", tabs: "me", actions: `<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>` });
   const qEl = document.getElementById("q");
   if (qEl) qEl.addEventListener("input", () => { ui.search = qEl.value; const y = scrollPos(); roundsList(); scrollAt(y); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   bind(ev => {
@@ -134,7 +137,7 @@ function roundsList() {
     const rs = ev.target.closest("[data-act=restore]");
     if (rs) { S.restoreRound(rs.dataset.rid); toast("Restored on every phone"); return roundsList(); }
     const t = ev.target.closest("[data-act=stab]");
-    if (t) go(t.dataset.t === "rounds" ? "#stats/rounds" : t.dataset.t === "scoring" ? "#stats" : `#stats/t/${t.dataset.t}`);
+    if (t) go(t.dataset.t === "rounds" ? "#stats/rounds" : t.dataset.t === "scoring" ? "#me" : `#stats/t/${t.dataset.t}`);
   });
 }
 
@@ -316,7 +319,7 @@ export function keepPage() {
     ${adv ? `<div class="card checks">${STAT_SWITCHES.map(s => `<label><input type="checkbox" name="kind" value="${s.key}" ${k[s.key] ? "checked" : ""}> ${esc(s.label)}</label>`).join("")}</div>
     <p class="muted small">Greens in regulation, up and down and sand saves are worked out from these.</p>` : ""}
     <p class="muted small">This follows you onto every card. Who's playing keeps them for nobody, you or everyone on that card.</p>`,
-    { back: "#me", bell: false });
+    { back: "#me/settings", bell: false });
   document.querySelector("main").addEventListener("change", ev => {
     if (ev.target.name === "keep") {
       S.setMyKeep(ev.target.value === "advanced" ? S.KEEP_PRESETS.all : S.KEEP_PRESETS.score);

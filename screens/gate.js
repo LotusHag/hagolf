@@ -194,7 +194,7 @@ function onboarding(acct) {
     const raw = f.hi.value.trim();
     const hi = raw ? parseHI(raw) : null;
     if (raw && !hiOk(hi)) return toast("Handicap index between +10 and 54, e.g. 18,4");
-    if (!acct.name) S.setSetting("movedSeen", 1);   // a new account has nothing that moved
+    if (!acct.name) S.setSetting("movedSeen", 2);   // a new account has nothing that moved
     try { settle(await A.update({ name, hi, gender: f.gender.value })); } catch (e) { toast(e.message, 5000); }
   });
   bind(async ev => {

@@ -1,12 +1,11 @@
-// Dale's Daily: today's round (nine holes, three each in the woods, on the cliffs and in the desert; one hole on days
-// before those began), played once for real, then the result, the board and the field's shots; past days to play
-// again. A day's holes are built from keys the Worker hands out only once that day has come, so
-// this screen asks for them; a round is sent shot by shot and replayed there, and kept on the phone until it is.
+// Dale's Daily: today's round (nine holes, each from any of the places; one hole on days before the nines began),
+// played once for real, then the result, the board and the field's shots; past days to play again. A day's holes are
+// built from keys the Worker hands out only once that day has come, so this screen asks for them; a round is sent shot
+// by shot and replayed there, and kept on the phone until it is.
 import * as A from "../auth.js";
 import * as E from "../dales/engine.js";
 import * as B from "../dales/bot.js";
 import * as H from "../dales/handicap.js";
-import { LIBRARY } from "../dales/library.js";
 import { dateWords, scoreWord } from "../dales/words.js";
 import { page, bind, esc, toast, panel, ordinal, redraw, app, ICONS, subtabs } from "../ui.js";
 import { markCls } from "../pad.js";
@@ -52,14 +51,14 @@ async function fetchMe() {
   update(s => { s.me = { ...me, at: Date.now() }; s.holes[me.today] = { keys: me.keys, fp: me.fp }; forgetOther(s, me.today, me.fp); forgetLetGo(s, me.today, me.mine); });
   return me;
 }
-// the Play row reads what the phone kept and asks again now and then, redrawing Play if anything changed
+// the Arcade row reads what the phone kept and asks again now and then, redrawing the Arcade if anything changed
 function refreshSoon() {
   const s = store();
   if (asking || !A.signedIn() || (s.me && s.me.date === localIso() && Date.now() - askedAt < 5 * 60_000)) return;
   askedAt = Date.now();
   const before = JSON.stringify(s.me && { ...s.me, at: 0 });
   asking = sendPending().then(fetchMe).then(me => {
-    if (JSON.stringify({ ...me, at: 0 }) !== before && (!location.hash || location.hash === "#home")) redraw();
+    if (JSON.stringify({ ...me, at: 0 }) !== before && location.hash === "#arcade") redraw();
   }).catch(() => {}).finally(() => { asking = null; });
 }
 
@@ -101,11 +100,10 @@ const shown = (s, n = 1) => n === 1 && s === H.TEN_PLUS ? "10+" : String(s);
 // a day's total against its par: "Level par", "3 over", "2 under"
 const toParWords = (s, par) => s === par ? "Level par" : s > par ? `${s - par} over` : `${par - s} under`;
 const scoreVar = (s, par) => s === H.TEN_PLUS ? "--line2" : s - par <= -2 ? "--sc-eagle" : s - par === -1 ? "--sc-birdie" : s - par === 0 ? "--sc-par" : s - par === 1 ? "--sc-bogey" : s - par === 2 ? "--sc-double" : "--sc-triple";
-const envName = h => LIBRARY.envs.find(e => e.id === h.env.id).name;
 
-// ---------------------------------------------------------------- the Play row
+// ---------------------------------------------------------------- the Arcade row
 
-/** Dale's Daily on Play: today's date, and either how to start or how it went. Read from what the phone kept. */
+/** Dale's Daily in the Arcade: today's date, and either how to start or how it went. Read from what the phone kept. */
 export function dailyRow() {
   if (!A.signedIn()) return "";
   refreshSoon();
@@ -135,14 +133,17 @@ const loadThree = () => three ||= new Promise((ok, no) => {
   el.onerror = () => { three = null; el.remove(); no(new Error("Couldn't load the 3D drawing. Check the connection and try again.")); };
   document.head.append(el);
 });
-const loadGame = async () => { await loadThree(); return import("../dales/game.js"); };
+export const loadGame = async () => { await loadThree(); return import("../dales/game.js"); };
+// the tips already shown, shared with the 1v1's holes
+export const tipsSeen = () => store().tips;
+export const tipSeen = t => update(x => { x.tips[t] = 1; });
 
 // the day on screen: { day, holes, k (the hole shown), kind, rounds (each hole's shots), scores, dales, fp, me, handle, field }
 let cur = null;
 
 // the game fills the screen, with nothing of the app's round it but a way out; what's under the hole scrolls up from below
 function shell(title) {
-  page(title, `<div class="dh dh-full"><a class="dh-close" href="#home" aria-label="Close ${esc(title)}">${ICONS.x}</a><div data-game><div class="dh-stage dh-wait"><p>Fetching the holes…</p></div></div></div><div class="dh-below" data-below></div>`, { bare: true });
+  page(title, `<div class="dh dh-full"><a class="dh-close" href="#arcade" aria-label="Close ${esc(title)}">${ICONS.x}</a><div data-game><div class="dh-stage dh-wait"><p>Fetching the holes…</p></div></div></div><div class="dh-below" data-below></div>`, { bare: true });
   bind(onTap);
 }
 const say = (html, below = "") => {
@@ -230,7 +231,7 @@ function mountHole(k) {
     },
     ...(more ? {
       onNext: () => mountHole(k + 1),
-      nextLabel: `Hole ${k + 2}${holes[k + 1].env.id !== hole.env.id ? `: ${envName(holes[k + 1])}` : ""}`,
+      nextLabel: `Hole ${k + 2}`,
       overText: st => `Hole ${k + 1}: ${scoreWord(E.scoreOf(st), hole.par)}. ${cardWords(k + 1)}`,
     } : {}),
   });
@@ -264,20 +265,18 @@ function shot(k, ins, st) {
 
 // ---------------------------------------------------------------- under the hole
 
-// the day's card: each place's three holes, par, you and Dale; a played hole opens on a tap once the round is over
+// the day's card: its holes, par, you and Dale, with no places over them (a hole's place is on its own screen); a
+// played hole opens on a tap once the round is over
 function scorecard() {
   const { holes, scores, dales, k, kind } = cur, n = holes.length;
   if (n === 1) return "";
   const open = kind !== "counts" || scores.every(x => x !== null);
   const cell = (j, html) => open ? `<button type="button" data-act="hole" data-k="${j}" aria-pressed="${j === k}">${html}</button>` : `<span${j === k ? ' class="on"' : ""}>${html}</span>`;
-  const groups = [];
-  holes.forEach((h, j) => { if (!groups.length || groups.at(-1).env !== h.env.id) groups.push({ env: h.env.id, name: envName(h), js: [] }); groups.at(-1).js.push(j); });
   const sum = xs => xs.every(x => x !== null && x !== undefined) ? xs.reduce((t, x) => t + x, 0) : "";
   const row = (label, f) => `<tr><th scope="row">${label}</th>${holes.map((h, j) => `<td>${f(j)}</td>`).join("")}<td><b>${f("t")}</b></td></tr>`;
   const you = j => j === "t" ? sum(scores) : scores[j] === null || scores[j] === undefined ? "" : `<span class="mk ${markCls(scores[j] - holes[j].par)}"><b class="num">${shown(scores[j])}</b></span>`;
   return `<div class="dh-card"><table>
-    <thead><tr><th></th>${groups.map(g => `<th colspan="${g.js.length}" scope="colgroup">${esc(g.name.replace(/^The (.)/, (m, c) => c.toUpperCase()))}</th>`).join("")}<th></th></tr>
-    <tr><th scope="row">Hole</th>${holes.map((h, j) => `<td>${cell(j, j + 1)}</td>`).join("")}<td>Total</td></tr></thead>
+    <thead><tr><th scope="row">Hole</th>${holes.map((h, j) => `<td>${cell(j, j + 1)}</td>`).join("")}<td>Total</td></tr></thead>
     <tbody>${row("Par", j => j === "t" ? holes.reduce((t, h) => t + h.par, 0) : holes[j].par)}${row("You", you)}${kind === "past" || kind === "replay" ? "" : row("Dale", j => j === "t" ? (open ? sum(dales.map(d => d.score)) : "") : scores[j] !== null && scores[j] !== undefined ? shown(dales[j].score) : "")}</tbody></table></div>`;
 }
 

@@ -34,7 +34,7 @@ export function courses() {
     <p class="muted small" style="margin:14px 4px 8px">Something wrong with a club on the list? Tap it and tell us.</p>
     <div class="list" id="clubs">${clubs.map(c => `<button data-act="fix" data-club="${esc(c.name)}" data-q="${esc(`${c.name} ${placeOf(c.where)}`.toLowerCase())}">
       <div><div class="name">${esc(c.name)}</div><div class="muted small">${esc(placeOf(c.where))}</div></div><span class="chev">›</span></button>`).join("")}</div>
-    <p id="cnone" class="muted center" hidden>Nothing matches.</p>`, { back: "#me", bell: false });
+    <p id="cnone" class="muted center" hidden>Nothing matches.</p>`, { back: "#me/settings", bell: false });
   const q = document.getElementById("cq");
   q.addEventListener("input", () => {
     const t = q.value.toLowerCase().trim();

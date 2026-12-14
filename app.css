@@ -1546,7 +1546,10 @@ a.dayl:active { color: var(--green); }
 .dh-ic { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: var(--dh-card); color: var(--dh-ink); }
 .dh-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: calc(2px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
 .dh-sound[aria-pressed="true"] .off, .dh-sound[aria-pressed="false"] .on { display: none; }
-.dh-map[aria-pressed="true"], .dh-look[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); }
+.dh-map[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); }
+/* the camera: an arrow up beside it for the high view, down for the view over where it lands */
+.dh-look .v1, .dh-look .v2 { display: none; }
+.dh-look[data-view="1"] .v1, .dh-look[data-view="2"] .v2 { display: inline; }
 .dh-mini { position: absolute; z-index: 2; top: 10px; right: 82px; width: 104px; height: 168px; padding: 3px; border-radius: 6px; background: var(--dh-card); }
 .dh-mini canvas { width: 100%; height: 100%; display: block; }
 .dh-hud.dh-bottom { left: 0; right: 0; bottom: 0; align-items: stretch; gap: 10px; padding: 8px 10px; background: var(--dh-card); pointer-events: auto; }
@@ -1559,6 +1562,7 @@ a.dayl:active { color: var(--green); }
 .dh-swingbox { flex: 1; min-width: 0; display: grid; }
 /* the aim's distance, on the scene under the target */
 .dh-target { position: absolute; z-index: 2; left: 0; top: 0; margin: 0; padding: 1px 7px 2px; border-radius: 4px; background: var(--dh-card); color: var(--dh-ink); font: 700 1rem/1.3 var(--fd); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.dh-target small { display: block; font: 600 0.75rem/1.2 var(--fd); color: var(--dh-ink2); text-align: center; }
 .dh-swing { min-height: 56px; border: 0; border-radius: 6px; background: var(--dh-you); color: var(--dh-you-ink); font: 700 1.5rem var(--fd); letter-spacing: 0.03em; text-transform: uppercase; }
 .dh-stage.dh-swinging .dh-swing { background: oklch(0.98 0.01 100); }
 /* the shape: only a small ball by the thumb; a tap opens the picker */
@@ -1807,7 +1811,7 @@ main.bare:has(.tvboard) { display: block; }
 [data-theme="swiss"] .top { border-bottom: 5px solid var(--ink); }
 [data-theme="swiss"] h1 { letter-spacing: -0.02em; }
 [data-theme="arcade"] .top { border-bottom: 2px solid; border-image: linear-gradient(90deg, var(--green), var(--green2)) 1; }
-/* the one glow the design rules allow: Arcade, dark, on its headings and its big figures */
+/* the one glow the design rules allow: Pinball (key arcade), dark, on its headings and its big figures */
 [data-theme="arcade"][data-mode="dark"] :is(h1, .num, .now .name) { text-shadow: 0 0 10px color-mix(in oklch, var(--green) 65%, transparent); }
 [data-theme="yardage"] :is(#app, .vt-old) { background-image: repeating-linear-gradient(transparent 0 27px, color-mix(in oklch, var(--line) 55%, transparent) 27px 28px); }
 [data-theme="yardage"] .top { border-bottom: 2px solid var(--green); }
@@ -1891,3 +1895,15 @@ main.bare:has(.tvboard) { display: block; }
 @keyframes chart-shade-y { from { clip-path: inset(100% 0 0 0); } }
 /* gilded where it stands: nothing travels */
 @keyframes chart-gild { from { opacity: 0.15; } }
+
+/* ---- the Arcade's 1v1: two golfers face to face, the nine holes as a two-column card, the result in words */
+.vhead { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 10px 0 6px; }
+.vhead .caps { color: var(--ink3); }
+.vmatch { text-align: center; font-weight: 600; color: var(--ink2); margin: 2px 0; }
+.vresult { text-align: center; font-family: var(--fd); font-weight: 500; font-size: 1.5rem; text-wrap: balance; color: var(--green); margin: 4px 0 10px; }
+.vcard { width: 100%; border-collapse: collapse; margin: 6px 0 16px; font-variant-numeric: tabular-nums; }
+.vcard th, .vcard td { padding: 9px 4px; text-align: center; border-top: 1px solid var(--line); }
+.vcard th { font-size: 0.75rem; font-weight: 600; color: var(--ink3); border-top: 0; }
+.vcard th:first-child, .vcard td:first-child { text-align: left; color: var(--ink3); }
+.vcard tr.on td { color: var(--green); font-weight: 600; }
+.vcard tfoot td { font-weight: 600; color: var(--ink); }

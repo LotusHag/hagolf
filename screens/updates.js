@@ -8,7 +8,8 @@ import * as Y from "../sync.js";
 import { page, bind, esc, go, toast, firstName, fmtDate, ago, ordinal, courseBy, courseTitle, ICONS, emptyState, resumeHash } from "../ui.js";
 
 const ICON_OF = { round_added: "card", round_shared: "card", card_public: "link", league_invite: "mail", league_joined: "users", league_round: "trophy",
-  claim_made: "shield", friend_request: "friend", friend_accepted: "people", contact_linked: "people", friends_stats: "chart", round_seated: "golf", event_draw: "flag", course_request: "flag" };
+  claim_made: "shield", friend_request: "friend", friend_accepted: "people", contact_linked: "people", friends_stats: "chart", round_seated: "golf", event_draw: "flag", course_request: "flag",
+  arcade_challenge: "vs", arcade_accepted: "vs", arcade_done: "vs" };
 
 /** Where tapping a line goes. */
 function hrefOf(n) {
@@ -18,6 +19,7 @@ function hrefOf(n) {
   if (["league_joined", "league_round", "claim_made"].includes(n.kind)) return n.league_id ? `#league/${n.league_id}` : null;
   if (["friend_request", "friend_accepted", "contact_linked"].includes(n.kind)) return n.account_id ? `#person/${n.account_id}` : null;
   if (n.kind === "friends_stats") return "#people";
+  if (n.kind.startsWith("arcade_")) return `#arcade/${encodeURIComponent(n.match_id)}`;
   if (n.kind === "course_request") return "#me/courses";
   if (["event_spot_given", "event_taken"].includes(n.kind)) return `#series/${encodeURIComponent(String(n.ref).split("|")[0])}`;
   return null;
@@ -40,6 +42,9 @@ function textOf(n) {
     case "friends_stats": return "Friends can now see each other's stats. Tap a friend to see theirs.";
     case "friend_request": return `<b>${esc(n.name || who)}</b> wants to be your friend`;
     case "friend_accepted": return `You and <b>${esc(n.name || who)}</b> are friends`;
+    case "arcade_challenge": return `<b>${who}</b> ${(n.payload || {}).again ? "asks for another nine" : "challenges you to nine holes"}`;
+    case "arcade_accepted": return `<b>${who}</b> took up your challenge: play your nine`;
+    case "arcade_done": return `Your nine with <b>${who}</b> is over`;
     case "round_seated": return `<b>${who}</b> put you on their card: ${where}`;
     case "event_draw": { const p = n.payload || {}, hole = c ? c.first_hole + (p.hole || 1) - 1 : p.hole || 1;
       return `${esc(n.name || "Your event")}${n.date ? `, ${esc(fmtDate(n.date))}` : ""}: you're off ${p.time ? `at <b>${esc(p.time)}</b> ` : ""}from the ${ordinal(hole)}${(p.with || []).length ? ` with ${esc(p.with.map(firstName).join(", "))}` : ""}`; }

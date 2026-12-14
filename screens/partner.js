@@ -101,7 +101,7 @@ export async function partners() {
       : `<p class="muted small center" style="margin:18px 0">You are not in a course or company yet.</p>`}
     ${sect("Card scans")}<div class="card"><div class="row"><div><div class="name">${sc.used} of ${sc.quota} this month</div>
       <div class="muted small">Photographing a paper card. ${sc.quota > (sc.free || 10) ? "Raised by your course or company contract." : "A course or company contract raises it."}</div></div></div></div>`,
-    { back: "#me" });
+    { back: "#me/settings" });
   document.getElementById("codef").addEventListener("submit", ev => { ev.preventDefault(); const c = ev.target.code.value.trim(); if (c) go(`#redeem/${encodeURIComponent(c)}`); });
   app.querySelectorAll("[data-act=optall]").forEach(i => i.addEventListener("change", async () => {
     try { await A.api("/club/optout", { club: i.dataset.club, hidden: i.checked }); await loadOptouts(true); toast(i.checked ? "Kept from its dashboard" : "Shown on its dashboard again"); }
