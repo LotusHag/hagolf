@@ -22,31 +22,84 @@ export const LIBRARY = {
 
   // the hole a new player learns on, never scored
 
-  engine: {
-    id: 1,
-    clubs: [
-      { id: "driver", carry: 220, ticks: 150, apex: 28 },
-      { id: "iron", carry: 155, ticks: 140, apex: 26 },
-      { id: "wedge", carry: 85, ticks: 130, apex: 30 },
-      { id: "putter", range: [3, 35] },
-    ],
-    // per lie: speed kept on landing and carry from here, per mille for driver, iron, wedge; rolling decel in µm per tick²
-    lies: {
-      rough: { keep: [120, 80, 50], decel: 6400, carry: [850, 850, 850], clubs: [1, 2] },
-      fairway: { keep: [250, 180, 100], decel: 2400, carry: [1000, 1000, 1000], clubs: [1, 2, 3] },
-      tee: { keep: [250, 180, 100], decel: 2400, carry: [1000, 1000, 1000], clubs: [0, 1, 2] },
-      green: { keep: [180, 100, 60], decel: 800, carry: [1000, 1000, 1000], clubs: [3] },
-      sand: { keep: [0, 0, 0], decel: 0, carry: [650, 650, 900], clubs: [1, 2] },
+  // the physics, each from the day it starts: a day's rounds are replayed with the engine of that day
+  engines: [
+    {
+      id: 1, from: 1,
+      clubs: [
+        { id: "driver", carry: 220, ticks: 150, apex: 28 },
+        { id: "iron", carry: 155, ticks: 140, apex: 26 },
+        { id: "wedge", carry: 85, ticks: 130, apex: 30 },
+        { id: "putter", range: [3, 35] },
+      ],
+      // per lie: speed kept on landing and carry from here, per mille for driver, iron, wedge; rolling decel in µm per tick²
+      lies: {
+        rough: { keep: [120, 80, 50], decel: 6400, carry: [850, 850, 850], clubs: [1, 2] },
+        fairway: { keep: [250, 180, 100], decel: 2400, carry: [1000, 1000, 1000], clubs: [1, 2, 3] },
+        tee: { keep: [250, 180, 100], decel: 2400, carry: [1000, 1000, 1000], clubs: [0, 1, 2] },
+        green: { keep: [180, 100, 60], decel: 800, carry: [1000, 1000, 1000], clubs: [3] },
+        sand: { keep: [0, 0, 0], decel: 0, carry: [650, 650, 900], clubs: [1, 2] },
+      },
+      windK: 8,
+      slope: [0, 88, 180, 272],
+      // a rolling ball's pull down a slope of one in one, in µm per tick²: gravity times 5/7 for a rolling ball
+      roll: 2800,
+      cup: { r: 80, speed: 36000, lip: 700 },
+      maxTicks: 1500,
+      maxStrokes: 10,
+      drop: 2,
     },
-    windK: 8,
-    slope: [0, 88, 180, 272],
-    // a rolling ball's pull down a slope of one in one, in µm per tick²: gravity times 5/7 for a rolling ball
-    roll: 2800,
-    cup: { r: 80, speed: 36000, lip: 700 },
-    maxTicks: 1500,
-    maxStrokes: 10,
-    drop: 2,
-  },
+    {
+      // from Monday 14 December 2026: the ball flies through the air with drag, lift and spin, bounces off the ground at
+      // its slope, glances off trees, and the greens have their own shapes
+      id: 2, from: 20801,
+      // full-power carry in still air from a good lie, in m; v0 the launch speed in µm per tick, launch its angle,
+      // spin the backspin and side the most sidespin, in rpm; ticks and apex as the flight comes out, for the screen
+      clubs: [
+        { id: "driver", carry: 220, ticks: 326, apex: 26, v0: 1223785, launch: 170, spin: 2600, side: 1300 },
+        { id: "iron", carry: 155, ticks: 311, apex: 28, v0: 868630, launch: 225, spin: 6500, side: 1400 },
+        { id: "wedge", carry: 85, ticks: 261, apex: 27, v0: 631359, launch: 470, spin: 9000, side: 1200 },
+        { id: "putter", range: [3, 35] },
+      ],
+      // gravity in µm per tick²; the drag, lift and side force divide speed × speed or speed × spin; spin that counts at
+      // most cap per 10000 of the speed, and lost a tick per 100000; wind in µm per tick for each tenth of a metre a
+      // second; a bounce under rollAt µm per tick rolls; the spin kept by a bounce and the speed kept off a tree per mille
+      flight: { g: 3924, drag: 240000000, lift: 800000, side: 1100000, cap: 56, decay: 40, wind: 2000, rollAt: 24000, spinKeep: 450, canopy: 150, crown: 300, trunk: 120, bark: 450 },
+      // per lie: bounce (the speed off the ground kept, per mille), grip (the speed along it kept), bite (how much
+      // backspin takes off it), spin (backspin and sidespin kept from here, for driver, iron, wedge), rolling decel in
+      // µm per tick² and drag per mille of the speed
+      lies: {
+        rough: { bounce: 180, grip: 450, bite: 4, spin: [400, 400, 450], decel: 6400, drag: 30, carry: [850, 850, 850], clubs: [1, 2] },
+        fairway: { bounce: 300, grip: 640, bite: 12, spin: [1000, 1000, 1000], decel: 2400, drag: 12, carry: [1000, 1000, 1000], clubs: [1, 2, 3] },
+        tee: { bounce: 300, grip: 640, bite: 12, spin: [1000, 1000, 1000], decel: 2400, drag: 12, carry: [1000, 1000, 1000], clubs: [0, 1, 2] },
+        green: { bounce: 260, grip: 620, bite: 26, spin: [1000, 1000, 1000], decel: 400, drag: 0, carry: [1000, 1000, 1000], clubs: [3] },
+        sand: { bounce: 0, grip: 0, bite: 0, spin: [300, 300, 500], decel: 0, drag: 0, carry: [650, 650, 900], clubs: [1, 2] },
+      },
+      // each place's own ground, over the lies above and its off-course ground
+      envs: {
+        woods: { off: { bounce: 180, grip: 380, bite: 2, spin: [300, 300, 350], drag: 40 } },
+        cliffs: {
+          off: { bounce: 200, grip: 420, bite: 2, spin: [350, 350, 400], drag: 35 },
+          fairway: { decel: 2000, grip: 690 }, tee: { decel: 2000, grip: 690 }, green: { decel: 360 },
+        },
+        desert: {
+          off: { bounce: 340, grip: 680, bite: 3, spin: [450, 450, 500], drag: 10 },
+          rough: { decel: 5000, grip: 540 }, fairway: { decel: 1600, grip: 720, bounce: 340 }, tee: { decel: 1600, grip: 720 }, green: { decel: 320 },
+        },
+      },
+      // the shapes a green gets: how many by the day's level, the steepest slope they and the fall across it make per
+      // mille by level, the steepest any green may be, and the steepest the ground 1.2 m round the pin may be
+      greens: { count: [2, 2, 3, 4, 5], slope: [12, 18, 24, 30, 35], tilt: [9, 11, 13, 15, 17], cap: 40, pin: [10, 13, 16, 20, 25],
+        pace: [1150, 1100, 1000, 900, 800], hold: [1300, 1150, 1000, 900, 800] },
+      windK: 8,
+      slope: [0],
+      roll: 2800,
+      cup: { r: 80, speed: 36000, lip: 700, dunk: 60000 },
+      maxTicks: 1500,
+      maxStrokes: 10,
+      drop: 2,
+    },
+  ],
 
   // how a player the game plays itself misses: aim in 1/4096 turns, power and mis-hits per mille, how much of the
   // wind and slope it allows for per mille

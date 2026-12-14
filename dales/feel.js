@@ -55,7 +55,7 @@ function tone(t, dur, { f = 440, f2 = f, type = "sine", gain = 0.3, attack = 0.0
   o.start(t); o.stop(t + dur + 0.05);
 }
 
-/** The needle stopped: a small click. */
+/** The pull reaches the mark: a small click. */
 export function tick() {
   if (!live()) return;
   tone(ctx.currentTime, 0.035, { f: 1800, f2: 1500, type: "triangle", gain: 0.12 });
@@ -106,6 +106,15 @@ export function land(kind, gain = 1) {
   const green = kind === "green";
   tone(t, green ? 0.07 : 0.1, { f: green ? 220 : 140, f2: green ? 120 : 70, gain: (green ? 0.38 : 0.5) * g });
   noise(t, 0.06, { type: "lowpass", f: green ? 1500 : 700, gain: (green ? 0.14 : 0.24) * g });
+}
+
+/** The ball meets a tree: a hollow wooden knock, and a rustle of leaves when it hits hard. */
+export function knock(gain = 1) {
+  if (!live()) return;
+  const t = ctx.currentTime, g = Math.max(0.1, Math.min(1, gain));
+  tone(t, 0.08, { f: 260, f2: 150, type: "triangle", gain: 0.4 * g });
+  noise(t, 0.04, { f: 900, q: 3, gain: 0.3 * g });
+  if (g > 0.4) noise(t + 0.02, 0.3, { type: "highpass", f: 3500, gain: 0.08 * g, attack: 0.03 });
 }
 
 /** In the hole: it rattles round the cup and drops, in step with the ball's fall drawn in game.js. */

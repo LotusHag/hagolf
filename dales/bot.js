@@ -52,9 +52,29 @@ function linePoints(hole) {
 }
 
 const scaled = (a, per) => [idiv(a[0] * per, 1000), idiv(a[1] * per, 1000)];
-const perceive = (hole, skill) => ({ ...hole, read: skill.slope, wind: { ...hole.wind, a: scaled(hole.wind.a, skill.wind) }, slope: { ...hole.slope, a: scaled(hole.slope.a, skill.slope) } });
+// from engine 2 the wind is the air the ball flies through and the break is in the ground itself, so the player sees
+// both as strong as they read them
+function perceive(hole, skill) {
+  const seen = { ...hole, read: skill.slope, wind: { ...hole.wind, a: scaled(hole.wind.a, skill.wind) }, slope: { ...hole.slope, a: scaled(hole.slope.a, skill.slope) } };
+  if (!hole.engine.flight) return seen;
+  seen.wind.w = idiv(hole.wind.w * skill.wind, 1000); seen.read = 1000; seen.aimSd = skill.aim;
+  seen.hills = hole.hills.map(([x, y, r, flat, z]) => [x, y, r, flat, idiv(z * skill.slope, 1000)]);
+  return seen;
+}
+// a shot as the engine takes it: engine 2 adds the spin, none here
+const input = (seen, club, aim, power) => seen.engine.flight ? [club, aim, power, 0] : [club, aim, power];
 
-function swingAt(seen, st, club, target) {
+// where a shot first comes down (or hits a tree) in the player's own reading of the hole, in mm; under CALM tenths of a
+// metre a second of wind the first guess stands
+const DOWN = {}, CALM = 15;
+function landing(seen, st, shot) {
+  let at = null;
+  try { E.step(seen, st, shot, (x, y, z, ev) => { if (ev === 1 || ev === 2) { at = [idiv(x, M), idiv(y, M)]; throw DOWN; } }); }
+  catch (err) { if (err !== DOWN) throw err; }
+  return at;
+}
+
+function swingAt(seen, st, club, target, fly = true) {
   const ball = mmOf([st.x, st.y]), full = E.carryOf(seen, st, club, 1000), c = seen.engine.clubs[club];
   if (!full) return null;
   // the rise or drop to the target, read as well as this player reads a slope
@@ -67,10 +87,34 @@ function swingAt(seen, st, club, target) {
     const T = Math.max(1, idiv(c.ticks * (2000 + 3 * power), 5000)), k = idiv(T * (T - 1), 2);
     aimPt = [target[0] - idiv(seen.wind.a[0] * k, M), target[1] - idiv(seen.wind.a[1] * k, M)];
   }
-  return [club, angleOf(aimPt[0] - ball[0], aimPt[1] - ball[1]), power];
+  if (!seen.engine.flight) return [club, angleOf(aimPt[0] - ball[0], aimPt[1] - ball[1]), power];
+  // the wind's pull grows late in a real flight: in a breeze the shot chosen is flown once in the player's reading and
+  // moved by its miss
+  const shot = input(seen, club, angleOf(aimPt[0] - ball[0], aimPt[1] - ball[1]), power), at = fly && seen.wind.w >= CALM ? landing(seen, st, shot) : null;
+  if (!at) return shot;
+  aimPt = [aimPt[0] + target[0] - at[0], aimPt[1] + target[1] - at[1]];
+  power = idiv(E.playsLike(seen, club, dist(ball, aimPt), dz) * 1000, full);
+  return power > 1050 ? null : input(seen, club, angleOf(aimPt[0] - ball[0], aimPt[1] - ball[1]), Math.min(1000, power));
+}
+
+// from engine 2: the putt rolled on the green as the player reads it, its aim and pace moved by where it stops against
+// a spot 40 cm past the cup, a few times
+const PUTT_TRIES = 4;
+function puttOn(seen, st) {
+  const ball = mmOf([st.x, st.y]), pin = mmOf(seen.pin), d = Math.max(1, dist(ball, pin)), range = E.putterRange(seen, st);
+  const want = [pin[0] + idiv((pin[0] - ball[0]) * 400, d), pin[1] + idiv((pin[1] - ball[1]) * 400, d)];
+  let aimPt = want, shot = null;
+  for (let i = 0; i < PUTT_TRIES; i++) {
+    shot = [E.PUTTER, angleOf(aimPt[0] - ball[0], aimPt[1] - ball[1]), Math.max(1, Math.min(1000, idiv(dist(ball, aimPt) * 1000, range))), 0];
+    const next = E.step(seen, st, shot), ex = want[0] - idiv(next.x, M), ey = want[1] - idiv(next.y, M);
+    if (next.holed || ex * ex + ey * ey < 150 * 150) break;
+    aimPt = [aimPt[0] + ex, aimPt[1] + ey];
+  }
+  return shot;
 }
 
 function puttAt(seen, st) {
+  if (seen.engine.flight) return puttOn(seen, st);
   const ball = mmOf([st.x, st.y]), pin = mmOf(seen.pin), decel = seen.lies[E.GREEN].decel;
   // the break counts only until the ball reaches the cup, at the pace that dies 40 cm past it
   const past = 400, v0 = E.isqrt(2 * decel * (dist(ball, pin) + past) * M), vCup = E.isqrt(2 * decel * past * M);
@@ -83,6 +127,13 @@ function puttAt(seen, st) {
 function outcome(seen, st, input) {
   const next = E.step(seen, st, input);
   return (next.strokes - st.strokes) * 1000 + (next.holed ? 0 : expect(next.lie, dist(mmOf([next.x, next.y]), mmOf(seen.pin))));
+}
+// from engine 2 a ball meeting a tree glances off rather than dropping, so off the course a shot is weighed as the player
+// will hit it: straight and a usual miss either way
+function weigh(seen, st, input) {
+  if (!seen.aimSd || st.lie !== E.OFF) return outcome(seen, st, input);
+  const [club, aim, ...rest] = input, at = d => outcome(seen, st, [club, (aim + d + 4096) % 4096, ...rest]);
+  return idiv(at(0) + at(seen.aimSd) + at(-seen.aimSd), 3);
 }
 
 // the shot this player means to hit, before their own error
@@ -114,15 +165,20 @@ function plan(seen, pts, st) {
   }
   let best = null, bestCost = 0;
   for (const c of tries) {
-    const input = swingAt(seen, st, c.club, c.p);
-    if (!input) continue;
-    const cost = outcome(seen, st, input);
-    if (!best || cost < bestCost) { best = input; bestCost = cost; }
+    const shot = swingAt(seen, st, c.club, c.p, false);
+    if (!shot) continue;
+    const cost = weigh(seen, st, shot);
+    if (!best || cost < bestCost) { best = { ...c, shot }; bestCost = cost; }
   }
-  return best || swingAt(seen, st, E.suggestClub(seen, st), pin) || [E.suggestClub(seen, st), angleOf(pin[0] - ball[0], pin[1] - ball[1]), 1000];
+  // the one chosen is moved for the wind, and kept as it was if moving it would play worse (into a tree it missed)
+  if (best) {
+    const moved = swingAt(seen, st, best.club, best.p);
+    return !moved ? best.shot : moved.join() !== best.shot.join() && weigh(seen, st, moved) > bestCost ? best.shot : moved;
+  }
+  return swingAt(seen, st, E.suggestClub(seen, st), pin) || input(seen, E.suggestClub(seen, st), angleOf(pin[0] - ball[0], pin[1] - ball[1]), 1000);
 }
 
-function miss(rng, skill, [club, aim, power]) {
+function miss(rng, skill, [club, aim, power, ...spin]) {
   const putt = club === E.PUTTER;
   aim += gauss(rng, putt ? skill.puttAim : skill.aim);
   power += idiv(power * gauss(rng, putt ? skill.puttPower : skill.power), 1000);
@@ -130,7 +186,7 @@ function miss(rng, skill, [club, aim, power]) {
     if (rng() % 2) power = idiv(power * 600, 1000);
     else aim += rng() % 2 ? 80 : -80;
   }
-  return [club, ((aim % 4096) + 4096) % 4096, Math.max(0, Math.min(1000, power))];
+  return [club, ((aim % 4096) + 4096) % 4096, Math.max(0, Math.min(1000, power)), ...spin];
 }
 
 export function botRound(hole, skill, seed) {

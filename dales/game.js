@@ -3,7 +3,6 @@
 // (and spin, from the second engine on). One renderer lives for the app's life and its canvas moves into whichever
 // screen shows a hole. Needs window.THREE loaded first.
 import * as E from "./engine.js";
-import { LIBRARY } from "./library.js";
 import { dateWords, scoreWord } from "./words.js";
 import * as F from "./feel.js";
 import { haptic, hapticSuccess } from "../native.js";
@@ -78,10 +77,18 @@ function greenHeight(h) {
   if (!a || (!a[0] && !a[1])) return (x, y) => E.heightAt(h, x, y);
   return (x, y) => E.heightAt(h, x, y) - (a[0] * x + a[1] * y) / g;
 }
-const STEPS = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+const STEPS = [10, 20, 25, 50, 100, 200, 250, 500, 1000], FLAT = 10;
 const oklchOf = css => { const m = /oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(css || ""); return m ? m.slice(1, 4).map(Number) : [0.79, 0.16, 140]; };
 const CELLMM = 250;
 // samples the green's height every 25 cm: what the tint, the lines and the putting readout read
+// a box blur of radius r over a grid, rows then columns, in place
+function blur(z, nx, ny, r) {
+  const row = new Float64Array(Math.max(nx, ny));
+  for (const [n, m, ix] of [[nx, ny, (i, j) => j * nx + i], [ny, nx, (i, j) => i * nx + j]]) for (let j = 0; j < m; j++) {
+    for (let i = 0; i < n; i++) row[i] = z[ix(i, j)];
+    for (let i = 0; i < n; i++) { let s = 0; for (let d = -r; d <= r; d++) s += row[clamp(i + d, 0, n - 1)]; z[ix(i, j)] = s / (2 * r + 1); }
+  }
+}
 function readGreen(h) {
   const Hf = greenHeight(h), greens = h.layers.filter(l => l.s === E.GREEN);
   if (!greens.length) return null;
@@ -94,18 +101,53 @@ function readGreen(h) {
     z[k] = Hf(x, y);
     if (greens.some(l => E.surfaceIn([l], null, x, y) === E.GREEN)) { on[k] = 1; lo = Math.min(lo, z[k]); hi = Math.max(hi, z[k]); }
   }
-  const relief = hi - lo, step = STEPS.find(s => relief / s <= 12) || 1000;
-  return { Hf, greens, x0, y0, nx, ny, z, on, lo, hi, relief, step };
+  // smoothed over about a metre: the ground comes in whole millimetres, which reads as steps at 25 cm
+  blur(z, nx, ny, 2); blur(z, nx, ny, 2);
+  const relief = hi - lo, step = relief < FLAT ? 0 : STEPS.find(s => relief / s <= 12) || 1000;
+  // the fall a cell turns fully lit or dark at: the green's steepest tenth, never under half a percent
+  const at = (i, j) => z[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)], fall = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (on[j * nx + i]) fall.push(Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2 * CELLMM));
+  fall.sort((a, b) => a - b);
+  return { Hf, greens, x0, y0, nx, ny, z, on, at, lo, hi, relief, step, full: Math.max(0.005, fall[Math.floor(fall.length * 0.9)] || 0) };
+}
+// the green's contour lines by marching squares, each level's crossings on the cell edges joined within each cell, kept
+// where they cross the green: [thin, every fourth level], each a flat list of segments in mm
+function contours(r) {
+  const out = [[], []];
+  if (!r?.step) return out;
+  const { greens, x0, y0, nx, ny, z, lo, hi, step } = r, at = (i, j) => z[j * nx + i];
+  for (let lv = Math.ceil(lo / step) * step; lv <= hi; lv += step) {
+    const into = out[Math.round(lv / step) % 4 === 0 ? 1 : 0];
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], xs = [i, i + 1, i + 1, i], ys = [j, j, j + 1, j + 1], hits = [];
+      for (let e = 0; e < 4; e++) {
+        const a = c[e], b = c[(e + 1) % 4];
+        if ((a < lv) === (b < lv)) continue;
+        const u = (lv - a) / (b - a), n = (e + 1) % 4;
+        hits.push(x0 + (xs[e] + (xs[n] - xs[e]) * u) * CELLMM, y0 + (ys[e] + (ys[n] - ys[e]) * u) * CELLMM);
+      }
+      for (let q = 0; q + 3 < hits.length; q += 4) {
+        if (!greens.some(l => E.surfaceIn([l], null, Math.round((hits[q] + hits[q + 2]) / 2), Math.round((hits[q + 1] + hits[q + 3]) / 2)) === E.GREEN)) continue;
+        into.push(hits[q], hits[q + 1], hits[q + 2], hits[q + 3]);
+      }
+    }
+  }
+  return out;
 }
 function paintRead(g, h, r) {
   if (!r) return;
   const { greens, x0, y0, nx, ny, z, lo, relief, step } = r;
-  const [L, C, Hh] = oklchOf(h.env.colours.green), dark = srgb(`oklch(${L - 0.2} ${C} ${Hh})`), mid = srgb(`oklch(${L - 0.06} ${C} ${Hh})`), light = srgb(`oklch(${Math.min(0.97, L + 0.08)} ${C * 0.85} ${Hh})`);
+  // each cell's shade: light high and dark low on the green's own range, and lit by its slope from the north-west, so
+  // a fall shows even where the green rises little
+  const [L, C, Hh] = oklchOf(h.env.colours.green), N = 32;
+  const ramp = Array.from({ length: N + 1 }, (_, i) => { const s = i / N * 2 - 1; return srgb(`oklch(${clamp(L - 0.06 + 0.24 * s, 0.2, 0.97)} ${C * (1 - 0.2 * Math.max(0, s))} ${Hh})`); });
   const tc = document.createElement("canvas"); tc.width = nx; tc.height = ny;
-  const tg = tc.getContext("2d"), img = tg.createImageData(nx, ny);
-  for (let k = 0; k < nx * ny; k++) {
-    const t = relief > 1 ? clamp((z[k] - lo) / relief, 0, 1) : 0.5, [a, b, u] = t < 0.5 ? [dark, mid, t * 2] : [mid, light, t * 2 - 1];
-    img.data[k * 4] = (a.r + (b.r - a.r) * u) * 255; img.data[k * 4 + 1] = (a.g + (b.g - a.g) * u) * 255; img.data[k * 4 + 2] = (a.b + (b.b - a.b) * u) * 255; img.data[k * 4 + 3] = 255;
+  const tg = tc.getContext("2d"), img = tg.createImageData(nx, ny), { at, full } = r;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, gx = (at(i + 1, j) - at(i - 1, j)) / (2 * CELLMM), gy = (at(i, j + 1) - at(i, j - 1)) / (2 * CELLMM);
+    const lit = clamp((gy - gx) * 0.7071 / full, -1, 1), up = relief > FLAT ? (z[k] - lo) / relief * 2 - 1 : 0;
+    const c = ramp[Math.round((clamp(0.65 * up + 0.35 * lit, -1, 1) + 1) / 2 * N)];
+    img.data[k * 4] = c.r * 255; img.data[k * 4 + 1] = c.g * 255; img.data[k * 4 + 2] = c.b * 255; img.data[k * 4 + 3] = 255;
   }
   tg.putImageData(img, 0, 0);
   g.save();
@@ -115,30 +157,10 @@ function paintRead(g, h, r) {
   g.drawImage(tc, x0 - CELLMM / 2, y0 - CELLMM / 2, nx * CELLMM, ny * CELLMM);
   // the metre grid, faint under the lines
   const gb = [x0, y0, x0 + (nx - 1) * CELLMM, y0 + (ny - 1) * CELLMM];
-  g.strokeStyle = "rgba(255,255,255,.16)"; g.lineWidth = 22; g.beginPath();
+  g.strokeStyle = "rgba(255,255,255,.12)"; g.lineWidth = 20; g.beginPath();
   for (let x = Math.ceil(gb[0] / 1000) * 1000; x <= gb[2]; x += 1000) { g.moveTo(x, gb[1]); g.lineTo(x, gb[3]); }
   for (let y = Math.ceil(gb[1] / 1000) * 1000; y <= gb[3]; y += 1000) { g.moveTo(gb[0], y); g.lineTo(gb[2], y); }
   g.stroke();
-  // marching squares: each level's crossings on the cell edges, joined within each cell
-  if (relief >= step) {
-    const thin = new Path2D(), thick = new Path2D(), at = (i, j) => z[j * nx + i];
-    for (let lv = Math.ceil(r.lo / step) * step; lv <= r.hi; lv += step) {
-      const p = Math.round(lv / step) % 4 === 0 ? thick : thin;
-      for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-        const c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], xs = [i, i + 1, i + 1, i], ys = [j, j, j + 1, j + 1], hits = [];
-        for (let e = 0; e < 4; e++) {
-          const a = c[e], b = c[(e + 1) % 4];
-          if ((a < lv) === (b < lv)) continue;
-          const u = (lv - a) / (b - a), n = (e + 1) % 4;
-          hits.push([x0 + (xs[e] + (xs[n] - xs[e]) * u) * CELLMM, y0 + (ys[e] + (ys[n] - ys[e]) * u) * CELLMM]);
-        }
-        for (let q = 0; q + 1 < hits.length; q += 2) { p.moveTo(hits[q][0], hits[q][1]); p.lineTo(hits[q + 1][0], hits[q + 1][1]); }
-      }
-    }
-    g.lineCap = "round";
-    g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 40; g.stroke(thin);
-    g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 75; g.stroke(thick);
-  }
   g.restore();
   // the green's edge, so the shading reads as the green and not as light on it
   g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 60;
@@ -335,6 +357,29 @@ function dispose(g) {
 }
 
 // trees as the engine sees them: a ball is knocked down anywhere inside the radius and below the height
+let woods = [];
+// the trees standing in the lower part of a view between its camera and what it looks at are taken out while it
+// looks, so a crown by the camera never fills the bottom of the screen; with no view they all stand again
+function clearView(g) {
+  let cx = 0, cy = 0, ux = 0, uy = 0, reach = 0, slope = 0, wide = 0;
+  if (g) {
+    cx = g.pos.x; cy = -g.pos.z; ux = g.look.x - g.pos.x; uy = -(g.look.z - g.pos.z);
+    reach = Math.hypot(ux, uy); ux /= reach || 1; uy /= reach || 1;
+    const half = camera.fov / 2 * Math.PI / 180;
+    slope = Math.tan(Math.atan2(g.pos.y - g.look.y, reach) + half); wide = Math.tan(half) * camera.aspect;
+    reach = Math.hypot(ballAt.x - g.pos.x, ballAt.z - g.pos.z);
+  }
+  for (const m of woods) {
+    const a = m.instanceMatrix.array, ms = m.userData.mats;
+    m.userData.trees.forEach(([x, y, r, ht], i) => {
+      const s = (x - cx) * ux + (y - cy) * uy, off = Math.abs((x - cx) * uy - (y - cy) * ux);
+      // up to level with the ball, but never a crown over the line just ahead of it, which can stop the shot
+      const out = g && s > -r && s < reach + r && !(s > reach - 3 && off < r + 1.5) && off - r < s * wide + 1 && G(x, y) + ht > g.pos.y - s * slope;
+      for (let k = 0; k < 16; k++) a[i * 16 + k] = out ? 0 : ms[i * 16 + k];
+    });
+    m.instanceMatrix.needsUpdate = true;
+  }
+}
 function forest(list, env) {
   const KINDS = TREES[env] || TREES.woods, total = KINDS.reduce((s, t) => s + t.weight, 0), kinds = KINDS.map(() => []);
   list.forEach((t, i) => { let k = E.hash32(i, Math.round(t[0] * 10), Math.round(t[1] * 10)) % total, j = 0; while (k >= KINDS[j].weight) k -= KINDS[j++].weight; kinds[j].push(t); });
@@ -352,6 +397,7 @@ function forest(list, env) {
       o.position.set(x, gy - 0.4, -y); o.scale.set(tw, ht * (T.base + 0.1) + 0.4, tw); o.updateMatrix(); trunks.setMatrixAt(i, o.matrix);
     });
     crowns.castShadow = true; crowns.receiveShadow = true;
+    for (const m of trunks ? [crowns, trunks] : [crowns]) { m.userData.trees = ts; m.userData.mats = m.instanceMatrix.array.slice(); woods.push(m); }
     out.push(crowns);
     if (trunks) { trunks.castShadow = true; out.push(trunks); }
   });
@@ -555,14 +601,19 @@ function paintPlane(box, kMax, maxPx, paint, seg = 2) {
 // the sea lies this far below the cliff tops; the engine's ball meets it at the ground's height, the eye sees it fall
 const SEA_Y = -10;
 let seaAt = () => false;
-let detBox = [0, 0, 0, 0], terrain = [], world = null, base = null, readMesh = null, greenRead = null;
+let detBox = [0, 0, 0, 0], terrain = [], world = null, base = null, readMesh = null, readLines = null, greenRead = null;
+// the contour lines, a fixed width on the screen however near: thin, and every fourth a little firmer
+const lineThin = fatMaterial("#ffffff", 1.5, 0.5), lineThick = fatMaterial("#ffffff", 2.25, 0.62);
 const flag = new THREE.Group();
 {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.3 + CUP_D, 8).translate(0, 1.15 - CUP_D / 2, 0), toon({ color: lin("#f6f6ef") }));
-  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.46).translate(0.38, 2.06, 0), new THREE.MeshToonMaterial({ gradientMap: toonRamp, side: THREE.DoubleSide, color: 0xffffff }));
+  // two faces back to back on one material, so the number reads the right way round from either side
+  const clothMat = new THREE.MeshToonMaterial({ gradientMap: toonRamp, color: 0xffffff });
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.46).translate(0.38, 2.06, 0), clothMat);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.46).rotateY(Math.PI).translate(0.38, 2.06, 0), clothMat);
   flag.userData.cloth = cloth;
-  pole.castShadow = cloth.castShadow = true;
-  flag.add(pole, cloth); scene.add(flag);
+  pole.castShadow = cloth.castShadow = back.castShadow = true;
+  flag.add(pole, cloth, back); scene.add(flag);
 }
 const cup = new THREE.Group();
 {
@@ -679,7 +730,11 @@ function buildWorld(h) {
   readMesh = new THREE.Mesh(read.geo, new THREE.MeshLambertMaterial({ map: canvasTex(read.canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   readMesh.material.onBeforeCompile = sh => cutCup(sh);
   readMesh.renderOrder = 2; readMesh.visible = false;
-  world.add(baseMesh, detMesh, readMesh);
+  const [thin, thick] = contours(greenRead), lift = segs => { const o = []; for (let i = 0; i < segs.length; i += 4) { const a = W3(segs[i] / 1000, segs[i + 1] / 1000, DET_UP + 0.02), b = W3(segs[i + 2] / 1000, segs[i + 3] / 1000, DET_UP + 0.02); o.push(a.x, a.y, a.z, b.x, b.y, b.z); } return o; };
+  readLines = new THREE.Group(); readLines.visible = false;
+  if (thin.length) readLines.add(fatLine(lift(thin), lineThin));
+  if (thick.length) readLines.add(fatLine(lift(thick), lineThick));
+  world.add(baseMesh, detMesh, readMesh, readLines);
   terrain = [baseMesh, detMesh];
   for (const l of h.layers.filter(l => l.s === E.WATER)) {
     const sh = new THREE.Shape(); for (let i = 0; i < l.pts.length; i += 2) sh[i ? "lineTo" : "moveTo"](l.pts[i] / 1000, l.pts[i + 1] / 1000);
@@ -694,7 +749,7 @@ function buildWorld(h) {
     if ((tx > bm[0] && tx < bm[2] && ty > bm[1] && ty < bm[3]) || (side && side * tx > side * edge - 4)) continue;
     if (keep < keepPct) trees.push([tx, ty, r, ht]);
   }
-  world.add(...forest(trees, h.env.id));
+  woods = []; world.add(...forest(trees, h.env.id));
   world.add(decorate(h, trees, side));
   for (const dx of [-2.5, 2.5]) { const t = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), toon({ color: lin("#2f6fd8") })); t.position.copy(W3(h.tee[0] / 1e6 + dx, h.tee[1] / 1e6 + 1.5, 0.1)); t.castShadow = true; world.add(t); }
   flag.position.copy(U3(h.pin[0], h.pin[1]));
@@ -757,7 +812,8 @@ function blocked(ax, ay, bx, by, near) {
   const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
   return near.some(([tx, ty]) => { const u = clamp(((tx - ax) * vx + (ty - ay) * vy) / L2, 0, 1); return Math.hypot(ax + vx * u - tx, ay + vy * u - ty) < 0.9; });
 }
-function addressGoal() {
+const addressGoal = () => { const g = viewGoal(); clearView(g); return g; };
+function viewGoal() {
   const [bx, by] = ballM(), b = W3(bx, by), dir = new THREE.Vector3(Math.sin(aimRad), 0, -Math.cos(aimRad));
   if (look && !putting()) {
     // high over where the ball comes down, still facing down the line, above any crowns there
@@ -803,12 +859,12 @@ function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!hole) return;
   const putView = aiming() && putting();
-  if (!(now < awake || flight || fly || goal || swing || ripple.visible || fieldMoving() || (putView && slopeArrows && !reduce))) return;
+  if (!(now < awake || flight || fly || goal || swing?.key || ripple.visible || fieldMoving())) return;
   clock += dt;
   if (fly) stepFly(now);
   if (flight) stepFlight(now, dt);
   stepRipple(now);
-  if (swing) stepSwing(now);
+  if (swing?.key) stepKeySwing(now);
   if (mode === "field") stepField(now);
   stepPuffs(now); stepTrail(now);
   if (goal) {
@@ -835,17 +891,7 @@ function loop(now) {
   }
   sky.position.copy(camera.position);
   if (!reduce) ripples.offset.set(clock * 0.004, clock * 0.0025);
-  if (gridMesh) gridMesh.visible = putView;
-  if (slopeArrows) {
-    slopeArrows.visible = putView;
-    if (putView) {
-      const a = hole.slope.dir * 2 * Math.PI / 4096, ux = Math.sin(a), uy = Math.cos(a), sp = 0.25 + hole.slope.level * 0.25;
-      // an arrow passing the ball is left out, so it never draws across it
-      const [bx, by] = ballM();
-      slopeBase.forEach(([x, y], i) => { const t = reduce ? 0.75 : ((clock * sp + (i % 3) * 0.5) % 1.5), ax = x + ux * t, ay = y + uy * t; tmp.position.copy(W3(ax, ay, 0.06)); tmp.rotation.set(0, -a, 0); tmp.scale.setScalar(Math.hypot(ax - bx, ay - by) < 0.3 ? 0 : 1); tmp.updateMatrix(); slopeArrows.setMatrixAt(i, tmp.matrix); });
-      tmp.scale.setScalar(1); slopeArrows.instanceMatrix.needsUpdate = true;
-    }
-  }
+  if (readMesh) readLines.visible = readMesh.visible = mode === "play" && (putView || (swing?.putt ?? false) || !!flight?.putt);
   preview();
   // the flag stays in for a long putt, so the cup can be found, and comes out from close in
   const from = flight?.before || st, close = E.distMM(from.x, from.y, hole.pin[0], hole.pin[1]) < 2500;
@@ -861,7 +907,7 @@ function loop(now) {
   const dx = ballAt.x - lastBall.x, dz = ballAt.z - lastBall.z, moved = Math.hypot(dx, dz);
   if (moved > 1e-5 && moved < 20 && ballAt.y - G(ballAt.x, -ballAt.z) < 0.02) ballSpin.rotateOnWorldAxis(new THREE.Vector3(dz, 0, -dx).normalize(), moved / (R * s));
   lastBall.copy(ballAt);
-  hudWind(); drawMini();
+  hudWind(); if (mapOn) drawMini();
   renderer.render(scene, camera);
 }
 
@@ -877,7 +923,15 @@ function stepFlight(now, dt) {
   const f = flight, i = clamp(Math.floor((now - f.t0) / 1000 * 75), 0, f.n - 1), a = f.arr, end = i >= f.n - 1;
   ballAt.set(a[i * 3], a[i * 3 + 1] + (f.hop[i] || 0), a[i * 3 + 2]);
   if (trail) trail.mesh.geometry.setDrawRange(0, Math.min(trail.segs, Math.floor(i / trail.step)) * 6);
-  while (f.bounce < f.bounces.length && i >= f.bounces[f.bounce][0]) { const [j, g] = f.bounces[f.bounce++]; touchDown(f, j, g, now); }
+  while (f.bounce < f.bounces.length && i >= f.bounces[f.bounce][0]) {
+    const [j, g, ev] = f.bounces[f.bounce++];
+    if (ev === 2) { F.knock(g); haptic("LIGHT"); } else touchDown(f, j, g, now);
+  }
+  // after it comes down, a long run is followed: the view closes in behind it, never under the ground
+  if (f.cut && !f.putt && !reduce) {
+    const to = ballAt.clone().sub(camPos).setY(0), d = to.length();
+    if (d > 38) { camPos.addScaledVector(to.normalize(), (d - 38) * (1 - Math.exp(-dt * 3))); camPos.y = Math.max(camPos.y, ballAt.y + 4); }
+  }
   if (end && !f.endAt) {
     f.endAt = now;
     if (f.holed) { cupRipple(now); F.cup(); hapticSuccess(); }
@@ -1005,82 +1059,140 @@ function seaFall(arr) {
   return new Float32Array(out);
 }
 
-// ------------------------------------------------------------ the swing meter
-// full shots: Hit, tap to set power on the way up, tap in the white on the way back for a straight one
-// putts: Putt, one tap at the mark for distance
+// ------------------------------------------------------------ the swipe
+// full shots: press by the ball, pull back for power and flick up through it; how far the flick runs off the line of
+// the pull sends the ball right or left, and on the second engine a bend in the flick curves it. Putts: pull back and
+// let go, back along the line drawn. Space held and let go is the same swing, struck straight.
 
-const ZONE = 0.12;
-const powerAt = x => Math.round(clamp((x - ZONE) / (1 - ZONE), 0, 1) * 1000);
-const xOfPower = p => ZONE + p / 1000 * (1 - ZONE);
 const riseTo = () => { const [bx, by] = ballM(); return G(bx + Math.sin(aimRad) * tgt, by + Math.cos(aimRad) * tgt) - G(bx, by); };
 const playsAs = () => putting() ? tgt : E.playsLike(hole, club, Math.round(tgt * 1000), Math.round(riseTo() * 1000)) / 1000;
 const wantPower = () => clamp(Math.round(playsAs() / (putting() ? E.putterRange(hole, st) / 1000 : maxCarry()) * 1000), 1, 1000);
-const bounce = u => { const k = ((u % 2) + 2) % 2; return k <= 1 ? k : 2 - k; };
-// how fast the needle comes back through the white, in bars a second: the driver hurries, the wedge gives time
-const BACK = [0.75, 0.65, 0.55];
-function startSwing() {
-  if (!aiming() || swing || drag) return;
-  F.unlock();   // a tap: the one moment a browser lets sound start
-  const putt = putting(), want = wantPower(), mark = putt ? want / 1000 : xOfPower(want);
-  // a longer shot takes longer to reach its mark, so short ones move slowly
-  const reach = putt ? clamp(0.8 + tgt * 0.06, 0.8, 2.2) : 0.65 + 0.75 * want / 1000;
-  swing = { putt, phase: "up", t0: performance.now(), x: 0, speed: Math.max(0.1, mark / reach), power: 0, want };
-  hideMeter(); $("meter").hidden = false; $("mzone").hidden = putt;
-  $("mmark").style.left = `${mark * 100}%`;
-  $("msay").textContent = putt ? "Tap when the needle is on the white mark" : "Tap on the white mark for power";
-  stepSwing(performance.now()); hud(); wake();
+// a miss strays this many degrees for each 10° the flick runs off the pull, past the first 3°; a putt goes back along
+// the line it was drawn back on, past 4°
+const SPREAD = [6, 4.5, 3.5], OFF = 3, PER = 10, PUTT_OFF = 4, PUTT_PER = 0.25;
+// a flick slower than this, in pixels a millisecond, is struck weak
+const BRISK = 0.45;
+const ballScreen = () => { const v = ballAt.clone().project(camera); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]; };
+const inSwingZone = (x, y) => { const [bx, by] = ballScreen(); return Math.hypot(x - bx, y - by) < 110 || y > H * 0.68; };
+let sayT = 0, traceT = 0;
+
+function beginSwing(x, y, key = false) {
+  F.unlock();   // a press: the one moment a browser lets sound start
+  const putt = putting(), want = wantPower(), P = clamp(Math.min(H * 0.32, H - y - 16), 90, 260);
+  swing = { key, putt, want, P, ox: x, oy: y, t0: performance.now(), pull: 0, top: null, phase: "back", pts: [] };
+  const g = $("gauge");
+  g.style.left = `${x}px`; g.style.top = `${y}px`; g.style.height = `${P}px`;
+  $("gmark").style.top = `${want / 10}%`; $("gfill").style.height = "0%";
+  g.hidden = false; clearTimeout(traceT); $("trace").innerHTML = ""; $("trace").classList.remove("gone");
+  hideSay(); hud(); wake();
 }
-function stepSwing(now) {
-  const s = swing, t = (now - s.t0) / 1000;
-  if (s.phase === "up") s.x = bounce(t * s.speed);
-  else { const span = s.from + 0.05; s.x = s.from - span * bounce(t * BACK[club] / span); }
-  $("mneedle").style.left = `${clamp(s.x, 0, 1) * 100}%`;
-  $("mfill").style.width = `${clamp(s.phase === "back" ? xOfPower(s.power) : s.x, 0, 1) * 100}%`;
+function pullTo(s, pull) {
+  const was = s.pull, mark = s.want / 1000 * s.P;
+  s.pull = clamp(pull, 0, s.P);
+  if (was < mark && s.pull >= mark) { F.tick(); haptic("LIGHT"); }
+  $("gfill").style.height = `${s.pull / s.P * 100}%`;
 }
-function tapSwing() {
-  const s = swing; if (!s) return;
-  if (s.putt) return release(0, Math.round(clamp(s.x, 0, 1) * 1000));
-  if (s.phase === "up") {
-    s.power = Math.max(1, powerAt(s.x));
-    Object.assign(s, { phase: "back", from: s.x, t0: performance.now() });
-    F.tick(); haptic();
-    $("msay").textContent = "Now tap in the white"; showTip(); return;
+function moveSwing(x, y, now) {
+  const s = swing;
+  if (s.phase === "back") {
+    if (!s.top || y >= s.top.y) { pullTo(s, y - s.oy); s.top = { x, y, t: now }; }
+    else if (s.pull > 12 && y < s.top.y - 14) { s.phase = "through"; s.pts = [s.top]; }
   }
-  const err = (s.x - ZONE / 2) / (ZONE / 2);
-  release(Math.abs(err) < 0.25 ? 0 : clamp(err, -3, 3));
+  if (s.phase !== "through") return;
+  s.pts.push({ x, y, t: now });
+  $("trace").innerHTML = `<polyline points="${s.ox},${s.oy} ${s.top.x},${s.top.y} ${s.pts.map(p => `${p.x},${p.y}`).join(" ")}"/>`;
+  if (!s.putt && y <= s.oy - 20) strikeSwipe();
 }
-// right of the white is early, a push right; left of it is late, a pull left; the club decides how far a miss strays
-const SPREAD = [6, 4.5, 3.5, 0];
-// a word for the strike, said on the meter as it is struck, and how clean it was for the sound (1 pure)
-function strikeWord(s, power, err) {
-  if (s.putt) { const d = power - s.want; return Math.abs(d) <= 25 ? { w: "Pure", q: 1 } : { w: d > 0 ? "Firm" : "Soft", q: 0.7 }; }
-  if (err === 0) return Math.abs(power - s.want) <= 30 ? { w: "Pure", q: 1 } : { w: "Straight", q: 0.85 };
+// a let-go: a putt goes; a full swing goes only if it was flicked through; a press with no pull was a tap on the ground
+function endSwing() {
+  const s = swing;
+  if (s.pull < 8 && s.phase === "back") { cancelSwing(); return "tap"; }
+  const last = s.pts.at(-1);
+  if (s.putt || (s.phase === "through" && last && s.top.y - last.y >= Math.max(36, s.pull * 0.35))) { strikeSwipe(); return "struck"; }
+  cancelSwing(); $("note").textContent = "No flick up through the ball, so no shot. Pull back, then flick."; $("note").classList.add("dh-loud");
+  return "none";
+}
+function cancelSwing() {
+  swing = null; $("gauge").hidden = true; $("trace").innerHTML = "";
+  hud(); wake();
+}
+function strikeSwipe() {
+  const s = swing, B = s.top || { x: s.ox, y: s.oy + s.pull, t: s.t0 }, S = s.pts.at(-1) || B;
+  let power = Math.max(1, Math.round(s.pull / s.P * 1000)), err = 0, spin = 0, weak = false;
+  if (s.putt) {
+    const a = Math.atan2(s.ox - B.x, Math.max(1, B.y - s.oy)) * 180 / Math.PI;
+    err = Math.abs(a) <= PUTT_OFF ? 0 : clamp((a - Math.sign(a) * PUTT_OFF) / PER, -3, 3);
+  } else {
+    // the line of the pull, turned round, is straight; right of it a push, left a pull
+    const ix = s.ox - B.x, iy = s.oy - B.y, ax = S.x - B.x, ay = S.y - B.y, len = Math.hypot(ax, ay) || 1;
+    const a = Math.atan2(ix * ay - iy * ax, ix * ax + iy * ay) * 180 / Math.PI;
+    err = Math.abs(a) <= OFF ? 0 : clamp((a - Math.sign(a) * OFF) / PER, -3, 3);
+    if (bounces2()) {
+      // the flick's bend: how far it bowed off its own chord, right curving the ball right
+      let bend = 0;
+      for (const p of s.pts) { const d = (ax * (p.y - B.y) - ay * (p.x - B.x)) / len; if (Math.abs(d) > Math.abs(bend)) bend = d; }
+      const c = bend / len;
+      spin = Math.abs(c) < 0.05 ? 0 : clamp(Math.round((c - Math.sign(c) * 0.05) * 5000), -1000, 1000);
+    }
+    const k = clamp(len / Math.max(1, S.t - B.t) / BRISK, 0.7, 1);
+    if (k < 0.92) { weak = true; power = Math.max(1, Math.round(power * k)); }
+  }
+  finishSwing(power, err, spin, weak);
+}
+function stepKeySwing(now) {
+  const s = swing, reach = s.putt ? clamp(0.8 + tgt * 0.06, 0.8, 2.2) : 0.65 + 0.75 * s.want / 1000;
+  pullTo(s, Math.min(1, (now - s.t0) / 1000 / reach * s.want / 1000) * s.P);
+}
+function keyRelease() {
+  const s = swing;
+  if (!s?.key) return;
+  stepKeySwing(performance.now());
+  finishSwing(Math.max(1, Math.round(s.pull / s.P * 1000)), 0, 0, false);
+}
+// a word for the strike, stamped where it was struck, and how clean it was for the sound (1 pure)
+function strikeWord(s, power, err, spin, weak) {
+  if (s.putt) {
+    const d = power - s.want, w = Math.abs(d) > 25 ? (d > 0 ? "Firm" : "Soft") : err ? (err > 0 ? "Push" : "Pull") : "Pure";
+    return { w, q: w === "Pure" ? 1 : 0.7 };
+  }
+  if (weak) return { w: "Weak", q: 0.3 };
+  if (err === 0) return spin ? { w: spin > 0 ? "Fade" : "Draw", q: 0.9 } : Math.abs(power - s.want) <= 30 ? { w: "Pure", q: 1 } : { w: "Straight", q: 0.85 };
   const big = Math.abs(err) > 1, way = err > 0 ? "push" : "pull";
   return big ? { w: `Big ${way}`, q: 0.2 } : { w: way[0].toUpperCase() + way.slice(1), q: 0.55 };
 }
-// the meter holds, frozen where it was struck, with the word, then goes
-let meterT = 0;
-function hideMeter() { clearTimeout(meterT); const m = els.meter; if (!m) return; m.hidden = true; m.classList.remove("dh-struck", "dh-pure"); }
-function release(err, puttPower) {
+function hideSay() { clearTimeout(sayT); const m = els.say; if (m) { m.hidden = true; m.classList.remove("dh-pure"); } }
+function finishSwing(power, err, spin, weak) {
   const s = swing; swing = null;
-  const power = s.putt ? Math.max(1, puttPower) : s.power, deg = err * SPREAD[club];
-  const word = strikeWord(s, power, err), m = $("meter");
-  $("msay").textContent = word.w; m.classList.add("dh-struck"); m.classList.toggle("dh-pure", word.q >= 1);
-  clearTimeout(meterT); meterT = setTimeout(hideMeter, 560);
+  $("gauge").hidden = true;
+  // the flick's line stays a moment, then goes
+  $("trace").classList.add("gone"); clearTimeout(traceT); traceT = setTimeout(() => { if (els.trace) els.trace.innerHTML = ""; }, reduce ? 0 : 260);
+  const deg = err * (s.putt ? PUTT_PER * PER : SPREAD[club]), word = strikeWord(s, power, err, spin, weak), m = $("say");
+  m.innerHTML = `<b>${word.w}</b><small>${Math.round(power / 10)}% · mark ${Math.round(s.want / 10)}%</small>`; m.style.left = `${s.ox}px`; m.style.top = `${s.oy}px`; m.hidden = false; m.classList.toggle("dh-pure", word.q >= 1);
+  clearTimeout(sayT); sayT = setTimeout(hideSay, 1100);
   F.strike(club, power / 1000, word.q);
   haptic(s.putt ? (word.q >= 1 ? "MEDIUM" : "LIGHT") : word.q >= 1 ? "HEAVY" : "MEDIUM");
-  const how = err === 0 ? "dead straight" : `${Math.abs(deg).toFixed(1)}° ${err > 0 ? "right, early" : "left, late"}${Math.abs(err) > 1 ? ", outside the white" : ""}`;
-  const note = s.putt ? `Struck at ${Math.round(power / 10)}%, the mark was ${Math.round(s.want / 10)}%.` : `Power ${Math.round(power / 10)}%, the mark was ${Math.round(s.want / 10)}%; ${how}.`;
-  hit([club, aimInput(aimRad + deg * Math.PI / 180), power], note);
+  const how = err === 0 ? (spin ? "started straight" : "dead straight") : `${Math.abs(deg).toFixed(1)}° ${err > 0 ? "right" : "left"}`, curve = spin ? `, curving ${spin > 0 ? "right" : "left"}` : "";
+  const note = s.putt ? `Struck at ${Math.round(power / 10)}%, the mark was ${Math.round(s.want / 10)}%${err ? `, ${how}` : ""}.` : `Power ${Math.round(power / 10)}%, the mark was ${Math.round(s.want / 10)}%; ${how}${curve}${weak ? ", a slow flick" : ""}.`;
+  const input = [club, aimInput(aimRad + deg * Math.PI / 180), power];
+  if (bounces2()) input.push(s.putt ? 0 : spin);
+  hit(input, note);
 }
 
 // ------------------------------------------------------------ playing
 
+// the second engine says when the ball meets the ground (1), a tree (2) or the cup (3), with the frame it happened on
 function shotFrames(input, keep) {
-  const before = st, frames = keep ? [before.x / 1e6, U3(before.x, before.y).y, -before.y / 1e6] : null;
-  st = E.step(hole, st, input, keep ? (x, y, z) => frames.push(x / 1e6, z / 1e6, -y / 1e6) : null);
+  const before = st, frames = keep ? [before.x / 1e6, U3(before.x, before.y).y, -before.y / 1e6] : null, contacts = [];
+  st = E.step(hole, st, input, keep ? (x, y, z, ev) => { frames.push(x / 1e6, z / 1e6, -y / 1e6); if (ev) contacts.push([frames.length / 3 - 1, ev]); } : null);
   inputs.push(input);
-  return { before, arr: keep && new Float32Array(frames) };
+  return { before, arr: keep && new Float32Array(frames), contacts };
+}
+const bounces2 = () => !!hole.engine?.flight;
+// each contact's sound as hard as the ball came in, against the first landing's
+function contactGains(arr, contacts) {
+  const speed = j => j > 0 ? Math.hypot(arr[j * 3] - arr[j * 3 - 3], arr[j * 3 + 1] - arr[j * 3 - 2], arr[j * 3 + 2] - arr[j * 3 - 1]) : 0;
+  const hits = contacts.filter(c => c[1] !== 3), first = hits.findIndex(c => c[1] === 1), v0 = first >= 0 ? speed(hits[first][0]) || 1 : 1;
+  return hits.map(([j, ev], k) => [j, k === first ? 1 : clamp(speed(j) / v0, 0.08, ev === 2 ? 1 : 0.8), ev]);
 }
 // a holed ball rests against the cup's wall off to one side, where the pole does not hide it
 function inCup() {
@@ -1124,7 +1236,7 @@ function hit(input, note) {
   const done = () => {
     if (trail) { trail.fade = performance.now(); wake(1300); }
     const what = sea ? "In the sea: one shot penalty, dropped by where it went over." : s.penalty ? "In the water or lost: one shot penalty, dropped where it went in." : st.holed ? "In the hole." : `${CLUB[input[0]]}: ${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m, now ${lieName(st.lie)}.`;
-    $("note").textContent = `${what} ${note || ""}`;
+    $("note").textContent = `${what} ${note || ""}`; $("note").classList.toggle("dh-loud", !!s.penalty);
     if (!st.over) { club = E.suggestClub(hole, st); firstLine(); goal = addressGoal(); goal.rate = 3; }
     placeBall(); hud(); wake();
     if (st.over) opts.onOver?.(st, inputs.slice());
@@ -1134,15 +1246,19 @@ function hit(input, note) {
     else if (input[0] !== E.PUTTER) F.land(sea ? "sea" : landKind(st.lie));
     done(); snapAddress(); return;
   }
+  const v2 = bounces2(), putt = input[0] === E.PUTTER, firstDown = v2 ? shot.contacts.find(c => c[1] === 1) : null;
   let landIdx = 0;
-  for (let i = 0; i < n; i++) if (arr[i * 3 + 1] > G(arr[i * 3], -arr[i * 3 + 2]) + 0.01) landIdx = i + 1;
+  if (firstDown) landIdx = firstDown[0];
+  else for (let i = 0; i < n; i++) if (arr[i * 3 + 1] > G(arr[i * 3], -arr[i * 3 + 2]) + 0.01) landIdx = i + 1;
   const sx = s.start[0] / 1e6, sy = s.start[1] / 1e6, lx = s.land[0] / 1e6, ly = s.land[1] / 1e6, D = Math.hypot(lx - sx, ly - sy) || 1;
   const dx = (lx - sx) / D, dy = (ly - sy) / D;
-  const putt = input[0] === E.PUTTER, hp = hops(arr, landIdx, n, putt || sea), now = performance.now();
+  // the first engine's ball rolls flat once down, so its hops are drawn for the eye; the second's bounce for real
+  const hp = v2 ? { y: new Float32Array(n), contacts: [] } : hops(arr, landIdx, n, putt || sea), now = performance.now();
+  const bounces = putt || sea ? [] : v2 ? contactGains(arr, shot.contacts) : [[Math.min(landIdx, n - 1), 1], ...hp.contacts];
   flight = {
     // the ball waits a moment as it is struck, so the strike lands before it goes
     arr, n, done, sea, t0: now + (putt ? 40 : 80), endAt: 0, cut: false, hop: hp.y,
-    bounce: 0, bounces: putt || sea ? [] : [[Math.min(landIdx, n - 1), 1], ...hp.contacts],
+    bounce: 0, bounces,
     chase: input[0] !== E.PUTTER && D > 60, cutAt: Math.floor(landIdx * 0.42), landCam: landingCam(lx, ly, dx, dy),
     putt, holed: s.holed, before,
   };
@@ -1165,7 +1281,7 @@ function hit(input, note) {
 // ------------------------------------------------------------ previews, HUD, minimap
 
 function preview() {
-  const show = aiming() && !swing;
+  const show = aiming();
   ring.visible = show; dots.visible = show && putting(); pin3.visible = show && !putting();
   $("target").hidden = !show;
   if (!show) { dropAim(); aimKey = ""; return; }
@@ -1178,24 +1294,41 @@ function preview() {
       for (let i = 0; i < MAXDOTS; i++) { const u = (i + 1) * 0.3; tmp.position.copy(W3(bx + ux * u, by + uy * u, 0.05)); tmp.rotation.set(0, 0, 0); tmp.scale.setScalar(i < n ? 1 : 0); tmp.updateMatrix(); dots.setMatrixAt(i, tmp.matrix); }
       tmp.scale.setScalar(1); dots.instanceMatrix.needsUpdate = true;
       ring.position.copy(W3(bx + ux * d, by + uy * d, 0.05)); ring.material.color.set(0xffffff);
-      const lvl = hole.slope.level;
-      $("target").innerHTML = `<b>${d.toFixed(1)} m</b> ${lvl ? `${["", "gentle", "firm", "steep"][lvl]} slope` : "flat green"}`;
+      $("target").innerHTML = `<b>${d.toFixed(1)} m</b>${fallWords()}`;
     } else {
-      // the still-air flight the meter's mark gives, from the ball's ground down onto the target's
-      const c = LIBRARY.engine.clubs[club], power = wantPower(), apex = c.apex * (300 + 0.7 * power) / 1000, pts = [];
-      const C = maxCarry() * power / 1000, hb = G(bx, by), rise = riseTo();
-      for (let i = 0; i <= 40; i++) { const s = d * i / 40; pts.push(A3(bx + ux * s, by + uy * s, hb + 4 * apex * s * (C - s) / (C * C) + 0.05)); }
-      pts[40] = W3(bx + ux * d, by + uy * d, 0.05);
+      const power = wantPower(), pts = flightLine(power, bx, by, ux, uy, d);
       const on = [], n = Math.max(2, Math.ceil(d / 2));
       for (let i = 0; i <= n; i++) { const s = 0.6 + (d - 0.6) * i / n; on.push(W3(bx + ux * s, by + uy * s, 0.12)); }
       aimLine = new THREE.Group(); aimLine.add(fatLine(polySegs(pts), arcMat), fatLine(polySegs(on), aimMat)); scene.add(aimLine);
       ring.position.copy(W3(bx + ux * d, by + uy * d, 0.06)); ring.material.color.copy(YOU_L);
-      const hill = Math.abs(rise) >= 0.5 ? ` · ${rise > 0 ? "▲" : "▼"}${Math.abs(rise).toFixed(0)} m, plays ${Math.round(playsAs())}` : "";
+      const rise = riseTo(), hill = Math.abs(rise) >= 0.5 ? `<span>${rise > 0 ? "Up" : "Down"} ${Math.abs(rise).toFixed(0)} m, plays ${Math.round(playsAs())} m</span>` : "";
       $("target").innerHTML = `<b>${Math.round(d)} m</b> ${Math.round(power / 10)}%${hill}`;
     }
   }
   ring.scale.setScalar(putting() ? 0.16 : Math.max(1.2, camera.position.distanceTo(ring.position) * 0.016));
   if (!putting()) { pin3.position.copy(ring.position); pin3.scale.setScalar(camera.position.distanceTo(ring.position) * 0.05); }
+}
+// the still-air flight the planned power gives: the engine's own where it can say, else the first engine's parabola
+function flightLine(power, bx, by, ux, uy, d) {
+  if (E.flightPreview) {
+    const input = [club, aimInput(aimRad), power];
+    if (bounces2()) input.push(0);
+    const path = E.flightPreview(hole, st, input);
+    if (path?.length > 1) return path.map(([x, y, z]) => new THREE.Vector3(x / 1e6, z / 1e6 + 0.05, -y / 1e6));
+  }
+  const apex = apexOf(club, power), C = maxCarry() * power / 1000, hb = G(bx, by), pts = [];
+  for (let i = 0; i <= 40; i++) { const s = d * i / 40; pts.push(A3(bx + ux * s, by + uy * s, hb + 4 * apex * s * (C - s) / (C * C) + 0.05)); }
+  pts[40] = W3(bx + ux * d, by + uy * d, 0.05);
+  return pts;
+}
+// a club's top of flight in metres at a power: the first engine's own; for any other, a sixth of what it carries
+const apexOf = (c, power) => { const k = hole.engine?.clubs?.[c]; return k?.apex ? k.apex * (300 + 0.7 * power) / 1000 : (k?.carry || 150) * power / 1000 / 6; };
+// how far the cup sits above or below the ball, read off the green's own height
+function fallWords() {
+  if (!greenRead) return "";
+  const dz = (greenRead.Hf(hole.pin[0] / 1000, hole.pin[1] / 1000) - greenRead.Hf(st.x / 1000, st.y / 1000)) / 10;
+  const lines = greenRead.step ? ` · a line every ${greenRead.step / 10} cm` : "";
+  return `<span>${Math.abs(dz) < 0.5 ? "Level" : `${Math.abs(dz).toFixed(0)} cm ${dz > 0 ? "uphill" : "downhill"}`}${lines}</span>`;
 }
 
 function hudWind() {
@@ -1205,6 +1338,7 @@ function hudWind() {
   $("windarrow").style.opacity = w.w ? 1 : 0.3;
 }
 
+let mapOn = false;
 function drawMini() {
   const mini = $("mini"), mg = mini.getContext("2d");
   const dpr = Math.min(2, devicePixelRatio || 1), cw = mini.clientWidth * dpr, ch = mini.clientHeight * dpr;
@@ -1228,20 +1362,26 @@ function drawMini() {
   if (!st.holed) { mg.fillStyle = "#fff"; mg.strokeStyle = "#111"; mg.lineWidth = dpr; mg.beginPath(); mg.arc(qx, qy, 3 * dpr, 0, 7); mg.fill(); mg.stroke(); }
 }
 
+// what's said over the hole: where you are, then the club and the target by the thumb; all of it goes quiet while the
+// ball is struck and moving
 function hud() {
   showTip();
-  const s = $("status"), busy = !!(flight || fly || swing);
-  $("hit").hidden = mode !== "play" || !st || st.over || busy;
-  $("hit").textContent = putting() ? "Putt" : "Hit";
-  $("look").hidden = $("hit").hidden || putting();
-  $("look").setAttribute("aria-pressed", String(look)); $("look").textContent = look ? "Ball" : "Landing"; $("look").setAttribute("aria-label", look ? "Back to the ball" : "View where it lands");
+  const busy = !!(flight || fly || swing), v = flight?.before || st;
+  stage.classList.toggle("dh-quiet", busy && mode === "play");
+  stage.dataset.state = mode === "field" ? "field" : !$("intro").hidden ? "intro" : swing ? "swing" : busy ? "moving" : st.over ? "over" : "address";
   $("fieldbar").hidden = mode !== "field";
-  if (mode === "field") { s.textContent = `Shot ${stepK}`; $("clubs").innerHTML = ""; return; }
-  // while the ball is moving, the status still shows the shot being played: the result waits for the ball
-  const v = flight?.before || st;
-  if (v.over) { s.innerHTML = `<b>${scoreWord(E.scoreOf(v), hole.par)}</b>${v.holed ? `${v.strokes} shot${v.strokes > 1 ? "s" : ""}` : "after ten"}`; $("clubs").innerHTML = ""; return; }
-  s.innerHTML = `Shot <b>${v.strokes + 1}</b>${m1(E.distMM(v.x, v.y, hole.pin[0], hole.pin[1]))} m to go · ${lieName(v.lie)}`;
-  $("clubs").innerHTML = busy ? "" : E.clubsFor(hole, st).map(c => `<button type="button" data-club="${c}" aria-pressed="${c === club}">${CLUB[c]}</button>`).join("");
+  $("minibox").hidden = !mapOn; $("map").setAttribute("aria-pressed", String(mapOn));
+  const s = $("status");
+  if (mode === "field") { s.textContent = `Shot ${stepK}`; $("club").hidden = $("look").hidden = true; return; }
+  if (v.over) s.innerHTML = `<b>${scoreWord(E.scoreOf(v), hole.par)}</b> · ${v.holed ? `${v.strokes} shot${v.strokes > 1 ? "s" : ""}` : "after ten"}`;
+  else s.innerHTML = `Shot <b>${v.strokes + 1}</b> · ${m1(E.distMM(v.x, v.y, hole.pin[0], hole.pin[1]))} m · ${lieName(v.lie)}`;
+  const idle = !st.over && !busy, clubs = E.clubsFor(hole, st);
+  $("club").hidden = !idle;
+  $("club").disabled = clubs.length < 2;
+  $("club").innerHTML = putting() ? "Putter" : `${CLUB[club]} <small>${Math.round(maxCarry())} m</small>`;
+  $("club").setAttribute("aria-label", clubs.length < 2 ? CLUB[club] : `${CLUB[club]}: tap for the next club`);
+  $("look").hidden = !idle || putting();
+  $("look").setAttribute("aria-pressed", String(look)); $("look").textContent = look ? "Ball" : "Landing"; $("look").setAttribute("aria-label", look ? "Back to the ball" : "View where it lands");
 }
 
 // ------------------------------------------------------------ the field's shots, as thick arcs in the air
@@ -1254,9 +1394,9 @@ function arcPts(s, n = 20) {
     for (let i = 0; i <= n; i++) { const p = bez(a, c, r, i / n); out.push(W3(p[0], p[1], 0.06)); }
     return out;
   }
-  const c = [2 * m[0] - (a[0] + l[0]) / 2, 2 * m[1] - (a[1] + l[1]) / 2], cl = LIBRARY.engine.clubs[s.club];
-  const D = Math.hypot(l[0] - a[0], l[1] - a[1]), full = cl.carry * s.power / 1000;
-  const apex = cl.apex * (300 + 0.7 * s.power) / 1000 * clamp(D / (full * 0.85 || 1), 0.3, 1);
+  const c = [2 * m[0] - (a[0] + l[0]) / 2, 2 * m[1] - (a[1] + l[1]) / 2], cl = hole.engine?.clubs?.[s.club];
+  const D = Math.hypot(l[0] - a[0], l[1] - a[1]), full = (cl?.carry || D) * s.power / 1000;
+  const apex = apexOf(s.club, s.power) * clamp(D / (full * 0.85 || 1), 0.3, 1);
   const ha = G(a[0], a[1]), hl = G(l[0], l[1]);
   for (let i = 0; i <= n; i++) { const u = i / n, p = bez(a, c, l, u); out.push(A3(p[0], p[1], ha + (hl - ha) * u + 4 * apex * u * (1 - u) + 0.06)); }
   if (Math.hypot(r[0] - l[0], r[1] - l[1]) > 0.3) out.push(W3(r[0], r[1], 0.06));
@@ -1361,17 +1501,18 @@ function fieldPanel() {
 
 let tipKey = null;
 const TIPS = {
-  wind: "Wind blows the ball while it's in the air, the way the arrow at the top left points. The line is drawn in still air, so aim into it.",
-  rise: "Uphill shots come down sooner and downhill ones run on. The line shows the rise or drop and how far the shot plays.",
-  woods: "In the woods only the iron and the wedge work, and they go 60% as far. Chipping back out to the grass is often the best play.",
-  heather: "Heather grabs the club: only the iron and the wedge work, and the ball goes about 70% as far.",
-  hardpan: "Hardpan is no penalty: the iron and the wedge work, the ball goes about three quarters as far and runs on along the ground.",
-  sea: "The sea costs a shot, and you drop by where the ball went over. The wind on the cliffs is strong, so give the edge room.",
-  sand: "From a bunker the ball comes out short. The wedge loses the least.",
-  water: "Water or lost costs a shot, and you drop near where it went in.",
-  aim: "Tap where the ball should land, or drag to fine-tune; the club is picked for you. Then Hit, and tap twice: once at the white mark for power, once in the white band to hit it straight.",
-  putt: "On the green, tap where the putt should stop, then Putt and tap once when the needle reaches the white mark.",
-  green: "This green slopes: the arrows run downhill. Aim above the cup and let the slope bring the ball in.",
+  wind: "The line is drawn in still air: aim into the wind.",
+  rise: "Uphill plays longer, downhill shorter. The readout says how far.",
+  woods: "In the woods only the iron and wedge work, 60% as far. Chip out.",
+  heather: "Heather: only the iron and wedge work, about 70% as far.",
+  hardpan: "Hardpan: the iron and wedge go three quarters as far, and run.",
+  sea: "The sea costs a shot. You drop by where it went over.",
+  sand: "Out of sand the ball comes up short. The wedge loses least.",
+  water: "Water or lost costs a shot. You drop where it went in.",
+  aim: "Tap where it should land. Pull back from the ball, flick up.",
+  curve: "Bow the flick right to fade it, left to draw it.",
+  putt: "Tap where it should stop. Pull back from the ball, let go.",
+  green: "Light is high, dark is low. Each line is one step of fall.",
 };
 function tipFor() {
   if (st.over || flight || fly || swing || mode !== "play" || !$("intro").hidden) return null;
@@ -1381,9 +1522,10 @@ function tipFor() {
   if (st.lie === E.OFF) want.push(hole.env.id === "woods" ? "woods" : hole.env.off.name);
   if (st.lie === E.SAND) want.push("sand");
   want.push(putting() ? "putt" : "aim");
-  if (putting() && hole.slope.level) want.push("green");
+  if (putting() && greenRead && greenRead.relief >= 30) want.push("green");
   if (!putting() && hole.wind.w >= 15) want.push("wind");
   if (!putting() && Math.abs(riseTo()) >= 2) want.push("rise");
+  if (!putting() && bounces2() && inputs.length >= 2) want.push("curve");
   return want.find(k => !opts.tips?.[k]) || null;
 }
 function showTip() {
@@ -1391,25 +1533,25 @@ function showTip() {
   let text = tipKey && !(flight || swing) ? TIPS[tipKey] : null;
   if (st.over && !flight && opts.onNext) text = opts.overText?.(st) || null;
   // the first shots of a round get how to play, when no tip is due
-  if (!text && mode === "play" && $("intro").hidden && !st.over && !(flight || fly || swing) && inputs.length < 2) text = putting() ? "Tap the green where the putt should stop, then Putt and tap at the mark." : "Tap where it should land, or drag to adjust. Then Hit, and tap twice.";
+  if (!text && mode === "play" && $("intro").hidden && !st.over && !(flight || fly || swing) && inputs.length < 2) text = TIPS[putting() ? "putt" : "aim"];
   $("tip").hidden = !text; if (text) $("tiptext").textContent = text;
   $("tipgo").hidden = !(st.over && !flight && opts.onNext); $("tipgo").textContent = opts.nextLabel || "Next hole";
   $("tipx").hidden = !tipKey;
 }
 
-const windWord = w => w < 10 ? "Calm" : w < 25 ? "A light breeze" : w < 38 ? "Breezy" : "Windy";
+const windWord = w => w < 10 ? "calm" : w < 25 ? "a light breeze" : w < 38 ? "breezy" : "windy";
 const LEVEL = ["a gentle one", "an easy-going one", "a steady one", "a testing one", "a tough one"];
 const WEEKDAY = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 function showIntro(on) {
   $("intro").hidden = !on; stage.classList.toggle("opening", on); if (!on) return;
   const climb = (E.heightAt(hole, hole.pin[0] / 1000, hole.pin[1] / 1000) - E.heightAt(hole, hole.tee[0] / 1000, hole.tee[1] / 1000)) / 1000;
-  $("introtag").textContent = opts.tag || "";
   const nine = hole.no !== null;
+  $("introtag").textContent = opts.tag || "";
   $("introtitle").textContent = nine ? `Hole ${hole.no + 1} · Par ${hole.par}` : `${dateWords(hole.day)} · Par ${hole.par}`;
-  $("introlevel").textContent = nine ? `${dateWords(hole.day)}: ${LEVEL[hole.level]}` : `${WEEKDAY[E.weekdayOf(hole.day)]}: ${LEVEL[hole.level]}`;
-  $("introsub").textContent = [`${m1(E.distMM(hole.tee[0], hole.tee[1], hole.pin[0], hole.pin[1]))} m`, LIBRARY.envs.find(e => e.id === hole.env.id).name,
-    `${windWord(hole.wind.w)}${hole.wind.w >= 10 ? `, ${(hole.wind.w / 10).toFixed(1)} m/s` : ""}`,
-    Math.abs(climb) >= 1.5 ? `${climb > 0 ? "Uphill" : "Downhill"} ${Math.abs(climb).toFixed(0)} m` : "Level"].join(" · ");
+  $("introsub").textContent = [`${m1(E.distMM(hole.tee[0], hole.tee[1], hole.pin[0], hole.pin[1]))} m`, hole.env.name,
+    `${windWord(hole.wind.w)}${hole.wind.w >= 10 ? ` ${(hole.wind.w / 10).toFixed(1)} m/s` : ""}`,
+    Math.abs(climb) >= 1.5 ? `${climb > 0 ? "uphill" : "downhill"} ${Math.abs(climb).toFixed(0)} m` : "level",
+    nine ? LEVEL[hole.level] : `${WEEKDAY[E.weekdayOf(hole.day)]}, ${LEVEL[hole.level]}`].join(" · ");
 }
 const startPlay = () => { showIntro(false); if (fly) { fly = null; snapAddress(); } hud(); };
 
@@ -1440,25 +1582,30 @@ function aimAtTap(e) {
   aimRad = Math.atan2(px - bx, py - by); tgt = clamp(d, 5, maxCarry());
   goal = addressGoal(); goal.rate = 3; hud();
 }
+const onStage = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const touches = new Map();
 cv.addEventListener("pointerdown", e => {
   if (!mounted || !hole) return;
   if (!$("intro").hidden) { startPlay(); return; }   // the tap that clears the opening card only clears it
   if (fly) { fly = null; snapAddress(); hud(); return; }
   if (flight) { flight.t0 = -1e9; return; }
-  if (swing) { tapSwing(); return; }
+  if (swing) return;
   cv.setPointerCapture(e.pointerId);
   if (mode === "field") {
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     drag = touches.size === 2 ? { kind: "pinch", d: Math.hypot(...[...touches.values()].reduce((a, b) => [a[0] - b[0], a[1] - b[1]])) } : { kind: "orbit", x: e.clientX, y: e.clientY };
     return;
   }
-  if (!aiming()) return;
+  if (!aiming() || drag) return;
+  const [x, y] = onStage(e);
+  // held by the canvas, so a swing let go over the words at the edges still ends
+  if (inSwingZone(x, y)) { drag = { kind: "swing", id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch {} beginSwing(x, y); return; }
   if (putting()) { drag = { kind: "putt" }; puttTo(e); wake(); return; }
   drag = { kind: "aim", x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
 });
 cv.addEventListener("pointermove", e => {
   if (!drag) return;
+  if (drag.kind === "swing") { if (swing && !swing.key && e.pointerId === drag.id) moveSwing(...onStage(e), performance.now()); return; }
   if (drag.kind === "pinch") {
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (touches.size < 2) return;
@@ -1481,6 +1628,14 @@ const endDrag = e => {
   touches.delete(e.pointerId);
   if (!drag) return;
   const { kind, moved } = drag;
+  if (kind === "swing") {
+    drag = null;
+    if (!swing || swing.key) return;
+    if (e.type === "pointercancel") { cancelSwing(); return; }
+    moveSwing(...onStage(e), performance.now());
+    if (swing && endSwing() === "tap") { if (putting()) { puttTo(e); goal = addressGoal(); goal.rate = 3; } else aimAtTap(e); wake(); }
+    return;
+  }
   drag = kind === "pinch" && touches.size === 1 ? { kind: "orbit", x: [...touches.values()][0][0], y: [...touches.values()][0][1] } : null;
   if (kind === "putt") { goal = addressGoal(); goal.rate = 3; }
   if (kind === "aim" && !moved && e.type === "pointerup") aimAtTap(e);
@@ -1490,9 +1645,19 @@ cv.addEventListener("pointerup", endDrag);
 cv.addEventListener("pointercancel", endDrag);
 cv.addEventListener("wheel", e => { if (!mounted || mode !== "field") return; e.preventDefault(); orbit.r = clamp(orbit.r * Math.exp(e.deltaY * 0.001), 10, 1400); orbit.held = true; wake(); }, { passive: false });
 
+// the keyboard: arrows aim, Space held pulls back and let go strikes it straight, Escape lets a swing go
 function onKey(e) {
   if (e.target.closest?.("button, input, textarea, select") || mode !== "play" || !hole) return;
-  if (e.key === " ") { e.preventDefault(); if (swing) tapSwing(); else { showIntro(false); startSwing(); } return; }
+  if (e.key === " ") {
+    e.preventDefault();
+    if (e.type === "keyup") { keyRelease(); return; }
+    if (e.repeat || swing || drag) return;
+    if (!$("intro").hidden || fly) startPlay();
+    if (aiming()) { const [bx, by] = ballScreen(); beginSwing(clamp(bx, 20, W - 20), clamp(by, 20, H - 110), true); }
+    return;
+  }
+  if (e.type === "keyup") return;
+  if (e.key === "Escape" && swing) { cancelSwing(); return; }
   if (!aiming() || swing) return;
   const turn = putting() ? 0.004 : 0.01, far = putting() ? E.putterRange(hole, st) / 1000 : maxCarry();
   if (e.key === "ArrowLeft") aimRad -= turn; else if (e.key === "ArrowRight") aimRad += turn;
@@ -1511,30 +1676,24 @@ const sized = new ResizeObserver(() => {
 
 const MARKUP = `<div class="dh-stage" data-el="stage">
   <div class="dh-hud dh-top">
-    <div class="dh-stack">
-      <div class="dh-chip dh-label" data-el="label" hidden></div>
-      <div class="dh-chip" data-el="status"></div>
-      <div class="dh-chip dh-wind"><svg viewBox="0 0 24 24" data-el="windarrow" aria-hidden="true"><path d="M12 3l6 8h-4v10h-4V11H6z"/></svg><span data-el="windtxt">calm</span></div>
+    <div class="dh-read">
+      <p class="dh-where" data-el="label"></p>
+      <p class="dh-status"><span data-el="status"></span><span class="dh-wind"><svg viewBox="0 0 24 24" data-el="windarrow" aria-hidden="true"><path d="M12 3l6 8h-4v10h-4V11H6z"/></svg><span data-el="windtxt">calm</span></span></p>
     </div>
     <div class="dh-side">
-      <div class="dh-mini"><canvas data-el="mini" aria-label="The whole hole from above"></canvas></div>
-      <button type="button" class="dh-sound" data-el="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+      <button type="button" class="dh-ic dh-sound" data-el="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+      <button type="button" class="dh-ic dh-map" data-el="map" aria-label="Map of the hole" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/></svg></button>
     </div>
   </div>
-  <div class="dh-meter" data-el="meter" hidden>
-    <div class="dh-say" data-el="msay"></div>
-    <div class="dh-bar"><div class="dh-fill" data-el="mfill"></div><div class="dh-zone" data-el="mzone"></div></div>
-    <div class="dh-mark" data-el="mmark"></div>
-    <div class="dh-needle" data-el="mneedle"></div>
-  </div>
-  <div class="dh-intro" data-el="intro" hidden><em data-el="introtag"></em><b data-el="introtitle"></b><span data-el="introlevel"></span><span data-el="introsub"></span><button type="button" data-el="introplay">Play</button></div>
+  <div class="dh-mini" data-el="minibox" hidden><canvas data-el="mini" aria-label="The whole hole from above"></canvas></div>
+  <svg class="dh-trace" data-el="trace" aria-hidden="true"></svg>
+  <div class="dh-gauge" data-el="gauge" hidden><i data-el="gfill"></i><b data-el="gmark"></b></div>
+  <p class="dh-say" data-el="say" hidden></p>
+  <div class="dh-intro" data-el="intro" hidden><em data-el="introtag"></em><b data-el="introtitle"></b><span data-el="introsub"></span><button type="button" data-el="introplay">Play</button></div>
   <div class="dh-hud dh-bottom">
-    <div class="dh-chip dh-target" data-el="target" hidden></div>
-    <div class="dh-row">
-      <div class="dh-clubs" data-el="clubs" role="group" aria-label="Club"></div>
-      <button type="button" class="dh-btn dh-look" data-el="look" aria-pressed="false" hidden>Landing</button>
-      <button type="button" class="dh-btn dh-hit" data-el="hit" hidden>Hit</button>
-    </div>
+    <button type="button" class="dh-club" data-el="club"></button>
+    <p class="dh-target" data-el="target" hidden></p>
+    <button type="button" class="dh-look" data-el="look" aria-pressed="false" hidden>Landing</button>
   </div>
 </div>
 <div class="dh-tip" data-el="tip" role="status" hidden><span data-el="tiptext"></span><button type="button" class="dh-x" data-el="tipx" aria-label="Close the tip">×</button><button type="button" class="dh-go" data-el="tipgo" hidden>Play today's round</button></div>
@@ -1548,10 +1707,10 @@ const MARKUP = `<div class="dh-stage" data-el="stage">
 function unmount() {
   if (!mounted) return;
   mounted = false; cancelAnimationFrame(raf);
-  removeEventListener("keydown", onKey);
+  removeEventListener("keydown", onKey); removeEventListener("keyup", onKey);
   sized.disconnect();
   swing = null; flight = null; fly = null; drag = null; touches.clear();
-  hideMeter(); dropTrail(); kick = null; puffs.forEach(P => { P.p.visible = false; }); F.rest();
+  hideSay(); clearTimeout(traceT); dropTrail(); kick = null; puffs.forEach(P => { P.p.visible = false; }); F.rest();
 }
 
 /**
@@ -1565,29 +1724,29 @@ export function mountGame(root, o) {
   opts = o;
   root.innerHTML = MARKUP;
   els = {}; root.querySelectorAll("[data-el]").forEach(el => { els[el.dataset.el] = el; });
-  stage = els.stage;
+  stage = els.stage; els.label.textContent = o.label || "";
   if (!renderer) { stage.insertAdjacentHTML("beforeend", `<p class="dh-nogl">This phone can't draw 3D (WebGL is off), so Dale's Daily can't be played here.</p>`); return { destroy() {}, setMode() {}, showField() {} }; }
   stage.prepend(cv);
   mounted = true;
-  addEventListener("keydown", onKey);
+  addEventListener("keydown", onKey); addEventListener("keyup", onKey);
   sized.observe(stage);
   W = stage.clientWidth || 1; H = stage.clientHeight || 1;
 
   $("tipx").addEventListener("click", () => { tipKey = null; $("tip").hidden = true; });
   // Safari lets sound start on a finger lifting more surely than on one coming down: any lift on the hole opens it
   stage.addEventListener("touchend", F.unlock, { passive: true }); stage.addEventListener("pointerup", F.unlock);
+  // a tap on these takes no focus, so Space still swings
+  for (const k of ["sound", "map", "look", "club"]) $(k).addEventListener("pointerdown", e => e.preventDefault());
   $("sound").setAttribute("aria-pressed", String(F.soundOn()));
-  $("sound").addEventListener("pointerdown", e => e.preventDefault());   // no focus, so Space still swings
   $("sound").addEventListener("click", () => { const on = !F.soundOn(); F.setSound(on); $("sound").setAttribute("aria-pressed", String(on)); });
+  $("map").addEventListener("click", () => { mapOn = !mapOn; hud(); wake(); });
   $("tipgo").addEventListener("click", () => opts.onNext?.());
   $("introplay").addEventListener("click", startPlay);
-  $("look").addEventListener("pointerdown", e => e.preventDefault());   // no focus from a tap, so Space still swings
   $("look").addEventListener("click", () => { look = !look; goal = addressGoal(); hud(); wake(); });
-  $("hit").addEventListener("pointerdown", e => { e.preventDefault(); showIntro(false); startSwing(); });
-  $("hit").addEventListener("click", e => { if (e.detail === 0) startSwing(); });
-  $("clubs").addEventListener("click", e => {
-    const b = e.target.closest("[data-club]"); if (!b || swing) return;
-    const was = club, keepAim = aimRad; club = +b.dataset.club;
+  $("club").addEventListener("click", () => {
+    const clubs = E.clubsFor(hole, st);
+    if (swing || clubs.length < 2) return;
+    const was = club, keepAim = aimRad; club = clubs[(clubs.indexOf(club) + 1) % clubs.length];
     firstLine();
     if (was !== E.PUTTER && !putting()) aimRad = keepAim;
     aimKey = ""; goal = addressGoal(); hud(); wake();
@@ -1602,7 +1761,6 @@ export function mountGame(root, o) {
     const b = e.target.closest("[data-step]"); if (b) { stepK = +b.dataset.step; autoplay = false; fieldPanel(); buildField(); hud(); }
   });
 
-  $("label").hidden = !o.label; $("label").textContent = o.label || "";
   hole = o.hole; st = E.start(hole); inputs = []; dale = o.dale; lines = []; friends = []; stepK = 1;
   tipKey = null; look = false;
   flight = null; fly = null; goal = null; drag = null; swing = null; aimKey = ""; mode = "play";
@@ -1613,7 +1771,7 @@ export function mountGame(root, o) {
   if (keep) for (const i of keep) { if (st.over) break; try { shotFrames(i, false); } catch { break; } }
   club = E.suggestClub(hole, st); if (!st.over) firstLine();
   placeBall();
-  if (!reduce && !keep) { fly = { t0: performance.now(), L: line.length * 2, dur: 1600 + line.length * 2 * 6 }; stepFly(performance.now()); }
+  if (!reduce && !keep) { clearView(null); fly = { t0: performance.now(), L: line.length * 2, dur: 1600 + line.length * 2 * 6 }; stepFly(performance.now()); }
   else snapAddress();
   showIntro(!keep && !st.over);
   hud(); wake(1000);
@@ -1627,12 +1785,12 @@ export function mountGame(root, o) {
     setMode(md) {
       if (!mounted) return;
       if (flight) { flight.t0 = -1e9; stepFlight(performance.now(), 1); }
-      if (swing) swing = null;
-      hideMeter(); dropTrail(); kick = null; puffs.forEach(P => { P.p.visible = false; });
+      if (swing) { swing = null; $("gauge").hidden = true; $("trace").innerHTML = ""; }
+      hideSay(); dropTrail(); kick = null; puffs.forEach(P => { P.p.visible = false; });
       fly = null; mode = md; showIntro(false);
       fieldG.visible = md === "field";
       if (md === "field") {
-        stepK = 1; autoplay = !reduce; fieldPanel(); buildField();
+        clearView(null); stepK = 1; autoplay = !reduce; fieldPanel(); buildField();
         const [tx, ty] = [hole.tee[0] / 1e6, hole.tee[1] / 1e6], [px, py] = pinM(), bx = base.box.map(v => v / 1000);
         orbit.target.copy(W3((tx + px) / 2, (ty + py) / 2, 0));
         orbit.theta = Math.atan2(-(px - tx), py - ty); orbit.phi = 0.9;

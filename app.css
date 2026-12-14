@@ -1513,74 +1513,84 @@ a.dayl:active { color: var(--green); }
   --dh-flag: oklch(0.6 0.19 28); --dh-paper: oklch(0.95 0.04 95); margin: 0 -4px; }
 .dh-stage { scroll-margin-top: calc(64px + var(--sat)); position: relative; height: min(68dvh, 720px); min-height: 380px; border-radius: var(--r); overflow: hidden; background: oklch(0.82 0.05 225); user-select: none; -webkit-user-select: none; color: var(--dh-ink); font-variant-numeric: tabular-nums; }
 .dh-stage.dh-wait { display: grid; place-items: center; padding: 24px; text-align: center; background: var(--card); color: var(--ink2); }
-.dh-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.dh-cv { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .dh-nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; margin: 0; text-align: center; color: oklch(0.25 0.03 150); }
-.dh-hud { position: absolute; left: 10px; right: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
+/* the hole fills the stage; words sit on a shade at its top and bottom edges, never in boxes, and go quiet while the
+   ball is struck and moving */
+.dh-stage::before, .dh-stage::after { content: ""; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; transition: opacity .15s var(--ease-out); }
+.dh-stage::before { top: 0; height: 140px; background: linear-gradient(in oklch to bottom, oklch(0.18 0.03 150 / 0.6), oklch(0.18 0.03 150 / 0)); }
+.dh-stage::after { bottom: 0; height: 128px; background: linear-gradient(in oklch to top, oklch(0.18 0.03 150 / 0.55), oklch(0.18 0.03 150 / 0)); }
+.dh-stage.dh-wait::before, .dh-stage.dh-wait::after { content: none; }
+.dh-hud { position: absolute; z-index: 2; left: 12px; right: 8px; display: flex; justify-content: space-between; gap: 10px; pointer-events: none; transition: opacity .15s var(--ease-out); }
+.dh-stage.dh-quiet .dh-hud, .dh-stage.dh-quiet::before, .dh-stage.dh-quiet::after { opacity: 0; transition: opacity .12s var(--ease-in); }
 .dh-hud.dh-top { top: 10px; align-items: start; }
-.dh-hud.dh-bottom { bottom: 10px; flex-direction: column; align-items: stretch; gap: 8px; }
-.dh-stack { display: flex; flex-direction: column; gap: 6px; align-items: start; min-width: 0; }
-.dh-chip { background: var(--dh-panel); border-radius: var(--r-xs); padding: 5px 10px; font-size: 0.875rem; font-weight: 600; color: var(--dh-ink); }
-.dh-chip b { font-family: var(--fd); font-size: 1.375rem; font-weight: 600; margin-right: 5px; }
-.dh-wind { display: flex; align-items: center; gap: 8px; }
-.dh-wind svg { width: 24px; height: 24px; fill: var(--dh-ink); }
-.dh-mini { width: 92px; height: 148px; border-radius: var(--r-xs); background: var(--dh-panel); padding: 3px; }
-.dh-mini canvas { width: 100%; height: 100%; display: block; }
-.dh-side { display: flex; flex-direction: column; align-items: end; gap: 6px; }
-/* sound on or off, under the map; the waves go and a cross comes when it is off */
-.dh-sound { pointer-events: auto; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-xs); background: var(--dh-panel); color: var(--dh-ink); }
-.dh-sound svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: calc(2px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
+.dh-read { min-width: 0; padding-top: 4px; }
+.dh-read p { margin: 0; }
+.dh-where { font: 600 1.125rem/1.25 var(--fd); letter-spacing: 0.02em; color: var(--dh-ink); }
+.dh-where:empty { display: none; }
+.dh-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin-top: 2px; font-size: 0.875rem; line-height: 1.4; color: var(--dh-ink2); }
+.dh-status b { font-weight: 700; color: var(--dh-ink); }
+.dh-wind { display: inline-flex; align-items: center; gap: 4px; }
+.dh-wind svg { width: 15px; height: 15px; fill: currentColor; }
+.dh-side { display: flex; pointer-events: auto; }
+.dh-ic { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--dh-ink); }
+.dh-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: calc(2px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
 .dh-sound[aria-pressed="true"] .off, .dh-sound[aria-pressed="false"] .on { display: none; }
-.dh-target { align-self: start; font-weight: 400; }
-.dh-label { font-weight: 600; }
-/* the controls are one row of one height: the clubs as one segmented control, then View landing, then Hit */
-.dh-row { display: flex; gap: 8px; align-items: stretch; pointer-events: auto; }
-.dh-clubs { flex: 1; min-width: 0; display: flex; gap: 3px; padding: 3px; background: var(--dh-panel); border: 1px solid oklch(1 0 0 / 0.14); border-radius: calc(var(--r-s) + 3px); }
-.dh-clubs:empty { visibility: hidden; }
-.dh-clubs button { flex: 1; min-width: 0; min-height: 48px; padding: 0 4px; border: 0; border-radius: var(--r-s); background: none; color: var(--dh-ink2); font: 600 1rem var(--fd); letter-spacing: 0.02em; }
-.dh-clubs button[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); }
-.dh-btn { min-height: 56px; padding: 0 14px; border-radius: calc(var(--r-s) + 3px); font: 600 1rem var(--fd); letter-spacing: 0.02em; }
-.dh-look { border: 1px solid oklch(1 0 0 / 0.14); background: var(--dh-panel); color: var(--dh-ink); }
-.dh-look[aria-pressed="true"] { background: var(--dh-you); color: var(--dh-you-ink); border-color: transparent; }
-.dh-hit { min-width: 96px; border: 0; background: var(--dh-you); color: var(--dh-you-ink); font-size: 1.5rem; }
-.dh-meter { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(560px, 84%); height: 32px; pointer-events: none; }
-.dh-bar { position: absolute; inset: 0; border-radius: 16px; background: var(--dh-panel); border: 2px solid oklch(1 0 0 / 0.8); overflow: hidden; }
-.dh-fill { position: absolute; top: 0; bottom: 0; left: 0; background: linear-gradient(in oklch to right, var(--dh-you), oklch(0.74 0.17 52)); }
-.dh-zone { position: absolute; top: 0; bottom: 0; left: 0; width: 12%; background: oklch(1 0 0 / 0.92); }
-.dh-zone::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 2px); width: 4px; background: oklch(0.6 0.14 148); }
-.dh-mark { position: absolute; top: -8px; bottom: -8px; width: 4px; margin-left: -2px; background: oklch(1 0 0); border-radius: 2px; box-shadow: 0 0 0 2px var(--dh-you-ink); }
-.dh-needle { position: absolute; top: -10px; bottom: -10px; width: 6px; margin-left: -3px; background: var(--dh-flag); border-radius: 3px; box-shadow: 0 0 0 2px oklch(1 0 0); }
-.dh-say { position: absolute; left: -20%; right: -20%; top: -32px; text-align: center; font-weight: 600; color: var(--dh-ink); text-shadow: 0 1px 3px oklch(0 0 0 / 0.8); }
-/* struck: the meter holds where it was stopped and the word for the strike is stamped over it; a pure one lights the
-   white green */
-.dh-struck .dh-say { top: -44px; font: 600 1.75rem var(--fd); animation: dh-stamp 0.13s var(--ease-out); }
-.dh-pure .dh-say { color: oklch(0.9 0.16 140); }
-.dh-pure .dh-zone { background: oklch(0.78 0.17 145); }
-.dh-pure .dh-bar { border-color: oklch(0.85 0.17 145); }
-@keyframes dh-stamp { from { opacity: 0; transform: scale(1.3); } }
-/* help sits under the hole, never over it */
-.dh-tip { position: relative; margin: 8px 0 0; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-s); padding: 9px 36px 9px 12px; font-size: 0.9375rem; line-height: 1.4; }
-.dh-x { position: absolute; right: 2px; top: 2px; width: 32px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font-size: 1.125rem; }
-.dh-go { display: block; margin-top: 8px; min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-xs); background: var(--green); color: var(--green-ink); font-weight: 600; }
-.dh-intro { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(400px, calc(100% - 28px)); display: grid; gap: 3px; padding: 14px 16px; border-radius: var(--r-s); background: var(--dh-panel); text-align: center; }
-.dh-intro em { font-style: normal; font-size: 0.75rem; font-weight: 700; color: var(--dh-you); text-transform: uppercase; letter-spacing: 0.06em; }
-.dh-intro b { font: 600 1.75rem var(--fd); }
-.dh-intro span { color: var(--dh-ink2); font-size: 0.875rem; text-wrap: pretty; }
-.dh-intro button { margin-top: 10px; min-height: 52px; border: 0; border-radius: var(--r-xs); background: var(--dh-you); color: var(--dh-you-ink); font: 600 1.25rem var(--fd); }
-.dh-stage.opening .dh-hud.dh-bottom, .dh-stage.opening .dh-target { visibility: hidden; }
-.dh-note { min-height: 1.4em; margin: 8px 4px 0; color: var(--ink2); font-size: 0.875rem; }
-.dh-field { margin: 4px 4px 0; }
+.dh-map[aria-pressed="true"] { color: var(--dh-you); }
+.dh-mini { position: absolute; z-index: 2; top: 58px; right: 12px; width: 104px; height: 168px; padding: 3px; border-radius: var(--r-xs); background: var(--dh-panel); }
+.dh-mini canvas { width: 100%; height: 100%; display: block; }
+.dh-hud.dh-bottom { bottom: 10px; align-items: end; }
+.dh-club, .dh-look { pointer-events: auto; min-height: 44px; padding: 0 4px; border: 0; background: none; font-family: var(--fd); letter-spacing: 0.02em; white-space: nowrap; }
+.dh-club { color: var(--dh-ink); font-size: 1.25rem; font-weight: 600; text-align: left; }
+.dh-club small { margin-left: 4px; font-family: var(--ft); font-size: 0.875rem; font-weight: 500; letter-spacing: 0; color: var(--dh-ink2); }
+.dh-club:not(:disabled)::after { content: "›"; margin-left: 6px; color: var(--dh-ink2); }
+.dh-club:disabled { opacity: 1; }
+.dh-look { color: var(--dh-ink2); font-size: 1rem; font-weight: 600; }
+.dh-look[aria-pressed="true"] { color: var(--dh-you); }
+.dh-target { flex: 1; min-width: 0; margin: 0 0 10px; text-align: center; font-size: 0.875rem; color: var(--dh-ink2); text-wrap: balance; }
+.dh-target b { margin-right: 4px; font: 600 1.375rem var(--fd); color: var(--dh-ink); }
+.dh-target span { display: block; margin-top: 2px; }
+/* the swipe: a thin track down from where the finger came down, filling as it pulls, with a white mark where the
+   planned distance is; the flick's line, and the word for the strike stamped where it was struck */
+.dh-gauge { position: absolute; z-index: 3; width: 8px; margin-left: -4px; border-radius: 4px; background: oklch(0.18 0.02 150 / 0.45); box-shadow: 0 0 0 1px oklch(1 0 0 / 0.5); pointer-events: none; }
+.dh-gauge::before { content: ""; position: absolute; left: 50%; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid oklch(1 0 0 / 0.9); border-radius: 50%; }
+.dh-gauge i { position: absolute; left: 1px; right: 1px; top: 0; border-radius: 3px; background: oklch(1 0 0); }
+.dh-gauge b { position: absolute; left: -10px; width: 28px; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--dh-you); box-shadow: 0 0 0 1px oklch(0.18 0.02 150 / 0.5); }
+.dh-trace { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.dh-trace polyline { fill: none; stroke: oklch(1 0 0 / 0.8); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.dh-trace.gone { opacity: 0; transition: opacity .24s var(--ease-in); }
+.dh-say { position: absolute; z-index: 3; margin: 0; transform: translate(-50%, -160%); font: 600 2rem var(--fd); letter-spacing: 0.02em; color: var(--dh-ink); white-space: nowrap; pointer-events: none; text-shadow: 0 1px 3px oklch(0 0 0 / 0.7); animation: dh-stamp .13s var(--ease-out); }
+.dh-say b { display: block; font-weight: 600; text-align: center; }
+.dh-say small { display: block; font: 600 0.875rem var(--ft); letter-spacing: 0; text-align: center; color: var(--dh-ink); font-variant-numeric: tabular-nums; }
+.dh-say.dh-pure b { color: oklch(0.9 0.16 140); }
+@keyframes dh-stamp { from { opacity: 0; transform: translate(-50%, -160%) scale(1.3); } }
+/* help sits under the hole, never over it: one line, and the way on to the next hole */
+.dh-tip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; color: var(--ink2); font-size: 0.875rem; line-height: 1.4; }
+.dh-tip > span { flex: 1; min-width: 0; text-wrap: pretty; }
+.dh-x { flex: none; width: 32px; min-height: 32px; margin: -6px -6px 0 0; padding: 0; border: 0; background: none; color: var(--ink3); font-size: 1.125rem; }
+.dh-go { flex-basis: 100%; min-height: 48px; padding: 0 16px; border: 0; border-radius: var(--r-xs); background: var(--green); color: var(--green-ink); font: 600 1.125rem var(--fd); letter-spacing: 0.02em; }
+.dh-intro { position: absolute; z-index: 4; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(380px, calc(100% - 28px)); display: grid; gap: 4px; padding: 14px 16px 16px; border-radius: var(--r-s); background: var(--dh-panel); text-align: center; }
+.dh-intro em { font-style: normal; font-size: 0.8125rem; font-weight: 600; color: var(--dh-you); }
+.dh-intro b { font: 600 1.75rem var(--fd); letter-spacing: 0.02em; }
+.dh-intro span { color: var(--dh-ink2); font-size: 0.875rem; text-wrap: balance; }
+.dh-intro button { margin-top: 10px; min-height: 48px; border: 0; border-radius: var(--r-xs); background: var(--dh-you); color: var(--dh-you-ink); font: 600 1.25rem var(--fd); }
+.dh-stage.opening .dh-hud.dh-bottom { visibility: hidden; }
+/* what the last shot did is read out, and shown only when it cost a shot or was no shot at all */
+.dh-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dh-note.dh-loud { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; margin: 8px 4px 0; color: var(--ink2); font-size: 0.875rem; }
+.dh-field { margin: 10px 4px 0; }
 .dh-steps { display: flex; flex-wrap: wrap; gap: 6px; }
-.dh-steps .btn { min-width: 44px; font-variant-numeric: tabular-nums; }
+.dh-steps .btn { min-width: 44px; background: none; font-variant-numeric: tabular-nums; }
 .dh-steps .btn[aria-pressed="true"] { background: var(--green); color: var(--green-ink); border-color: var(--green); }
 .dh-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; font-size: 0.8125rem; color: var(--ink2); }
 .dh-key i { display: inline-block; width: 20px; border-top: 4px solid; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
 .dh-key .you { border-color: var(--dh-you); } .dh-key .dale { border-color: var(--dh-dale); } .dh-key .friend { border-color: var(--dh-friend); } .dh-key .others { border-color: var(--line2); }
 .dh-stepnote { margin: 6px 0 0; font-size: 0.8125rem; color: var(--ink3); }
-.dh-vs { display: flex; gap: 28px; align-items: baseline; }
-.dh-vs b { display: block; font: 500 2.75rem/1 var(--fd); font-variant-numeric: tabular-nums; }
+.dh-vs { display: flex; gap: 32px; align-items: baseline; margin-top: 4px; }
+.dh-vs b { display: block; font: 500 3.25rem/1 var(--fd); font-variant-numeric: tabular-nums; }
 .dh-vs b.you { color: var(--green); }
 .dh-vs span { font-size: 0.8125rem; color: var(--ink3); }
-.dh-quote { margin: 12px 0 0; font-style: italic; text-wrap: pretty; }
+.dh-quote { margin: 14px 0 0; color: var(--ink2); font-style: italic; text-wrap: pretty; }
 .dh-place, .dh-dh { margin: 6px 0 0; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .dh-dh b { color: var(--ink); }
 .dh-hist { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; align-items: end; height: 120px; margin-top: 14px; }
@@ -1596,13 +1606,18 @@ a.dayl:active { color: var(--green); }
 main.bare:has(.dh-full) { display: block; place-items: normal; padding: 0; }
 .dh.dh-full { position: relative; margin: 0; }
 .dh-full .dh-stage { height: calc(100dvh - 7.5rem - var(--sab)); min-height: 360px; border-radius: 0; }
-.dh-full .dh-hud.dh-top { top: calc(10px + var(--sat)); padding-left: 52px; }
-.dh-full .dh-tip { margin: 8px 10px 0; }
+.dh-full .dh-hud.dh-top { top: calc(10px + var(--sat)); padding-left: 40px; }
+.dh-full .dh-stage::before { height: calc(140px + var(--sat)); }
+.dh-full .dh-tip { margin: 10px 14px 0; }
 .dh-full .dh-note { margin: 8px 12px 0; }
 .dh-full .dh-field { margin: 4px 12px 0; }
-.dh-close { position: absolute; z-index: 3; top: calc(10px + var(--sat)); left: 10px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: calc(var(--r-s) + 3px); background: var(--dh-panel); color: var(--dh-ink); }
+.dh-close { position: absolute; z-index: 5; top: calc(10px + var(--sat)); left: 6px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--r-xs); color: var(--dh-ink); }
 .dh-close svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: calc(2px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
-.dh-below { max-width: 640px; margin: 0 auto; padding: 16px 16px calc(24px + var(--sab)); }
+.dh-below { max-width: 640px; margin: 0 auto; padding: 8px 16px calc(24px + var(--sab)); }
+/* under the hole the sections are told apart by space and a rule, not boxes */
+.dh-below .panel { margin-top: 28px; padding: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.dh-below .panel:first-child { margin-top: 4px; border-top: 0; }
+.dh-below .panel > .ph { padding: 14px 0 6px; border-bottom: 0; }
 .dh-brow .n { flex: none; width: 2.2em; font-family: var(--fd); color: var(--ink3); font-variant-numeric: tabular-nums; }
 .dh-brow.me .t b { font-weight: 700; }
 /* the day's card: a column per hole, grouped by place; a played hole's number opens it */

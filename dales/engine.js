@@ -261,6 +261,42 @@ function scatterHills(rng, env, layers, bounds, shaped, level) {
   return out;
 }
 
+// The shapes a green is given from engine 2: first a fall across it, the shoulder of a wide hill whose middle lies off
+// to one side, then tiers, crowns, hollows and ridges, each a hill (a ridge three in a row), steep as the day is hard
+// but never past the cap, the ground round the pin kept near level, and never under water or a tee
+const SHAPES = [[25000, 10000, 0, 0, 0], [9000, 6000, 45, 20, 0], [4000, 3500, 10, 0, 1], [4000, 3500, 10, 0, -1], [3000, 1500, 20, 0, 1]];
+function shapeGreen(rng, rules, layers, hills, pin, level) {
+  const green = layers.filter(l => l.s === GREEN), keep = layers.filter(l => wet(l.s) || l.s === TEE);
+  const gb = green.reduce((b, l) => [Math.min(b[0], l.bb[0]), Math.min(b[1], l.bb[1]), Math.max(b[2], l.bb[2]), Math.max(b[3], l.bb[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+  const onGreen = (x, y) => green.some(l => surfaceIn([l], null, x, y) === GREEN);
+  const ground = list => ({ hills: list, hillGrid: hillGrid(list) });
+  const fall = (g, x, y) => { const fx = heightAt(g, x + 500, y) - heightAt(g, x - 500, y), fy = heightAt(g, x, y + 500) - heightAt(g, x, y - 500); return isqrt(fx * fx + fy * fy); };
+  const pinFall = g => Math.max(...[[0, 0], [1200, 0], [-1200, 0], [0, 1200], [0, -1200], [850, 850], [-850, 850], [850, -850], [-850, -850]].map(([dx, dy]) => fall(g, pin[0] + dx, pin[1] + dy)));
+  const steepest = (g, x0, y0, r) => {
+    let most = 0;
+    for (let x = x0 - r; x <= x0 + r; x += 1000) for (let y = y0 - r; y <= y0 + r; y += 1000) if (onGreen(x, y)) most = Math.max(most, fall(g, x, y));
+    return most;
+  };
+  const out = [], want = rules.count[level];
+  let tilted = false;
+  for (let t = 0; t < want * 8 + 4 && out.length < want + 1; t++) {
+    const kind = tilted ? 1 + rng() % (SHAPES.length - 1) : 0, [r0, rs, flat, fs, sign] = SHAPES[kind], r = r0 + rng() % (rs + 1);
+    const dir = rng() % 4096, up = sign || (rng() % 2 ? 1 : -1), f = idiv(r * (flat + rng() % (fs + 1)), 100);
+    const x = kind ? gb[0] + rng() % (gb[2] - gb[0] + 1) : pin[0] + idiv(idiv(r, 2) * sin(dir), ONE), y = kind ? gb[1] + rng() % (gb[3] - gb[1] + 1) : pin[1] + idiv(idiv(r, 2) * cos(dir), ONE);
+    const z = up * idiv((r - f) * (kind ? rules.slope : rules.tilt)[level] * (60 + rng() % 41), 154000);
+    if ((kind && !onGreen(x, y)) || !z) continue;
+    if (!kind && t >= 4) { tilted = true; continue; }
+    const group = kind === 4 ? [-1, 0, 1].map(k => [x + idiv(k * r * sin(dir), ONE), y + idiv(k * r * cos(dir), ONE), r, f, z]) : [[x, y, r, f, z]];
+    if (group.some(([hx, hy]) => keep.some(l => { for (let i = 0; i < l.pts.length; i += 2) { const dx = idiv(l.pts[i] - hx, M), dy = idiv(l.pts[i + 1] - hy, M), rr = idiv(r, M) + 2; if (dx * dx + dy * dy <= rr * rr) return true; } return false; }))) continue;
+    const was = ground([...hills, ...out]), now = ground([...hills, ...out, ...group]);
+    if (pinFall(now) > Math.max(rules.pin[level], pinFall(was))) continue;
+    if (group.some(([hx, hy]) => steepest(now, hx, hy, r) > Math.max(rules.cap, steepest(was, hx, hy, r)))) continue;
+    out.push(...group);
+    tilted = true;
+  }
+  return out;
+}
+
 function fingerprint(hole) {
   const ints = [hole.day, hole.par, ...textCodes(hole.env.id), ...textCodes(hole.pieces.join(",")), ...hole.bounds,
     ...hole.tee, ...hole.pin, hole.wind.dir, hole.wind.w, hole.slope.dir, hole.slope.level];
@@ -274,6 +310,8 @@ function fingerprint(hole) {
   }
   return (h >>> 0).toString(16).padStart(8, "0");
 }
+
+export const engineFor = (day, lib = LIBRARY) => lib.engines.filter(e => live(e, day)).at(-1);
 
 // how hard a day plays, 0 gentle to 4 hard, from its weekday
 export const levelOf = (day, lib = LIBRARY) => lib.rules.weekdays[weekdayOf(day)];
@@ -326,7 +364,7 @@ export function buildHole(day, keys, lib = LIBRARY, ids = null, fix = null) {
   const pool = lib.pieces.filter(p => live(p, day) && envsOf(p).includes(env.id));
   let seq = ids ? ids.map(id => lib.pieces.find(p => p.id === id)) : null;
   if (seq) par = seq.length;
-  const level = levelOf(day, lib);
+  const level = levelOf(day, lib), e = engineFor(day, lib);
   for (let t = 0; t < rules.tries && !seq; t++) seq = choosePieces(rng, pool, par, mood, rules, level);
   if (!seq) throw new Error(`no hole for day ${day}`);
 
@@ -344,10 +382,15 @@ export function buildHole(day, keys, lib = LIBRARY, ids = null, fix = null) {
   const slope = { dir: rng() % 4096, level: sLo + rng() % (sHi - sLo + 1) };
   const { trees, grid } = plantTrees(rng, env, layers, bounds, fixed, level);
   const hills = [...shaped, ...scatterHills(rng, env, layers, bounds, shaped, level)];
+  // from engine 2 the green's shapes do the work the one even tilt did
+  if (e.greens) { slope.level = 0; hills.push(...shapeGreen(rng, e.greens, layers, hills, [pinAt[0], pinAt[1]], level)); }
 
-  const e = lib.engine, accel = (k, dir) => [idiv(k * sin(dir), ONE), idiv(k * cos(dir), ONE)];
-  const lie = k => env.lies?.[k] ? { ...e.lies[k], ...env.lies[k] } : e.lies[k];
-  const lies = [env.off, lie("rough"), lie("fairway"), lie("tee"), lie("green"), lie("sand"), null, null];
+  const accel = (k, dir) => [idiv(k * sin(dir), ONE), idiv(k * cos(dir), ONE)];
+  const own = e.envs?.[env.id] || env.lies || {};
+  const lie = k => own[k] ? { ...e.lies[k], ...own[k] } : e.lies[k];
+  const lies = [e.envs ? { ...env.off, ...own.off } : env.off, lie("rough"), lie("fairway"), lie("tee"), lie("green"), lie("sand"), null, null];
+  // from engine 2 a hard day's greens run faster and hold an approach less
+  if (e.greens) { const g = e.greens, l = lies[GREEN]; lies[GREEN] = { ...l, decel: idiv(l.decel * g.pace[level], 1000), bite: idiv(l.bite * g.hold[level], 1000) }; }
   const hole = {
     day, no: fix ? fix.no : null, key: keys.day, par, mood, level, env, engine: e, pieces: seq.map(p => p.id), layers, trees, grid, hills, hillGrid: hillGrid(hills), joins, bounds, lies,
     tee: [tee[0] * M, tee[1] * M], pin: [pinAt[0] * M, pinAt[1] * M],
@@ -388,10 +431,16 @@ export function carryOf(hole, st, club, power) {
 }
 
 // the still-air carry a full swing needs to come down on a spot dz mm above the ball and d mm away: it lands on the way
-// down, falling 4·apex for every carry, so a rise costs carry and a drop gives it back
+// down, falling 4·apex for every carry (from engine 2, as steeply as its flight comes down), so a rise costs carry and a
+// drop gives it back
 export function playsLike(hole, club, d, dz) {
-  const c = hole.engine.clubs[club];
+  const e = hole.engine, c = e.clubs[club];
   let need = d;
+  if (e.flight) {
+    const rows = carryTable(e, club, 1000);
+    for (let i = 0; i < 3; i++) need = Math.max(idiv(d, 4), d + idiv(dz * rows[Math.min(rows.length - 1, idiv(speedFor(e, club, need, 1000) + 15, 30))].run, 1000));
+    return need;
+  }
   for (let i = 0; i < 3; i++) {
     const power = Math.min(1000, idiv(need * 1000, c.carry * MM)), fall = idiv(4 * c.apex * MM * (300 + idiv(7 * power, 10)), 1000);
     need = idiv(d * fall, Math.max(idiv(fall, 4), fall - dz));
@@ -424,36 +473,128 @@ function treesOver(hole, xm, ym) {
   return near.filter(i => { const [tx, ty, r] = hole.trees[i], dx = xm - tx, dy = ym - ty; return dx * dx + dy * dy <= r * r; });
 }
 
-// a ball lying under a tree gets a clear swing out of it; any other canopy it meets below the top knocks it down
-function treeHit(hole, xm, ym, z, under) {
+// the tree whose canopy a ball meets below its top, or -1: one the ball lies under, or has already hit, it passes.
+// From engine 2 (F) a tree is a trunk under a crown: a ball below the crown meets only the trunk, and one that lay
+// under the crown (skip holds ~i) passes only the crown
+function treeAt(hole, xm, ym, z, skip, F) {
   const near = hole.grid.get(cellKey(Math.floor(xm / CELL), Math.floor(ym / CELL)));
-  if (!near) return false;
+  if (!near) return -1;
   for (const i of near) {
-    const [tx, ty, r, ht] = hole.trees[i];
-    if (z >= ht * M || under.includes(i)) continue;
-    const dx = xm - tx, dy = ym - ty;
-    if (dx * dx + dy * dy <= r * r) return true;
+    const [tx, ty, r, ht] = hole.trees[i], crown = !F || z >= idiv(ht * F.crown, 1000) * M;
+    if (z >= ht * M || skip.includes(i) || crown && skip.includes(~i)) continue;
+    const dx = xm - tx, dy = ym - ty, tr = crown ? r : idiv(r * F.trunk, 1000);
+    if (dx * dx + dy * dy <= tr * tr) return i;
   }
-  return false;
+  return -1;
 }
 
+// ---------------------------------------------------------------- the flight, from engine 2
+
+// a tick in the air: gravity, drag against the moving air, lift from backspin and a push sideways from sidespin; spin
+// beyond what the speed can use (cap per 10000 of it) adds nothing, so a slow, spinning ball never climbs away
+function fly(b, F, wx, wy) {
+  const rx = b.vx - wx, ry = b.vy - wy, rz = b.vz, sp = isqrt(rx * rx + ry * ry + rz * rz), rh = isqrt(rx * rx + ry * ry);
+  let ax = -idiv(sp * rx, F.drag), ay = -idiv(sp * ry, F.drag), az = -idiv(sp * rz, F.drag) - F.g;
+  if (rh) {
+    const most = idiv(sp * F.cap, 10000), lift = idiv(Math.min(b.back, most) * sp, F.lift), up = idiv(lift * rz, sp);
+    const push = idiv(Math.max(-most, Math.min(most, b.side)) * sp, F.side);
+    ax += idiv(push * ry - up * rx, rh); ay -= idiv(push * rx + up * ry, rh); az += idiv(lift * rh, sp);
+  }
+  b.vx += ax; b.vy += ay; b.vz += az;
+  b.back -= idiv(b.back * F.decay, 100000); b.side -= idiv(b.side * F.decay, 100000);
+}
+
+// a club struck at q per mille of its launch speed, its backspin `keep` per mille of the club's from this lie
+function launch(c, q, aim, keep) {
+  const v = idiv(c.v0 * q, 1000), vh = idiv(v * cos(c.launch), ONE);
+  return { vx: idiv(vh * sin(aim), ONE), vy: idiv(vh * cos(aim), ONE), vz: idiv(v * sin(c.launch), ONE), back: idiv(idiv(c.spin * keep, 1000) * (500 + idiv(q, 2)), 1000), side: 0 };
+}
+
+// each club's carry over flat ground in still air at every launch speed, in mm, with how far it runs on for every
+// mm it falls as it comes down
+const tables = new Map();
+function carryTable(e, club, keep) {
+  const id = `${e.id}:${club}:${keep}`;
+  if (!tables.has(id)) {
+    const rows = [];
+    for (let q = 0; q <= 1200; q += 30) {
+      const b = launch(e.clubs[club], q, 0, keep);
+      let y = 0, z = 0, py = 0, pz = 0, t = 0;
+      if (q) do { py = y; pz = z; fly(b, e.flight, 0, 0); y += b.vy; z += b.vz; t++; } while (z > 0 && t < e.maxTicks);
+      rows.push({ q, carry: idiv(pz > z ? py + idiv((y - py) * pz, pz - z) : y, M), run: pz > z ? idiv((y - py) * 1000, pz - z) : 0 });
+    }
+    tables.set(id, rows);
+  }
+  return tables.get(id);
+}
+// the launch speed, per mille, that carries `carry` mm
+function speedFor(e, club, carry, keep) {
+  const rows = carryTable(e, club, keep);
+  let i = 1;
+  while (i < rows.length - 1 && rows[i].carry < carry) i++;
+  const a = rows[i - 1], b = rows[i];
+  return Math.max(0, a.q + idiv((carry - a.carry) * (b.q - a.q), Math.max(1, b.carry - a.carry)));
+}
+
+// the ball meets the ground and leaves it at the ground's own slope, keeping `bounce` of its speed into the ground
+// and `grip` of its speed along it, less what its backspin bites; returns how fast it leaves the ground
+function bounce(hole, b, x, y, lie, F) {
+  const xm = idiv(x, M), ym = idiv(y, M);
+  const fx = heightAt(hole, xm + 500, ym) - heightAt(hole, xm - 500, ym), fy = heightAt(hole, xm, ym + 500) - heightAt(hole, xm, ym - 500);
+  const nn = isqrt(fx * fx + fy * fy + 1000000), vn = idiv(b.vz * 1000 - b.vx * fx - b.vy * fy, nn);
+  if (vn >= 0) return vn;
+  const tx = b.vx + idiv(vn * fx, nn), ty = b.vy + idiv(vn * fy, nn), tz = b.vz - idiv(vn * 1000, nn), th = isqrt(tx * tx + ty * ty + tz * tz);
+  const along = Math.max(-idiv(th, 4), idiv(th * lie.grip, 1000) - b.back * lie.bite), out = -idiv(vn * lie.bounce, 1000);
+  b.vx = (th ? idiv(tx * along, th) : 0) - idiv(out * fx, nn);
+  b.vy = (th ? idiv(ty * along, th) : 0) - idiv(out * fy, nn);
+  b.vz = (th ? idiv(tz * along, th) : 0) + idiv(out * 1000, nn);
+  b.back = idiv(b.back * F.spinKeep, 1000); b.side = 0;
+  return out;
+}
+
+// off a trunk: bounced away from it; into a crown: most of the pace gone, nudged outward, falling through the leaves
+function glance(b, [tx, ty, , ht], xm, ym, z, F) {
+  const nx = xm - tx, ny = ym - ty, nl = isqrt(nx * nx + ny * ny) || 1, trunk = z < idiv(ht * F.crown, 1000) * M, keep = trunk ? F.bark : F.canopy;
+  const vr = idiv(b.vx * nx + b.vy * ny, nl);
+  if (trunk && vr < 0) { b.vx -= idiv(2 * vr * nx, nl); b.vy -= idiv(2 * vr * ny, nl); }
+  b.vx = idiv(b.vx * keep, 1000); b.vy = idiv(b.vy * keep, 1000);
+  if (!trunk) {
+    const hs = isqrt(b.vx * b.vx + b.vy * b.vy);
+    b.vx += idiv(hs * nx, 4 * nl); b.vy += idiv(hs * ny, 4 * nl); b.vz = idiv(Math.min(0, b.vz) * keep, 1000);
+  }
+  b.back = idiv(b.back * keep, 1000); b.side = 0;
+}
+
+// ---------------------------------------------------------------- a stroke
+
+// engine 1 takes [club, aim, power], engine 2 [club, aim, power, spin], spin -1000..1000 curving it right, none on a putt
 export function validInput(hole, st, input) {
-  if (!Array.isArray(input) || input.length !== 3) return false;
-  const [club, aim, power] = input;
-  return [club, aim, power].every(Number.isInteger) && aim >= 0 && aim < 4096 && power >= 0 && power <= 1000 && clubsFor(hole, st).includes(club);
+  if (!Array.isArray(input) || input.length !== (hole.engine.flight ? 4 : 3)) return false;
+  const [club, aim, power, spin = 0] = input;
+  return input.every(Number.isInteger) && aim >= 0 && aim < 4096 && power >= 0 && power <= 1000 && spin >= -1000 && spin <= 1000
+    && (club !== PUTTER || !spin) && clubsFor(hole, st).includes(club);
 }
 
-// one stroke: returns the next state; onTick(x, y, z) sees every tick for drawing and hashing
+// one stroke: returns the next state; onTick(x, y, z, ev) sees every tick for drawing and hashing, ev 1 as the ball
+// touches the ground, 2 as it hits a tree, 3 as it drops in the cup
 export function step(hole, st, input, onTick) {
   if (st.over) throw new Error("the hole is over");
   if (!validInput(hole, st, input)) throw new Error(`bad shot ${JSON.stringify(input)}`);
-  const e = hole.engine, [club, aim, power] = input, sx = st.x, sy = st.y;
-  let x = sx, y = sy, vx, vy, T = 0, apex = 0, t = 0, air = club !== PUTTER;
+  const e = hole.engine, F = e.flight, [club, aim, power, spin = 0] = input, sx = st.x, sy = st.y;
+  let x = sx, y = sy, vx, vy, T = 0, apex = 0, t = 0, air = club !== PUTTER, ball = null, top = false, wx = 0, wy = 0;
   let lastX = sx, lastY = sy, landX = null, landY = null, midX = sx, midY = sy, holed = false, penalty = false, lipped = false;
-  const roll = [], under = air ? treesOver(hole, idiv(sx, M), idiv(sy, M)) : [];
+  const roll = [], under = air ? treesOver(hole, idiv(sx, M), idiv(sy, M)).map(i => F ? ~i : i) : [];
   const z0 = heightAt(hole, idiv(sx, M), idiv(sy, M)) * M;
+  let z = z0;
+  const [cx, cy] = hole.pin, cup = e.cup;
 
-  if (air) {
+  if (air && F) {
+    const c = e.clubs[club], keep = hole.lies[st.lie].spin[club];
+    ball = launch(c, speedFor(e, club, carryOf(hole, st, club, power), keep), aim, keep);
+    ball.side = idiv(idiv(c.side * spin, 1000) * keep, 1000);
+    const w = hole.wind.w * F.wind;
+    wx = idiv(w * sin(hole.wind.dir), ONE); wy = idiv(w * cos(hole.wind.dir), ONE);
+  } else if (air) {
     const c = e.clubs[club], carry = carryOf(hole, st, club, power) * M;
     T = Math.max(1, idiv(c.ticks * (2000 + 3 * power), 5000));
     apex = idiv(c.apex * M * MM * (300 + idiv(7 * power, 10)), 1000);
@@ -464,19 +605,39 @@ export function step(hole, st, input, onTick) {
     vx = idiv(v0 * sin(aim), ONE); vy = idiv(v0 * cos(aim), ONE);
   }
 
-  const [cx, cy] = hole.pin, cup = e.cup;
   for (let n = 0; n < e.maxTicks; n++) {
+    if (air && ball) {
+      fly(ball, F, wx, wy);
+      x += ball.vx; y += ball.vy; z += ball.vz;
+      if (!top && ball.vz <= 0) { top = true; midX = x; midY = y; }
+      const s = lieAt(hole, x, y), ground = heightAt(hole, idiv(x, M), idiv(y, M)) * M;
+      if (s === LOST) { if (onTick) onTick(x, y, Math.max(z, ground), 0); penalty = true; break; }
+      if (!penal(hole, s)) { lastX = x; lastY = y; }
+      const tree = treeAt(hole, idiv(x, M), idiv(y, M), z - ground, under, F);
+      if (tree >= 0) { under.push(tree); glance(ball, hole.trees[tree], idiv(x, M), idiv(y, M), z - ground, F); if (onTick) onTick(x, y, z, 2); continue; }
+      if (z > ground) { if (onTick) onTick(x, y, z, 0); continue; }
+      z = ground;
+      if (landX === null) { landX = x; landY = y; }
+      if (onTick) onTick(x, y, z, 1);
+      if (penal(hole, s)) { penalty = true; break; }
+      const px = idiv(x - cx, M), py = idiv(y - cy, M);
+      if (s === GREEN && px * px + py * py <= cup.r * cup.r && isqrt(ball.vx * ball.vx + ball.vy * ball.vy) <= cup.dunk) {
+        holed = true; x = cx; y = cy; if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 3); break;
+      }
+      if (bounce(hole, ball, x, y, hole.lies[s], F) < F.rollAt) { air = false; vx = ball.vx; vy = ball.vy; }
+      continue;
+    }
     if (air) {
       x += vx; y += vy; t++;
       vx += hole.wind.a[0]; vy += hole.wind.a[1];
       // the ball keeps falling past T into a dip and meets a rise early
-      const z = z0 + idiv(4 * apex * t * (T - t), T * T), ground = heightAt(hole, idiv(x, M), idiv(y, M)) * M;
+      z = z0 + idiv(4 * apex * t * (T - t), T * T);
+      const ground = heightAt(hole, idiv(x, M), idiv(y, M)) * M;
       if (t === idiv(T, 2)) { midX = x; midY = y; }
-      const s = lieAt(hole, x, y);
-      if (onTick) onTick(x, y, Math.max(z, ground));
+      const s = lieAt(hole, x, y), knocked = treeAt(hole, idiv(x, M), idiv(y, M), z - ground, under) >= 0;
+      if (onTick) onTick(x, y, Math.max(z, ground), knocked ? 2 : z <= ground ? 1 : 0);
       if (s === LOST) { penalty = true; break; }
       if (!penal(hole, s)) { lastX = x; lastY = y; }
-      const knocked = treeHit(hole, idiv(x, M), idiv(y, M), z - ground, under);
       if (knocked || z <= ground) {
         air = false; landX = x; landY = y;
         if (penal(hole, s)) { penalty = true; break; }
@@ -502,18 +663,19 @@ export function step(hole, st, input, onTick) {
     }
     const over = s === GREEN && Math.abs(px) < 3000 && Math.abs(py) < 3000 && cupHit(px, py, idiv(vx, M), idiv(vy, M), cup.r);
     if (over && !lipped) {
-      if (speed <= cup.speed) { holed = true; x = cx; y = cy; if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M); break; }
+      if (speed <= cup.speed) { holed = true; x = cx; y = cy; if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 3); break; }
       vx = idiv(vx * cup.lip, 1000); vy = idiv(vy * cup.lip, 1000);
     }
     lipped = over;
-    const keep = speed - lie.decel;
+    const keep = Math.max(0, speed - lie.decel - idiv(speed * (lie.drag || 0), 1000));
     vx = idiv(vx * keep, speed); vy = idiv(vy * keep, speed);
     x += vx; y += vy;
     roll.push(x, y);
-    if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M);
+    if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 0);
   }
 
   if (landX === null) { landX = sx; landY = sy; }
+  if (ball && !top) { midX = idiv(sx + landX, 2); midY = idiv(sy + landY, 2); }
   if (club === PUTTER && roll.length) { const k = (roll.length >> 2) << 1; midX = roll[k]; midY = roll[k + 1]; }
   const restX = x, restY = y;
   let strokes = st.strokes + 1;
@@ -527,12 +689,24 @@ export function step(hole, st, input, onTick) {
     }
   }
   const lie = holed ? GREEN : lieAt(hole, x, y);
-  const shot = { club, aim, power, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed };
+  const shot = { club, aim, power, spin, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed };
   const over = holed || strokes >= e.maxStrokes;
   return { x, y, lie, strokes, holed, over, shots: [...st.shots, shot] };
 }
 
 export const scoreOf = st => st.holed ? st.strokes : 11;
+
+// a shot's flight in still air from the ball to where it first comes down, as [x, y, z] in µm: the line the screen draws
+const DOWN = {};
+export function flightPreview(hole, st, input) {
+  if (input[0] === PUTTER) return [];
+  const still = { ...hole, wind: { ...hole.wind, w: 0, a: [0, 0] }, grid: new Map() }, pts = [[st.x, st.y, heightAt(hole, idiv(st.x, M), idiv(st.y, M)) * M]];
+  try { step(still, st, input, (x, y, z, ev) => { pts.push([x, y, z]); if (ev) throw DOWN; }); } catch (err) { if (err !== DOWN) throw err; }
+  return pts;
+}
+
+// which way and how steeply the ground falls at a point in mm: mm of drop per metre, east and north
+export const slopeAt = (hole, xm, ym) => [heightAt(hole, xm - 500, ym) - heightAt(hole, xm + 500, ym), heightAt(hole, xm, ym - 500) - heightAt(hole, xm, ym + 500)];
 
 // a whole round from its inputs, as the Worker replays it; the hash covers every tick
 export function play(hole, inputs, onTick) {
