@@ -817,4 +817,103 @@ export const DESIGNS = [
       { kind: "water", on: [2, 450, 24], size: [140, 6], box: true },
       { kind: "sand", at: [3, -15, -9], size: [8, 7] },
     ] },
+  // ---------------------------------------------------------------- the fens is the water place: eight more, every one wet
+  // a tee on a jetty, water on three sides, to a green on the far bank
+  { id: "fens.jetty", from: B1, pars: [3], envs: ["fens"], hard: 2, mirror: true,
+    legs: [{ reach: [1, 750, 950], fw: [[0, 0], [420, 0], [440, 26], [1000, 28]], rough: [[0, 0], [420, 0], [440, 38], [1000, 38]] }],
+    green: { size: [26, 24], rough: 8 },
+    features: [
+      { kind: "water", on: [0, 300, 0], size: [60, 80] },
+      { kind: "water", at: [0, -2, 22], size: [34, 24] },
+      { kind: "water", at: [0, -2, -22], size: [34, 24] },
+    ] },
+  // an island green: the fairway stops short, and water lies all round the green
+  { id: "fens.island", from: B1, pars: [3], envs: ["fens"], hard: 3, mirror: true,
+    legs: [{ reach: [1, 760, 920], fw: [[0, 28], [720, 28], [740, 0], [1000, 0]], rough: [[0, 40], [720, 40], [740, 0], [1000, 0]] }],
+    green: { size: [24, 22], rough: 6 },
+    features: [
+      { kind: "water", at: [1, -30, 0], size: [30, 74] },
+      { kind: "water", at: [1, 30, 0], size: [30, 74] },
+      { kind: "water", at: [1, 0, 31], size: [76, 22] },
+      { kind: "water", at: [1, 0, -31], size: [76, 22] },
+      { kind: "water", at: [1, -26, 26], size: [30, 30] },
+      { kind: "water", at: [1, -26, -26], size: [30, 30] },
+      { kind: "water", at: [1, 26, 26], size: [30, 30] },
+      { kind: "water", at: [1, 26, -26], size: [30, 30] },
+    ] },
+  // a causeway: the fairway runs between two meres with a few metres of reeds either side
+  { id: "fens.causeway", from: B1, pars: [4], envs: ["fens"], hard: 3, mirror: true,
+    legs: [
+      { reach: [0, 880, 960], fw: 28, rough: 36 },
+      { turn: [-120, 120], reach: [1, 550, 750], fw: 30, rough: 40 },
+    ],
+    green: { size: [26, 24] },
+    features: [
+      { kind: "water", on: [0, 480, 44], size: [200, 50], box: true },
+      { kind: "water", on: [0, 480, -44], size: [200, 50], box: true },
+      { kind: "sand", at: [2, -14, 9], size: [8, 7] },
+    ] },
+  // a mere to carry from the tee, and another beside the green
+  { id: "fens.meres", from: B1, pars: [4], envs: ["fens"], hard: 2, mirror: true,
+    legs: [
+      { reach: [0, 880, 960], fw: [[0, 0], [380, 0], [400, 36], [1000, 36]], rough: [[0, 24], [380, 24], [400, 48], [1000, 48]] },
+      { turn: [-150, 150], reach: [1, 550, 750], fw: 32 },
+    ],
+    green: { size: [26, 24] },
+    features: [
+      { kind: "water", on: [0, 230, 0], size: [70, 90] },
+      { kind: "water", at: [2, 6, 28], size: [50, 26] },
+    ] },
+  // a winding drain that the hole crosses twice on the slant
+  { id: "fens.winding", from: B1, pars: [4], envs: ["fens"], hard: 2, mirror: true,
+    legs: [
+      { reach: [0, 880, 960], fw: 36 },
+      { turn: [-200, 200], reach: [1, 550, 750], fw: 32 },
+    ],
+    green: { size: [26, 24] },
+    features: [
+      { kind: "water", on: [0, 450, 0], size: [6, 120], box: true, angle: 400 },
+      { kind: "water", on: [1, 500, 0], size: [6, 110], box: true, angle: -400 },
+      { kind: "water", on: [0, 450, 50], size: [60, 6], box: true },
+    ] },
+  // pools in the fairway itself where a drive lands, dry ground between them
+  { id: "fens.pools", from: B1, pars: [4], envs: ["fens"], hard: 3, mirror: true,
+    legs: [
+      { reach: [0, 880, 960], fw: 42 },
+      { turn: [-150, 150], reach: [1, 550, 750], fw: 36 },
+    ],
+    green: { size: [26, 24] },
+    features: [
+      { kind: "water", on: [0, 780, 12], size: [24, 16] },
+      { kind: "water", on: [0, 920, -12], size: [22, 16] },
+      { kind: "water", on: [1, 400, 10], size: [20, 14] },
+      { kind: "sand", at: [2, -14, -9], size: [8, 7] },
+    ] },
+  // the drain crosses three times, once for every shot
+  { id: "fens.thrice", from: B1, pars: [5], envs: ["fens"], hard: 3, mirror: true,
+    legs: [
+      { reach: [0, 880, 960], fw: 38 },
+      { turn: [-200, 200], reach: [0, 700, 780], fw: 36 },
+      { turn: [-150, 150], reach: [1, 450, 560], fw: 34 },
+    ],
+    green: { size: [28, 24] },
+    features: [
+      { kind: "water", on: [0, 380, 0], size: [6, 110], box: true, angle: 120 },
+      { kind: "water", on: [1, 550, 0], size: [6, 110], box: true, angle: -150 },
+      { kind: "water", on: [2, 600, 0], size: [6, 100], box: true, angle: 200 },
+    ] },
+  // a lake down the whole of one side, the green on its shore
+  { id: "fens.lakeside", from: B1, pars: [5], envs: ["fens"], hard: 2, mirror: true,
+    legs: [
+      { reach: [0, 880, 960], fw: 36, rough: 44 },
+      { turn: [-100, 100], reach: [0, 700, 780], fw: 34, rough: 44 },
+      { turn: [-100, 100], reach: [1, 450, 560], fw: 32, rough: 42 },
+    ],
+    green: { size: [28, 24], rough: 8 },
+    features: [
+      { kind: "water", on: [0, 500, 50], size: [240, 60], box: true },
+      { kind: "water", on: [1, 500, 48], size: [200, 56], box: true },
+      { kind: "water", on: [2, 500, 44], size: [120, 50], box: true },
+      { kind: "water", at: [3, 26, 10], size: [30, 50] },
+    ] },
 ];
