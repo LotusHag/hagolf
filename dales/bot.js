@@ -171,7 +171,7 @@ function plan(seen, pts, st) {
       const d = dist(ball, p);
       if (d < short || d * 1000 > full * 1050 || dist(p, pin) > toPin + 10000) continue;
       const s = E.surfaceAt(seen, p[0], p[1]);
-      if (s === E.LOST || E.wet(s) || (s === E.OFF && seen.env.off.penalty)) continue;
+      if (s === E.LOST || E.wet(s) || (s === E.OFF && seen.lies[E.OFF].penalty)) continue;
       cands.push({ club, p, s, cost: expect(s, dist(p, pin)) });
     }
   }

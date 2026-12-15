@@ -164,7 +164,17 @@ export function surfaceIn(layers, bounds, x, y) {
   }
   return OFF;
 }
-export const surfaceAt = (hole, x, y) => surfaceIn(hole.layers, hole.bounds, x, y);
+// rough past a place's out-of-bounds stakes (hole.oob, from engine 3) is the off ground
+export function surfaceAt(hole, x, y) {
+  const s = surfaceIn(hole.layers, hole.bounds, x, y);
+  return s === ROUGH && hole.oob && outOfBounds(hole.oob, x, y) ? OFF : s;
+}
+export function outOfBounds(o, xm, ym) {
+  const gx = xm - o.x0, gy = ym - o.y0, i = Math.floor(gx / o.cell), j = Math.floor(gy / o.cell);
+  if (i < 0 || j < 0 || i >= o.nx - 1 || j >= o.ny - 1) return true;
+  if (o.side && i * o.side > o.edge[j]) return false;
+  return blend(o.d, j * o.nx + i, o.nx, idiv((gx - i * o.cell) * 1024, o.cell), idiv((gy - j * o.cell) * 1024, o.cell)) > o.m;
+}
 
 const CELL = 10000;
 const cellKey = (cx, cy) => (cx + 4096) * 8192 + (cy + 4096);
@@ -264,6 +274,16 @@ function blend(w, k, nx, fx, fy) {
   const lo = w[k] + idiv((w[k + 1] - w[k]) * fx, 1024), hi = w[k + nx] + idiv((w[k + nx + 1] - w[k + nx]) * fx, 1024);
   return lo + idiv((hi - lo) * fy, 1024);
 }
+// the fairway field cut into tiers `step` mm apart: each flat up to its bank, the last `bank` mm of a step climbed
+// in a smoothstep, so a park is flats with short banks between them
+function terrace(h, { step, bank }) {
+  let q = idiv(h, step);
+  if (h < 0 && q * step !== h) q--;
+  const r = h - q * step, flat = step - bank;
+  if (r <= flat) return q * step;
+  const u = idiv((r - flat) * 1024, bank), s = idiv(idiv(u * u, 1024) * (3072 - 2 * u), 1024);
+  return q * step + idiv(step * s, 1024);
+}
 // the noise's height in mm at a point: the fairway field by its weight, the green's by its own, eased towards its height
 // at the pin within `ease` mm of it so the cup sits near level
 function groundAt(g, xm, ym) {
@@ -271,7 +291,7 @@ function groundAt(g, xm, ym) {
   if (i < 0 || j < 0 || i >= g.nx - 1 || j >= g.ny - 1) return 0;
   const k = j * g.nx + i, fx = idiv((gx - i * g.cell) * 1024, g.cell), fy = idiv((gy - j * g.cell) * 1024, g.cell);
   const wf = blend(g.wf, k, g.nx, fx, fy), wg = blend(g.wg, k, g.nx, fx, fy);
-  let h = wf ? idiv(waves(g.fair, xm, ym) * wf, 1024) : 0;
+  let h = wf ? idiv((g.terrace ? terrace(waves(g.fair, xm, ym), g.terrace) : waves(g.fair, xm, ym)) * wf, 1024) : 0;
   if (wg) {
     let n = waves(g.green, xm, ym);
     const dx = xm - g.pin[0], dy = ym - g.pin[1], r2 = g.ease * g.ease, d2 = dx * dx + dy * dy;
@@ -405,29 +425,49 @@ function spread(d, nx, c) {
 // day calls for and no steeper, and the ground round the pin no steeper than the pin allows: on a metre lattice, its
 // slope at each point a straight line in the scale, and the points that came close checked again as built.
 const RING = [[0, 0], [1200, 0], [-1200, 0], [0, 1200], [0, -1200], [850, 850], [-850, 850], [850, -850], [-850, -850]];
+// how far each node of a grid over the hole (c mm cells from x0, y0) lies from the layers `which` picks: every node a
+// layer covers or its edge crosses is 0
+function nearGrid(layers, which, x0, y0, nx, ny, c) {
+  const d = new Array(nx * ny).fill(Infinity), mark = (i, j) => { if (i >= 0 && j >= 0 && i < nx && j < ny) d[j * nx + i] = 0; };
+  for (const l of layers.filter(l => which(l.s))) {
+    const p = l.pts;
+    for (let j = Math.max(0, Math.ceil((l.bb[1] - y0) / c)); j < ny && y0 + j * c <= l.bb[3]; j++) {
+      const y = y0 + j * c, xs = [];
+      for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) if ((p[a + 1] > y) !== (p[b + 1] > y)) xs.push(p[a] + idiv((y - p[a + 1]) * (p[b] - p[a]), p[b + 1] - p[a + 1]));
+      xs.sort((u, v) => u - v);
+      for (let q = 0; q + 1 < xs.length; q += 2) for (let i = Math.ceil((xs[q] - x0) / c); x0 + i * c <= xs[q + 1]; i++) mark(i, j);
+    }
+    for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) {
+      const n = idiv(4 * Math.max(Math.abs(p[a] - p[b]), Math.abs(p[a + 1] - p[b + 1])), c) + 1;
+      for (let s = 0; s <= n; s++) {
+        const i = Math.floor((p[b] + idiv((p[a] - p[b]) * s, n) - x0) / c), j = Math.floor((p[b + 1] + idiv((p[a + 1] - p[b + 1]) * s, n) - y0) / c);
+        mark(i, j); mark(i + 1, j); mark(i, j + 1); mark(i + 1, j + 1);
+      }
+    }
+  }
+  return spread(d, nx, c);
+}
+
+// From engine 3 a place may have out-of-bounds stakes `m` mm into the rough from the fairway, the tees and the green: on a
+// coast hole on the land side only (the sea side's rough runs to the cliff). `edge` holds, for each row, the seaward
+// edge of the fairway in cells, so rough beyond it is the sea's side.
+function stakesOf(layers, bounds, m, coast) {
+  const c = 2 * MM, [x0, y0] = bounds, nx = idiv(bounds[2] - x0, c) + 2, ny = idiv(bounds[3] - y0, c) + 2;
+  const d = nearGrid(layers, s => s === FAIRWAY || s === TEE || s === GREEN, x0, y0, nx, ny, c);
+  let side = 0;
+  const sea = layers.filter(l => l.s === SEA);
+  if (coast && sea.length) side = sea.reduce((s, l) => s + l.bb[0] + l.bb[2], 0) > sea.length * (x0 + bounds[2]) ? 1 : -1;
+  const edge = new Array(ny).fill(-Infinity);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (d[j * nx + i] === 0) edge[j] = Math.max(edge[j], i * side);
+  for (let j = 1; j < ny; j++) if (edge[j] === -Infinity) edge[j] = edge[j - 1];
+  for (let j = ny - 2; j >= 0; j--) if (edge[j] === -Infinity) edge[j] = edge[j + 1];
+  return { x0, y0, nx, ny, cell: c, d, m, side, edge };
+}
+
 function groundOf(rng, T, own, level, layers, bounds, base, pin, greens) {
   const c = T.cell * MM, [x0, y0] = bounds, nx = idiv(bounds[2] - x0, c) + 2, ny = idiv(bounds[3] - y0, c) + 2;
   const [flat, round, fringe, edge] = [T.fade.flat, T.fade.green, T.fade.fringe, T.fade.edge].map(m => m * MM);
-  const near = which => {
-    const d = new Array(nx * ny).fill(Infinity), mark = (i, j) => { if (i >= 0 && j >= 0 && i < nx && j < ny) d[j * nx + i] = 0; };
-    for (const l of layers.filter(l => which(l.s))) {
-      const p = l.pts;
-      for (let j = Math.max(0, Math.ceil((l.bb[1] - y0) / c)); j < ny && y0 + j * c <= l.bb[3]; j++) {
-        const y = y0 + j * c, xs = [];
-        for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) if ((p[a + 1] > y) !== (p[b + 1] > y)) xs.push(p[a] + idiv((y - p[a + 1]) * (p[b] - p[a]), p[b + 1] - p[a + 1]));
-        xs.sort((u, v) => u - v);
-        for (let q = 0; q + 1 < xs.length; q += 2) for (let i = Math.ceil((xs[q] - x0) / c); x0 + i * c <= xs[q + 1]; i++) mark(i, j);
-      }
-      for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) {
-        const n = idiv(4 * Math.max(Math.abs(p[a] - p[b]), Math.abs(p[a + 1] - p[b + 1])), c) + 1;
-        for (let s = 0; s <= n; s++) {
-          const i = Math.floor((p[b] + idiv((p[a] - p[b]) * s, n) - x0) / c), j = Math.floor((p[b + 1] + idiv((p[a + 1] - p[b + 1]) * s, n) - y0) / c);
-          mark(i, j); mark(i + 1, j); mark(i, j + 1); mark(i + 1, j + 1);
-        }
-      }
-    }
-    return spread(d, nx, c);
-  };
+  const near = which => nearGrid(layers, which, x0, y0, nx, ny, c);
   const dW = near(s => s === TEE || wet(s)), dG = near(s => s === GREEN), wf = new Int32Array(nx * ny), wg = new Int32Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, rim = ramp(Math.min(i, nx - 1 - i, j, ny - 1 - j) * c, 0, edge);
@@ -436,7 +476,8 @@ function groundOf(rng, T, own, level, layers, bounds, base, pin, greens) {
   }
   const lv = T.level[level], fair = own.fair.map(([L, cm]) => [Math.round(L * MM), idiv(cm * 10 * lv, 1000), rng()]);
   const unit = own.green.map(([L, mm]) => [Math.round(L * MM), mm, rng()]);
-  const grid = { cell: c, x0, y0, nx, ny, wf, wg, fair: [], pin, ease: T.ease * MM };
+  const terrace = own.terrace ? { step: own.terrace.step, bank: idiv(own.terrace.step * own.terrace.bank, 1000) } : null;
+  const grid = { cell: c, x0, y0, nx, ny, wf, wg, fair: [], pin, ease: T.ease * MM, terrace };
   const fieldOf = green => ({ ...grid, green, pinN: waves(green, pin[0], pin[1]) }), one = fieldOf(unit);
 
   // each point's fall, ‰, without the green field (b) and with it at scale 1024 (u)
@@ -466,7 +507,8 @@ function fingerprint(hole) {
   for (const t of hole.trees) ints.push(...t);
   for (const t of hole.hills) ints.push(...t);
   if (hole.fall) ints.push(...hole.fall);
-  if (hole.ground) { for (const w of [...hole.ground.fair, ...hole.ground.green]) ints.push(...w); ints.push(hole.ground.pull); }
+  if (hole.ground) { for (const w of [...hole.ground.fair, ...hole.ground.green]) ints.push(...w); ints.push(hole.ground.pull); if (hole.ground.terrace) ints.push(hole.ground.terrace.step, hole.ground.terrace.bank); }
+  if (hole.oob) ints.push(hole.oob.m);
   let h = 0x811c9dc5;
   for (const x of ints) {
     h = Math.imul(h ^ (x & 0xffff), 0x01000193);
@@ -602,16 +644,20 @@ function lay(rng, day, keys, lib, f) {
   const [s0, s1] = green.slope, sHi = level <= 1 ? Math.min(s1, 1) : s1, sLo = level >= 3 ? Math.max(s0, s1 - 1) : s0;
   const wind = { dir: rng() % 4096, w: wLo + rng() % (wHi - wLo + 1) };
   const slope = { dir: rng() % 4096, level: sLo + rng() % (sHi - sLo + 1) };
-  const woods = f.woods && env.trees ? { ...env, trees: { ...env.trees, ...f.woods } } : env;
+  // from engine 3 an engine may plant a place's trees its own way (e.trees), under the piece's own woods
+  const tr = e.trees?.[env.id] ? { ...env.trees, ...e.trees[env.id] } : env.trees, base = tr === env.trees ? env : { ...env, trees: tr };
+  const woods = f.woods && tr ? { ...base, trees: { ...tr, ...f.woods } } : base;
   const { trees, grid } = plantTrees(rng, woods, layers, bounds, f.trees, level);
   // from rules.terrain.from noise does the scattered hills' work, and the green's crowns, hollows and ridges
-  const greens = e.greens && { ...e.greens, ...green.shape }, T = greens && env.ground && day >= lib.rules.terrain.from ? lib.rules.terrain : null;
+  // from engine 3 an engine may lay a place's ground its own way (e.grounds) and stake its rough (e.envs[place].oob)
+  const own = env.ground && { ...env.ground, ...e.grounds?.[env.id] }, stakes = e.envs?.[env.id]?.oob;
+  const greens = e.greens && { ...e.greens, ...green.shape }, T = greens && own && day >= lib.rules.terrain.from ? lib.rules.terrain : null;
   const hills = [...f.hills, ...(T ? [] : scatterHills(rng, env, layers, bounds, f.hills, level))], fall = env.fall ? fallOf(rng, env, layers, f.tee) : null;
   // from engine 2 the green's shapes do the work the one even tilt did; under the noise only the fall across it is
   // left, as steep as the place's greens play but never past what the pin allows
-  const lean = T ? { ...greens, tilt: greens.tilt.map((t, l) => Math.min(greens.pin[l], idiv(t * env.ground.steep, 1000))) } : greens;
+  const lean = T ? { ...greens, tilt: greens.tilt.map((t, l) => Math.min(greens.pin[l], idiv(t * own.steep, 1000))) } : greens;
   if (greens) { slope.level = 0; hills.push(...shapeGreen(rng, lean, layers, hills, [pinAt[0], pinAt[1]], level, T ? 0 : greens.count[level])); }
-  const hg = hillGrid(hills), ground = T && groundOf(rng, T, env.ground, level, layers, bounds, { hills, hillGrid: hg, fall }, [pinAt[0], pinAt[1]], greens);
+  const hg = hillGrid(hills), ground = T && groundOf(rng, T, own, level, layers, bounds, { hills, hillGrid: hg, fall }, [pinAt[0], pinAt[1]], greens);
   // a green's slopes pull harder than the engine's roll, but on the steepest the cap allows never past `rest` of its
   // friction, so a ball still comes to rest anywhere on it
   const lies = liesFor(e, env, level, greens);
@@ -620,6 +666,7 @@ function lay(rng, day, keys, lib, f) {
   const accel = (k, dir) => [idiv(k * sin(dir), ONE), idiv(k * cos(dir), ONE)];
   const hole = {
     day, no: f.no, key: keys.day, par: f.par, mood: f.mood, level, env, engine: e, pieces: f.pieces, layers, trees, grid, hills, hillGrid: hg, fall, ground, joins: f.joins, bounds,
+    oob: stakes ? stakesOf(layers, bounds, stakes * MM, env.coast) : null,
     lies, tee: [f.tee[0] * M, f.tee[1] * M], pin: [pinAt[0] * M, pinAt[1] * M],
     wind: { ...wind, a: accel(e.windK * wind.w, wind.dir) },
     slope: { ...slope, a: accel(e.slope[slope.level], slope.dir) },
@@ -786,7 +833,7 @@ export function designHole(day, keys, no, env, par, design, lib = LIBRARY, level
 // ---------------------------------------------------------------- the ball
 
 const lieAt = (hole, x, y) => surfaceAt(hole, idiv(x, M), idiv(y, M));
-const penal = (hole, s) => wet(s) || s === LOST || (s === OFF && hole.env.off.penalty);
+const penal = (hole, s) => wet(s) || s === LOST || (s === OFF && hole.lies[OFF].penalty);
 
 export function start(hole) {
   return { x: hole.tee[0], y: hole.tee[1], lie: TEE, strokes: 0, holed: false, over: false, shots: [] };
@@ -849,6 +896,37 @@ function cupHit(px, py, dx, dy, r) {
   if (ex * dx + ey * dy <= 0) return ex * ex + ey * ey <= r2;
   const cr = px * dy - py * dx;
   return cr * cr <= r2 * (dx * dx + dy * dy);
+}
+
+// From engine 3 the cup is met where this tick's run comes closest to it, px, py mm off and dx, dy mm a tick: over the
+// hole it drops when under the speed the cup takes at that offset (all of cup.speed through the middle, less out to
+// the edge), rattles in off the back when near the middle and not much faster, and otherwise lips out: turned away
+// from the cup to the side it passes on, most half way out and hardly at all square on or at the very edge, keeping
+// little of its pace square on and most at the edge. A ball creeping to the lip topples in; one that grazes the rim is
+// clipped a little off its line and slowed. Returns null when the cup is not met.
+function cupMeet(px, py, dx, dy, speed, cup) {
+  const r2 = cup.r * cup.r, dd = dx * dx + dy * dy, raw = dd ? idiv(-(px * dx + py * dy) * 1024, dd) : 0;
+  // not yet: the ball comes closest on a later tick
+  if (raw > 1024) return null;
+  const t = Math.max(0, raw), qx = px + idiv(dx * t, 1024), qy = py + idiv(dy * t, 1024), d2 = qx * qx + qy * qy;
+  if (d2 > cup.rim * cup.rim) return null;
+  const d = isqrt(d2), left = dx * qy - dy * qx > 0;
+  if (d2 <= r2) {
+    const vcap = idiv(cup.speed * (1024 - idiv(cup.edge * d2, r2)), 1024);
+    if (speed <= vcap) return { holed: true, qx, qy };
+    if (3 * d <= cup.r && speed <= idiv(vcap * cup.back, 1000)) return { holed: true, rattle: true, qx, qy };
+    const turn = idiv(cup.turn * sin(idiv(2048 * d, cup.r)), ONE);
+    return { qx, qy, turn: left ? -turn : turn, keep: cup.lip + idiv((1000 - cup.lip) * d, cup.r) };
+  }
+  if (speed <= cup.topple && d <= cup.r + cup.lean) return { holed: true, qx, qy };
+  return { qx, qy, turn: left ? -cup.graze : cup.graze, keep: cup.brush };
+}
+// a chip's pull towards the cup within magnet.r mm of it: strongest at the cup, nothing at the edge
+function drawn(vx, vy, px, py, magnet, times) {
+  const d2 = px * px + py * py, r = magnet.r;
+  if (!d2 || d2 >= r * r) return [vx, vy];
+  const d = isqrt(d2), a = idiv(magnet.pull * (r - d) * times, r);
+  return [vx - idiv(a * px, d), vy - idiv(a * py, d)];
 }
 
 function treesOver(hole, xm, ym) {
@@ -966,13 +1044,13 @@ export function validInput(hole, st, input) {
 }
 
 // one stroke: returns the next state; onTick(x, y, z, ev) sees every tick for drawing and hashing, ev 1 as the ball
-// touches the ground, 2 as it hits a tree, 3 as it drops in the cup
+// touches the ground, 2 as it hits a tree, 3 as it drops in the cup, 4 (from engine 3) as it meets the cup's rim
 export function step(hole, st, input, onTick) {
   if (st.over) throw new Error("the hole is over");
   if (!validInput(hole, st, input)) throw new Error(`bad shot ${JSON.stringify(input)}`);
   const e = hole.engine, F = e.flight, [club, aim, power, spin = 0, height = 0] = input, sx = st.x, sy = st.y;
   let x = sx, y = sy, vx, vy, T = 0, apex = 0, t = 0, air = club !== PUTTER, ball = null, top = false, wx = 0, wy = 0;
-  let lastX = sx, lastY = sy, landX = null, landY = null, midX = sx, midY = sy, holed = false, penalty = false, lipped = false;
+  let lastX = sx, lastY = sy, landX = null, landY = null, midX = sx, midY = sy, holed = false, penalty = false, lipped = false, met = null;
   const roll = [], under = air ? treesOver(hole, idiv(sx, M), idiv(sy, M)).map(i => F ? ~i : i) : [];
   const z0 = heightAt(hole, idiv(sx, M), idiv(sy, M)) * M;
   let z = z0;
@@ -1010,10 +1088,17 @@ export function step(hole, st, input, onTick) {
       if (landX === null) { landX = x; landY = y; }
       if (onTick) onTick(x, y, z, 1);
       if (penal(hole, s)) { penalty = true; break; }
-      const px = idiv(x - cx, M), py = idiv(y - cy, M);
-      if (s === GREEN && px * px + py * py <= cup.r * cup.r && isqrt(ball.vx * ball.vx + ball.vy * ball.vy) <= cup.dunk) {
+      const px = idiv(x - cx, M), py = idiv(y - cy, M), d2 = px * px + py * py;
+      if (s === GREEN && d2 <= cup.r * cup.r && isqrt(ball.vx * ball.vx + ball.vy * ball.vy) <= cup.dunk) {
         holed = true; x = cx; y = cy; if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 3); break;
       }
+      if (cup.rim && s === GREEN && d2 <= cup.rim * cup.rim) {
+        // down on the rim: clipped away from the cup
+        [ball.vx, ball.vy] = rotate(ball.vx, ball.vy, ball.vx * py - ball.vy * px > 0 ? -cup.graze : cup.graze);
+        ball.vx = idiv(ball.vx * cup.brush, 1000); ball.vy = idiv(ball.vy * cup.brush, 1000);
+        if (onTick) onTick(x, y, z, 4); met = "rim";
+      }
+      if (e.magnet && club !== PUTTER && s === GREEN) [ball.vx, ball.vy] = drawn(ball.vx, ball.vy, px, py, e.magnet, e.magnet.hop);
       if (bounce(hole, ball, x, y, hole.lies[s], F) < F.rollAt) { air = false; vx = ball.vx; vy = ball.vy; }
       continue;
     }
@@ -1045,18 +1130,34 @@ export function step(hole, st, input, onTick) {
     if (s === GREEN) { vx += hole.slope.a[0]; vy += hole.slope.a[1]; }
     const [ax, ay] = tilt(hole, x, y, s);
     vx += ax; vy += ay;
+    const px = idiv(x - cx, M), py = idiv(y - cy, M), nearCup = s === GREEN && Math.abs(px) < 3000 && Math.abs(py) < 3000;
+    if (e.magnet && club !== PUTTER && nearCup) [vx, vy] = drawn(vx, vy, px, py, e.magnet, 1);
     const speed = isqrt(vx * vx + vy * vy);
-    const px = idiv(x - cx, M), py = idiv(y - cy, M);
     if (speed <= lie.decel) {
       if (s === GREEN && px * px + py * py <= cup.r * cup.r) holed = true;
       break;
     }
-    const over = s === GREEN && Math.abs(px) < 3000 && Math.abs(py) < 3000 && cupHit(px, py, idiv(vx, M), idiv(vy, M), cup.r);
-    if (over && !lipped) {
-      if (speed <= cup.speed) { holed = true; x = cx; y = cy; if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 3); break; }
-      vx = idiv(vx * cup.lip, 1000); vy = idiv(vy * cup.lip, 1000);
+    if (!cup.rim) {
+      const over = nearCup && cupHit(px, py, idiv(vx, M), idiv(vy, M), cup.r);
+      if (over && !lipped) {
+        if (speed <= cup.speed) { holed = true; x = cx; y = cy; if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 3); break; }
+        vx = idiv(vx * cup.lip, 1000); vy = idiv(vy * cup.lip, 1000);
+      }
+      lipped = over;
+    } else {
+      const m = nearCup && !lipped && cupMeet(px, py, idiv(vx, M), idiv(vy, M), speed, cup);
+      if (m) {
+        x = cx + m.qx * M; y = cy + m.qy * M;
+        if (m.rattle && onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 4);
+        if (m.holed) { holed = true; met = m.rattle ? "rattle" : met; x = cx; y = cy; if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 3); break; }
+        met = m.qx * m.qx + m.qy * m.qy <= cup.r * cup.r ? "lip" : "rim";
+        [vx, vy] = rotate(vx, vy, m.turn); vx = idiv(vx * m.keep, 1000); vy = idiv(vy * m.keep, 1000);
+        roll.push(x, y);
+        if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 4);
+        lipped = true; continue;
+      }
+      lipped = lipped && px * px + py * py <= cup.rim * cup.rim;
     }
-    lipped = over;
     const keep = Math.max(0, speed - lie.decel - idiv(speed * (lie.drag || 0), 1000));
     vx = idiv(vx * keep, speed); vy = idiv(vy * keep, speed);
     x += vx; y += vy;
@@ -1079,7 +1180,8 @@ export function step(hole, st, input, onTick) {
     }
   }
   const lie = holed ? GREEN : lieAt(hole, x, y);
-  const shot = { club, aim, power, spin, height, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed };
+  // met (from engine 3): how the shot last met the cup, "lip" (over it and out), "rim" (clipped its edge) or "rattle" (in off the back)
+  const shot = { club, aim, power, spin, height, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed, met };
   const over = holed || strokes >= e.maxStrokes;
   return { x, y, lie, strokes, holed, over, shots: [...st.shots, shot] };
 }

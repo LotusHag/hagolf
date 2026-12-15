@@ -10,6 +10,102 @@ import { POOL } from "./pool.js";
 // means deleting stored days from the new value on first.
 const DRAW = 20801;
 
+// from Monday 14 December 2026: the ball flies through the air with drag, lift and spin, bounces off the ground at
+// its slope, glances off trees, and the greens have their own shapes
+const ENGINE_2 = {
+  id: 2, from: 20801,
+  // full-power carry in still air from a good lie, in m; v0 the launch speed in µm per tick, launch its angle,
+  // spin the backspin and side the most sidespin, in rpm; ticks and apex as the flight comes out, for the screen; low
+  // and high a shot flown low or high: [launch angle added, backspin per mille, carry per mille]
+  clubs: [
+    { id: "driver", carry: 220, ticks: 326, apex: 26, v0: 1223785, launch: 170, spin: 2600, side: 1300, low: [-60, 350, 960], high: [50, 1300, 1020] },
+    { id: "iron", carry: 155, ticks: 311, apex: 28, v0: 868630, launch: 225, spin: 6500, side: 1400, low: [-70, 350, 960], high: [60, 1700, 1020] },
+    { id: "wedge", carry: 85, ticks: 261, apex: 27, v0: 631359, launch: 470, spin: 9000, side: 1200, low: [-120, 600, 960], high: [80, 1250, 1010] },
+    { id: "putter", range: [3, 35] },
+  ],
+  // gravity in µm per tick²; the drag, lift and side force divide speed × speed or speed × spin; spin that counts at
+  // most cap per 10000 of the speed, and lost a tick per 100000; wind in µm per tick for each tenth of a metre a
+  // second; a bounce under rollAt µm per tick rolls; the spin kept by a bounce and the speed kept off a tree per mille
+  flight: { g: 3924, drag: 240000000, lift: 800000, side: 1100000, cap: 56, decay: 40, wind: 2000, rollAt: 24000, spinKeep: 450, canopy: 150, crown: 300, trunk: 120, bark: 450 },
+  // per lie: bounce (the speed off the ground kept, per mille), grip (the speed along it kept), bite (how much
+  // backspin takes off it), spin (backspin and sidespin kept from here, for driver, iron, wedge), rolling decel in
+  // µm per tick² and drag per mille of the speed
+  lies: {
+    rough: { bounce: 180, grip: 450, bite: 4, spin: [400, 400, 450], decel: 6400, drag: 30, carry: [850, 850, 850], clubs: [1, 2] },
+    fairway: { bounce: 300, grip: 640, bite: 12, spin: [1000, 1000, 1000], decel: 2400, drag: 12, carry: [1000, 1000, 1000], clubs: [1, 2, 3] },
+    tee: { bounce: 300, grip: 640, bite: 12, spin: [1000, 1000, 1000], decel: 2400, drag: 12, carry: [1000, 1000, 1000], clubs: [0, 1, 2] },
+    green: { bounce: 260, grip: 620, bite: 26, spin: [1000, 1000, 1000], decel: 400, drag: 0, carry: [1000, 1000, 1000], clubs: [3] },
+    sand: { bounce: 0, grip: 0, bite: 0, spin: [300, 300, 500], decel: 0, drag: 0, carry: [650, 650, 900], clubs: [1, 2] },
+  },
+  // each place's own ground, over the lies above and its off-course ground
+  envs: {
+    woods: { off: { bounce: 180, grip: 380, bite: 2, spin: [300, 300, 350], drag: 40 } },
+    cliffs: {
+      off: { bounce: 200, grip: 420, bite: 2, spin: [350, 350, 400], drag: 35 },
+      fairway: { decel: 2000, grip: 690 }, tee: { decel: 2000, grip: 690 }, green: { decel: 360 },
+    },
+    desert: {
+      off: { bounce: 340, grip: 680, bite: 3, spin: [450, 450, 500], drag: 10 },
+      rough: { decel: 5000, grip: 540 }, fairway: { decel: 1600, grip: 720, bounce: 340 }, tee: { decel: 1600, grip: 720 }, green: { decel: 320 },
+    },
+    // firm and fast; pot bunkers: the wedge only, and it comes out short
+    links: {
+      off: { bounce: 120, grip: 300, bite: 1, spin: [250, 250, 300], drag: 50 },
+      rough: { bounce: 220, grip: 520, decel: 5600, drag: 26 },
+      fairway: { bounce: 380, grip: 740, bite: 8, decel: 1700, drag: 8 }, tee: { bounce: 380, grip: 740, bite: 8, decel: 1700, drag: 8 },
+      green: { bounce: 300, grip: 680, bite: 18, decel: 330 },
+      sand: { carry: [400, 400, 750], clubs: [2], spin: [200, 200, 450] },
+    },
+    // frozen grass that runs and runs, greens that hardly hold, snowy rough that grabs and snow that stops a ball dead
+    frost: {
+      off: { bounce: 0, grip: 0, bite: 0, spin: [300, 300, 450], drag: 0 },
+      rough: { bounce: 60, grip: 200, bite: 2, decel: 9000, drag: 50, carry: [800, 800, 850] },
+      fairway: { bounce: 450, grip: 780, bite: 4, decel: 1300, drag: 6 }, tee: { bounce: 450, grip: 780, bite: 4, decel: 1300, drag: 6 },
+      green: { bounce: 340, grip: 680, bite: 14, decel: 340 },
+    },
+    // soft, grainy grass; the jungle is a lost ball
+    palms: {
+      off: { bounce: 0, grip: 0, bite: 0, spin: [300, 300, 300], drag: 0 },
+      rough: { bounce: 120, grip: 360, decel: 8000, drag: 40, carry: [800, 800, 850] },
+      fairway: { bounce: 260, grip: 600, bite: 14, decel: 2800, drag: 14 }, tee: { bounce: 260, grip: 600, bite: 14, decel: 2800, drag: 14 },
+      green: { decel: 440, bite: 30 },
+    },
+    // soft ground that holds what lands on it, thick rough
+    park: {
+      off: { bounce: 160, grip: 360, bite: 2, spin: [350, 350, 400], drag: 40 },
+      rough: { bounce: 140, grip: 380, decel: 8400, drag: 36, carry: [780, 780, 850] },
+      fairway: { bounce: 220, grip: 560, bite: 16, decel: 3200, drag: 18 }, tee: { bounce: 220, grip: 560, bite: 16, decel: 3200, drag: 18 },
+      green: { bounce: 240, grip: 600, bite: 30, decel: 400 },
+    },
+    // thin air: every shot from grass or sand carries 8% further; scree that kicks a ball on; quick, firm greens
+    alpine: {
+      off: { bounce: 420, grip: 600, bite: 2, spin: [300, 300, 350], drag: 15 },
+      rough: { carry: [920, 920, 920] },
+      fairway: { carry: [1080, 1080, 1080], decel: 2600 }, tee: { carry: [1080, 1080, 1080], decel: 2600 },
+      green: { bounce: 320, grip: 680, bite: 20, decel: 340 },
+      sand: { carry: [700, 700, 970] },
+    },
+    // wet lowland turf that still runs a little, heavy rough, reeds that swallow a ball, greens that hold less than they look
+    fens: {
+      off: { bounce: 30, grip: 150, bite: 1, spin: [200, 200, 300], drag: 70 },
+      rough: { bounce: 80, grip: 300, decel: 9000, drag: 45, carry: [750, 750, 850] },
+      fairway: { bounce: 260, grip: 620, bite: 14, decel: 2800, drag: 14 }, tee: { bounce: 260, grip: 620, bite: 14, decel: 2800, drag: 14 },
+      green: { bounce: 250, grip: 600, bite: 22, decel: 400 },
+    },
+  },
+  // the shapes a green gets: how many by the day's level, the steepest slope they and the fall across it make per
+  // mille by level, the steepest any green may be, and the steepest the ground 1.2 m round the pin may be
+  greens: { count: [2, 2, 3, 4, 5], slope: [12, 18, 24, 30, 35], tilt: [9, 11, 13, 15, 17], cap: 40, pin: [10, 13, 16, 20, 25],
+    pace: [1150, 1100, 1000, 900, 800], hold: [1300, 1150, 1000, 900, 800] },
+  windK: 8,
+  slope: [0],
+  roll: 2800,
+  cup: { r: 80, speed: 36000, lip: 700, dunk: 60000 },
+  maxTicks: 1500,
+  maxStrokes: 10,
+  drop: 2,
+};
+
 export const LIBRARY = {
   rules: {
     // each week deals its seven days from these, shuffled, so every week mixes pars and hazards
@@ -70,100 +166,41 @@ export const LIBRARY = {
       maxStrokes: 10,
       drop: 2,
     },
+    ENGINE_2,
     {
-      // from Monday 14 December 2026: the ball flies through the air with drag, lift and spin, bounces off the ground at
-      // its slope, glances off trees, and the greens have their own shapes
-      id: 2, from: 20801,
-      // full-power carry in still air from a good lie, in m; v0 the launch speed in µm per tick, launch its angle,
-      // spin the backspin and side the most sidespin, in rpm; ticks and apex as the flight comes out, for the screen; low
-      // and high a shot flown low or high: [launch angle added, backspin per mille, carry per mille]
-      clubs: [
-        { id: "driver", carry: 220, ticks: 326, apex: 26, v0: 1223785, launch: 170, spin: 2600, side: 1300, low: [-60, 350, 960], high: [50, 1300, 1020] },
-        { id: "iron", carry: 155, ticks: 311, apex: 28, v0: 868630, launch: 225, spin: 6500, side: 1400, low: [-70, 350, 960], high: [60, 1700, 1020] },
-        { id: "wedge", carry: 85, ticks: 261, apex: 27, v0: 631359, launch: 470, spin: 9000, side: 1200, low: [-120, 600, 960], high: [80, 1250, 1010] },
-        { id: "putter", range: [3, 35] },
-      ],
-      // gravity in µm per tick²; the drag, lift and side force divide speed × speed or speed × spin; spin that counts at
-      // most cap per 10000 of the speed, and lost a tick per 100000; wind in µm per tick for each tenth of a metre a
-      // second; a bounce under rollAt µm per tick rolls; the spin kept by a bounce and the speed kept off a tree per mille
-      flight: { g: 3924, drag: 240000000, lift: 800000, side: 1100000, cap: 56, decay: 40, wind: 2000, rollAt: 24000, spinKeep: 450, canopy: 150, crown: 300, trunk: 120, bark: 450 },
-      // per lie: bounce (the speed off the ground kept, per mille), grip (the speed along it kept), bite (how much
-      // backspin takes off it), spin (backspin and sidespin kept from here, for driver, iron, wedge), rolling decel in
-      // µm per tick² and drag per mille of the speed
-      lies: {
-        rough: { bounce: 180, grip: 450, bite: 4, spin: [400, 400, 450], decel: 6400, drag: 30, carry: [850, 850, 850], clubs: [1, 2] },
-        fairway: { bounce: 300, grip: 640, bite: 12, spin: [1000, 1000, 1000], decel: 2400, drag: 12, carry: [1000, 1000, 1000], clubs: [1, 2, 3] },
-        tee: { bounce: 300, grip: 640, bite: 12, spin: [1000, 1000, 1000], decel: 2400, drag: 12, carry: [1000, 1000, 1000], clubs: [0, 1, 2] },
-        green: { bounce: 260, grip: 620, bite: 26, spin: [1000, 1000, 1000], decel: 400, drag: 0, carry: [1000, 1000, 1000], clubs: [3] },
-        sand: { bounce: 0, grip: 0, bite: 0, spin: [300, 300, 500], decel: 0, drag: 0, carry: [650, 650, 900], clubs: [1, 2] },
-      },
-      // each place's own ground, over the lies above and its off-course ground
+      // from Wednesday 16 December 2026: the cup takes a putt by how square and how fast it comes (cupMeet in engine.js:
+      // through the middle up to `speed`, less out to `edge` per 1024 of that at the rim; a touch faster near the middle
+      // still rattles in, to `back` per mille), lips the rest out (turned up to `turn` to the side it passes on, keeping
+      // `lip` per mille square on to all at the edge), topples in a ball creeping to within `lean` mm of the hole under
+      // `topple`, and clips a ball grazing the rim out to `rim` mm by `graze`, keeping `brush`. A chip is drawn to the
+      // cup within magnet.r mm of it (up to magnet.pull per tick², `hop` ticks' worth on a bounce); never a putt.
+      // The park is terraced, the palms' ground is hard and bouncy and its jungle thick with palms (`trees` lays over a
+      // place's trees), the desert lies fairly flat, the cliffs are out of bounds past stakes `oob` m into the rough on
+      // the land side with gorse rough between, and every green rolls on a broader wave: `grounds` lays over a place's
+      // ground
+      ...ENGINE_2, id: 3, from: 20803,
+      cup: { r: 80, speed: 40000, edge: 600, back: 1350, lip: 300, dunk: 60000, rim: 115, lean: 20, topple: 8000, turn: 800, graze: 100, brush: 850 },
+      magnet: { r: 500, pull: 280, hop: 6 },
       envs: {
-        woods: { off: { bounce: 180, grip: 380, bite: 2, spin: [300, 300, 350], drag: 40 } },
-        cliffs: {
-          off: { bounce: 200, grip: 420, bite: 2, spin: [350, 350, 400], drag: 35 },
-          fairway: { decel: 2000, grip: 690 }, tee: { decel: 2000, grip: 690 }, green: { decel: 360 },
-        },
-        desert: {
-          off: { bounce: 340, grip: 680, bite: 3, spin: [450, 450, 500], drag: 10 },
-          rough: { decel: 5000, grip: 540 }, fairway: { decel: 1600, grip: 720, bounce: 340 }, tee: { decel: 1600, grip: 720 }, green: { decel: 320 },
-        },
-        // firm and fast; pot bunkers: the wedge only, and it comes out short
-        links: {
-          off: { bounce: 120, grip: 300, bite: 1, spin: [250, 250, 300], drag: 50 },
-          rough: { bounce: 220, grip: 520, decel: 5600, drag: 26 },
-          fairway: { bounce: 380, grip: 740, bite: 8, decel: 1700, drag: 8 }, tee: { bounce: 380, grip: 740, bite: 8, decel: 1700, drag: 8 },
-          green: { bounce: 300, grip: 680, bite: 18, decel: 330 },
-          sand: { carry: [400, 400, 750], clubs: [2], spin: [200, 200, 450] },
-        },
-        // frozen grass that runs and runs, greens that hardly hold, snowy rough that grabs and snow that stops a ball dead
-        frost: {
-          off: { bounce: 0, grip: 0, bite: 0, spin: [300, 300, 450], drag: 0 },
-          rough: { bounce: 60, grip: 200, bite: 2, decel: 9000, drag: 50, carry: [800, 800, 850] },
-          fairway: { bounce: 450, grip: 780, bite: 4, decel: 1300, drag: 6 }, tee: { bounce: 450, grip: 780, bite: 4, decel: 1300, drag: 6 },
-          green: { bounce: 340, grip: 680, bite: 14, decel: 340 },
-        },
-        // soft, grainy grass; the jungle is a lost ball
-        palms: {
-          off: { bounce: 0, grip: 0, bite: 0, spin: [300, 300, 300], drag: 0 },
-          rough: { bounce: 120, grip: 360, decel: 8000, drag: 40, carry: [800, 800, 850] },
-          fairway: { bounce: 260, grip: 600, bite: 14, decel: 2800, drag: 14 }, tee: { bounce: 260, grip: 600, bite: 14, decel: 2800, drag: 14 },
-          green: { decel: 440, bite: 30 },
-        },
-        // soft ground that holds what lands on it, thick rough
-        park: {
-          off: { bounce: 160, grip: 360, bite: 2, spin: [350, 350, 400], drag: 40 },
-          rough: { bounce: 140, grip: 380, decel: 8400, drag: 36, carry: [780, 780, 850] },
-          fairway: { bounce: 220, grip: 560, bite: 16, decel: 3200, drag: 18 }, tee: { bounce: 220, grip: 560, bite: 16, decel: 3200, drag: 18 },
-          green: { bounce: 240, grip: 600, bite: 30, decel: 400 },
-        },
-        // thin air: every shot from grass or sand carries 8% further; scree that kicks a ball on; quick, firm greens
-        alpine: {
-          off: { bounce: 420, grip: 600, bite: 2, spin: [300, 300, 350], drag: 15 },
-          rough: { carry: [920, 920, 920] },
-          fairway: { carry: [1080, 1080, 1080], decel: 2600 }, tee: { carry: [1080, 1080, 1080], decel: 2600 },
-          green: { bounce: 320, grip: 680, bite: 20, decel: 340 },
-          sand: { carry: [700, 700, 970] },
-        },
-        // wet lowland turf that still runs a little, heavy rough, reeds that swallow a ball, greens that hold less than they look
-        fens: {
-          off: { bounce: 30, grip: 150, bite: 1, spin: [200, 200, 300], drag: 70 },
-          rough: { bounce: 80, grip: 300, decel: 9000, drag: 45, carry: [750, 750, 850] },
-          fairway: { bounce: 260, grip: 620, bite: 14, decel: 2800, drag: 14 }, tee: { bounce: 260, grip: 620, bite: 14, decel: 2800, drag: 14 },
-          green: { bounce: 250, grip: 600, bite: 22, decel: 400 },
-        },
+        ...ENGINE_2.envs,
+        cliffs: { ...ENGINE_2.envs.cliffs, oob: 8, off: { ...ENGINE_2.envs.cliffs.off, name: "out of bounds", penalty: true },
+          rough: { bounce: 120, grip: 340, bite: 2, spin: [300, 300, 350], decel: 8800, drag: 42, carry: [720, 720, 800] } },
+        palms: { ...ENGINE_2.envs.palms, rough: { ...ENGINE_2.envs.palms.rough, bounce: 300, grip: 520 },
+          fairway: { bounce: 500, grip: 700, bite: 6, decel: 2400, drag: 10 }, tee: { bounce: 500, grip: 700, bite: 6, decel: 2400, drag: 10 },
+          green: { bounce: 400, grip: 680, bite: 16, decel: 420 } },
       },
-      // the shapes a green gets: how many by the day's level, the steepest slope they and the fall across it make per
-      // mille by level, the steepest any green may be, and the steepest the ground 1.2 m round the pin may be
-      greens: { count: [2, 2, 3, 4, 5], slope: [12, 18, 24, 30, 35], tilt: [9, 11, 13, 15, 17], cap: 40, pin: [10, 13, 16, 20, 25],
-        pace: [1150, 1100, 1000, 900, 800], hold: [1300, 1150, 1000, 900, 800] },
-      windK: 8,
-      slope: [0],
-      roll: 2800,
-      cup: { r: 80, speed: 36000, lip: 700, dunk: 60000 },
-      maxTicks: 1500,
-      maxStrokes: 10,
-      drop: 2,
+      trees: { palms: { spacing: 8, keep: 650, radius: [2.5, 4], height: [10, 18] } },
+      grounds: {
+        woods: { green: [[19, 50], [8, 14], [3.5, 3]] },
+        cliffs: { green: [[18, 50], [7.5, 14], [3.5, 3]] },
+        desert: { fair: [[90, 40], [40, 14], [14, 4]], green: [[24, 50], [9, 14], [4, 3]] },
+        links: { green: [[14, 50], [6, 16], [3, 4]] },
+        frost: { green: [[19, 50], [8, 14], [3.5, 3]] },
+        palms: { green: [[18, 50], [7.5, 14], [3.5, 3]] },
+        park: { fair: [[80, 120], [30, 16]], green: [[22, 50], [9, 14], [4, 3]], terrace: { step: 1500, bank: 300 } },
+        alpine: { green: [[16, 50], [7, 16], [3.5, 4]] },
+        fens: { green: [[22, 50], [9, 12], [4, 3]] },
+      },
     },
   ],
 
@@ -246,8 +283,8 @@ export const LIBRARY = {
       trees: { spacing: 12, keep: 120, jitter: 4, radius: [1, 2], height: [1, 2], gap: 4 },
       wind: [35, 90],
       colours: {
-        fairway: "oklch(0.70 0.11 120)", stripe: "oklch(0.73 0.11 120)", green: "oklch(0.77 0.12 128)",
-        rough: "oklch(0.66 0.08 105)", off: "oklch(0.74 0.07 92)", speck: "oklch(0.64 0.06 85)",
+        fairway: "oklch(0.70 0.09 112)", stripe: "oklch(0.73 0.09 112)", green: "oklch(0.76 0.10 120)",
+        rough: "oklch(0.70 0.08 98)", off: "oklch(0.78 0.07 88)", speck: "oklch(0.68 0.07 80)",
         canopy: "oklch(0.55 0.10 120)", rim: "oklch(0.42 0.08 120)", sand: "oklch(0.86 0.05 85)",
         water: "oklch(0.55 0.10 225)", flag: "oklch(0.62 0.21 28)", rock: "oklch(0.62 0.02 80)",
       },
@@ -275,7 +312,7 @@ export const LIBRARY = {
       wind: [15, 50],
       colours: {
         fairway: "oklch(0.68 0.17 150)", stripe: "oklch(0.71 0.17 150)", green: "oklch(0.78 0.17 150)",
-        rough: "oklch(0.78 0.08 108)", off: "oklch(0.38 0.10 155)", speck: "oklch(0.30 0.09 155)",
+        rough: "oklch(0.78 0.08 108)", off: "oklch(0.32 0.10 152)", speck: "oklch(0.25 0.09 155)",
         canopy: "oklch(0.50 0.15 140)", rim: "oklch(0.38 0.11 140)", sand: "oklch(0.93 0.05 90)",
         water: "oklch(0.68 0.13 200)", flag: "oklch(0.62 0.21 28)",
       },

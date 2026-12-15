@@ -133,6 +133,15 @@ export function knock(gain = 1) {
   if (g > 0.4) noise(t + 0.02, 0.3, { type: "highpass", f: 3500, gain: 0.08 * g, attack: 0.03 });
 }
 
+/** The ball meets the cup's rim and stays out, or rattles off the back on its way in: a short hard clack. */
+export function rim(gain = 1) {
+  if (!live()) return;
+  const t = ctx.currentTime, g = Math.max(0.2, Math.min(1, gain));
+  tone(t, 0.045, { f: 1500, f2: 700, type: "triangle", gain: 0.32 * g });
+  noise(t, 0.03, { f: 4200, q: 3, gain: 0.22 * g });
+  tone(t + 0.004, 0.06, { f: 420, f2: 300, gain: 0.14 * g });
+}
+
 /** In the hole: it rattles round the cup and drops, in step with the ball's fall drawn in game.js. */
 export function cup() {
   if (!live()) return;

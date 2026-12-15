@@ -1593,6 +1593,7 @@ a.dayl:active { color: var(--green); }
 .dh-bar i { position: absolute; top: 0; bottom: 0; }
 .dh-fill { left: 0; border-radius: 5px 0 0 5px; background: linear-gradient(in oklch to right, oklch(0.75 0.13 95), var(--dh-you)); }
 .dh-zone { left: 0; width: 12%; background: oklch(0.97 0.01 100 / 0.9); border-radius: 5px 0 0 5px; }
+.dh-zone::after { content: ""; position: absolute; left: calc(50% - 1px); top: 0; bottom: 0; width: 2px; background: oklch(0.2 0.03 160 / 0.75); }
 .dh-mark { width: 4px; margin-left: -2px; top: -8px !important; bottom: -8px !important; border-radius: 2px; background: oklch(1 0 0); box-shadow: 0 0 0 1px oklch(0 0 0 / 0.5); }
 .dh-needle { width: 3px; margin-left: -1.5px; top: -5px !important; bottom: -5px !important; background: oklch(0.6 0.19 28); box-shadow: 0 0 0 1px oklch(1 0 0 / 0.8); }
 /* what the shot did */
