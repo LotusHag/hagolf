@@ -900,7 +900,7 @@ function cupHit(px, py, dx, dy, r) {
 
 // From engine 3 the cup is met where this tick's run comes closest to it, px, py mm off and dx, dy mm a tick: over the
 // hole it drops when under the speed the cup takes at that offset (all of cup.speed through the middle, less out to
-// the edge), rattles in off the back when near the middle and not much faster, and otherwise lips out: turned away
+// the edge), rattles in off the back when within 1/heart of the middle and not much faster, and otherwise lips out: turned away
 // from the cup to the side it passes on, most half way out and hardly at all square on or at the very edge, keeping
 // little of its pace square on and most at the edge. A ball creeping to the lip topples in; one that grazes the rim is
 // clipped a little off its line and slowed. Returns null when the cup is not met.
@@ -914,7 +914,7 @@ function cupMeet(px, py, dx, dy, speed, cup) {
   if (d2 <= r2) {
     const vcap = idiv(cup.speed * (1024 - idiv(cup.edge * d2, r2)), 1024);
     if (speed <= vcap) return { holed: true, qx, qy };
-    if (3 * d <= cup.r && speed <= idiv(vcap * cup.back, 1000)) return { holed: true, rattle: true, qx, qy };
+    if (cup.heart * d <= cup.r && speed <= idiv(vcap * cup.back, 1000)) return { holed: true, rattle: true, qx, qy };
     const turn = idiv(cup.turn * sin(idiv(2048 * d, cup.r)), ONE);
     return { qx, qy, turn: left ? -turn : turn, keep: cup.lip + idiv((1000 - cup.lip) * d, cup.r) };
   }

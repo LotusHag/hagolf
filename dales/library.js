@@ -169,8 +169,8 @@ export const LIBRARY = {
     ENGINE_2,
     {
       // from Wednesday 16 December 2026: the cup takes a putt by how square and how fast it comes (cupMeet in engine.js:
-      // through the middle up to `speed`, less out to `edge` per 1024 of that at the rim; a touch faster near the middle
-      // still rattles in, to `back` per mille), lips the rest out (turned up to `turn` to the side it passes on, keeping
+      // through the middle up to `speed`, less out to `edge` per 1024 of that at the rim; a touch faster within 1/`heart`
+      // of the middle still rattles in, to `back` per mille), lips the rest out (turned up to `turn` to the side it passes on, keeping
       // `lip` per mille square on to all at the edge), topples in a ball creeping to within `lean` mm of the hole under
       // `topple`, and clips a ball grazing the rim out to `rim` mm by `graze`, keeping `brush`. A chip is drawn to the
       // cup within magnet.r mm of it (up to magnet.pull per tick², `hop` ticks' worth on a bounce); never a putt.
@@ -179,7 +179,7 @@ export const LIBRARY = {
       // the land side with gorse rough between, and every green rolls on a broader wave: `grounds` lays over a place's
       // ground
       ...ENGINE_2, id: 3, from: 20803,
-      cup: { r: 80, speed: 40000, edge: 600, back: 1350, lip: 300, dunk: 60000, rim: 115, lean: 20, topple: 8000, turn: 800, graze: 100, brush: 850 },
+      cup: { r: 80, speed: 42000, edge: 400, heart: 2, back: 1300, lip: 300, dunk: 60000, rim: 115, lean: 30, topple: 11000, turn: 800, graze: 100, brush: 850 },
       magnet: { r: 500, pull: 280, hop: 6 },
       envs: {
         ...ENGINE_2.envs,
