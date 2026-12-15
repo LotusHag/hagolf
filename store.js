@@ -1088,7 +1088,7 @@ export const STARTING_FORMATS = ["stableford", "stroke", "elo", "match"];
 
 export function createLeague(name, bestN = 0, createdBy = null, formats = STARTING_FORMATS) {
   const g = { id: uid(), owner: myAccount(), name, bestN: Number(bestN) || 0, createdBy, created: today(), deleted: false, formats: cleanFormats(formats),
-    layout: cleanFormats(formats).join() === "majors" ? "majors" : "season", majorElo: null, theme: null, icon: null, brand: null };
+    layout: cleanFormats(formats).join() === "majors" ? "majors" : "season", majorElo: null, elo: null, theme: null, icon: null, brand: null };
   g.icon = crestKey(crestOf(g));   // decided now and kept, so a later rename never changes it
   state.leagues.push(g);
   touch("leagues", g);

@@ -281,9 +281,10 @@ function reveal(root) {
 }
 
 /** The worked example behind the "i": Isabel's last day in the invented showcase society, never anyone's own rounds. */
-export async function eloDemoSheet(kind = "elo") {
+export async function eloDemoSheet(kind = "elo", elo = null) {
   const [{ showcaseLeague, showcaseMatch }, { standingsFor }] = await Promise.all([import("../sample.js"), import("./formats.js")]);
   const L = showcaseLeague(), Ms = [...L.Ms, showcaseMatch()];
+  L.g.elo = elo;
   const Sx = standingsFor(L.g, Ms, L.members, kind);
   const row = Sx.rows.find(r => r.name.startsWith("Isabel")) || Sx.rows[0];
   const h = row && row.history.at(-1);

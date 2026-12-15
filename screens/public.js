@@ -5,7 +5,7 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, ui, plural, courseBy, subtabs, tip, paint, themeNamed, appTheme, fmtDate } from "../ui.js";
 import { buildRound, boardRounds, fmtToPar, fmtHcp, outcome, isMatchFormat, decidesMajor, tableMembers } from "../model.js";
-import { FORMAT_NAMES, FORMAT_NOTES, standingsFor, standingsTable, readsMatches, shownSeason, inSeason, seasonName, seasonBar, pickSeason, leftOut, leftLine } from "./formats.js";
+import { FORMAT_NAMES, formatNote, standingsFor, standingsTable, readsMatches, shownSeason, inSeason, seasonName, seasonBar, pickSeason, leftOut, leftLine } from "./formats.js";
 
 export const courseOf = (slug, list) => courseBy(slug) || (() => { const k = (list || []).find(x => x.slug === slug); return k && k.data ? { ...k.data, slug } : null; })();
 
@@ -17,7 +17,7 @@ export async function board(token) {
   let P;
   try { P = await F.publicBoard(token); }
   catch (e) { return page("Board", `<div class="banner warn">${e.status === 404 ? "This board is private, or the link is not right." : esc(e.message)}</div>`, { back: "#home", brand: true, bell: false }); }
-  const g = { id: P.league.id, name: P.league.name, formats: S.cleanFormats(P.league.formats), bestN: P.league.bestN || 0, seasonStart: P.league.seasonStart || null, theme: P.league.theme || null, layout: P.league.layout || null, majorElo: P.league.majorElo || null };
+  const g = { id: P.league.id, name: P.league.name, formats: S.cleanFormats(P.league.formats), bestN: P.league.bestN || 0, seasonStart: P.league.seasonStart || null, theme: P.league.theme || null, layout: P.league.layout || null, majorElo: P.league.majorElo || null, elo: P.league.elo || null };
   const season = shownSeason(g), rounds = P.rounds.filter(r => inSeason(g, r.date, season));
   const Ms = boardRounds({ ...P, rounds }, slug => courseOf(slug, P.courses));
   paint(themeNamed(g.theme) || appTheme());
@@ -29,7 +29,7 @@ export async function board(token) {
       ${g.formats.length > 1 ? subtabs(g.formats.map(f => `<button data-act="bfmt" data-f="${f}" class="${f === pick ? "on" : ""}">${FORMAT_NAMES[f]}</button>`).join("")) : ""}
       ${standingsTable(pick, standingsFor(g, Ms, members, pick), g, null)}
       ${leftLine(leftOut(Ms, members, pick))}
-      ${tip(FORMAT_NOTES[pick], "How this table is scored")}`
+      ${tip(formatNote(pick, g), "How this table is scored")}`
     : `<p class="muted center" style="margin:30px 0 14px">No finished rounds on this board${season === null ? "" : " this season"} yet.</p>`);
   page(g.name, `${body}<p class="muted small center" style="margin-top:18px">${P.league.showHandicaps ? "" : "Handicaps are not shown on this board. "}Shared from Hagolf.${signInLine()}</p>`,
     { back: "#home", brand: true, bell: false, sub: `${season === null ? "" : `Season ${seasonName(g, season)} · `}${plural(rounds.length, "round")} · ${g.formats.map(f => FORMAT_NAMES[f]).join(", ")}` });

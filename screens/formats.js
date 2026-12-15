@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and what a screen asks of a society's tables (worked out in model.js).
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle, fmtDate } from "../ui.js";
-import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_TYPICAL, ELO_MATCH_ROUND, majorSetting, MAJOR_LEAD, decidesMajor, majorMarkOf, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
+import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO_WEIGHTS, ELO_MATCH_ROUND, majorSetting, eloSetting, eloTypical, MAJOR_LEAD, decidesMajor, majorMarkOf, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
 // the society's tables are worked out in model.js, so a society's site reads them exactly as here
 export { MATCH_TABLES, readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, GROSS_KINDS, forTable, numbered, standingsFor, dayBasis, dayBoard, dayWinners, rankedDay } from "../model.js";
 
@@ -46,23 +46,23 @@ const ELO_GAME = {
 const ELO_WEIGHT_NAMES = { points: "Stableford", gross: "stroke play", netmatch: "net match", match: "gross match" };
 const ELO_TYPICAL_WORDS = { points: n => `${n} Stableford points`, gross: n => `${n} strokes`, match: n => `${n} holes` };
 // a normal win in the games this table plays, as the M line names it
-const typical = kind => (kind === "elo" ? ["points", "gross", "match"] : [ELO_BASIS[kind]]).map(b => ELO_TYPICAL_WORDS[b](ELO_TYPICAL[b])).join(", ");
+const typical = (kind, e) => (kind === "elo" ? ["points", "gross", "match"] : [ELO_BASIS[kind]]).map(b => ELO_TYPICAL_WORDS[b](eloTypical(e)[b])).join(", ");
 
-/** How an Elo table is worked out, kept short: the day, the formula, a line a letter, and the way into a worked example. */
-function eloHow(kind) {
+/** How an Elo table is worked out under the society's numbers `e` (eloSetting), kept short: the day, the formula, a line a letter, and the way into a worked example. */
+function eloHow(kind, e) {
   const all = kind === "elo";
   const weights = Object.entries(ELO_WEIGHTS).map(([b, w]) => `${ELO_WEIGHT_NAMES[b]} ${w}`).join(", ");
   return `<p>Every day out you play everyone from the society on the same holes that day, all at once. Each of those games moves your rating; the day is them added up.</p>
 <p class="elof">points = K × ${all ? "Σ w × " : ""}M × (R − E) ÷ N</p>
-<p><b>K</b> ${ELO.k} a day, every day<br>
+<p><b>K</b> ${e.k} a day, every day<br>
 ${all ? `<b>w</b> what each game counts: ${weights}<br>
-` : ""}<b>M</b> how much you won by, against a normal win: ${typical(kind)}, half that on a nine; from ½ to 2, a little less when the favourite wins<br>
+` : ""}<b>M</b> how much you won by, against a normal win: ${typical(kind, e)}, half that on a nine; from ½ to 2, a little less when the favourite wins<br>
 <b>R</b> 1 for a win, ½ for a draw, 0 for a loss<br>
 <b>E</b> how likely you were to win, from both ratings<br>
 <b>N</b> how many players you played</p>
 <p>${all ? `Stableford and the net match use the handicap; stroke play and the gross match do not. A match play round counts as one match, worth ${ELO_MATCH_ROUND}, against the players in your match only.` : ELO_GAME[kind]} Everyone starts on 0 and nobody goes below it.</p>
 <p>A society's organisers can make a day a major and have it count more, up to three times a day: either everyone's whole day, or only what whoever topped a board won there (the Stableford board for Stableford, the gross board for stroke play, the most matches won for a match), what anyone loses counting as on any other day.</p>
-<p><button type="button" class="btn small" data-act="elo-demo" data-kind="${kind}">See it worked out ›</button></p>`;
+<p><button type="button" class="btn small" data-act="elo-demo" data-kind="${kind}" data-elo="${esc(JSON.stringify(e))}">See it worked out ›</button></p>`;
 }
 
 // The worked example opens over whichever sheet holds the button; loaded only when it is asked for.
@@ -70,10 +70,10 @@ globalThis.document?.addEventListener("click", async ev => {
   const b = ev.target.closest("[data-act=elo-demo]");
   if (!b) return;
   const { eloDemoSheet } = await import("./elocalc.js");
-  eloDemoSheet(b.dataset.kind || "elo");
+  eloDemoSheet(b.dataset.kind || "elo", eloSetting(JSON.parse(b.dataset.elo || "null")));
 });
 
-export const FORMAT_NOTES = {
+const FORMAT_NOTES = {
   stableford: "<b>Stableford.</b> Everyone plays for their own score and nobody plays against anybody: each day gives you your Stableford points and this table adds them up. Under your name: the days you played, your points on an average day, and your wins, the days you had the most points.",
   stroke: "<b>Stroke play.</b> Each day counts the strokes you took against par, with no handicap, so −2 means two under, taken to 18 holes: a nine counts double. The table ranks on your average per 18 holes, lowest first, and equal averages go to whoever has more days with a score. Under your name: those days, your wins, and any no return (NR), a day you did not finish a full card for, which has no score.",
   match: "<b>Match play.</b> A match play round counts as the match that was played, with no handicap, side against side. On any other day, everyone out that day played a match against everyone else. Each hole goes to the fewest strokes taken, with no handicap, and whoever wins more holes wins the match. 2 points for a win, 1 each for a draw. Under your name: your matches, won, drawn and lost (W D L), and how many holes up you are, holes won minus holes lost across every match.",
@@ -82,13 +82,11 @@ export const FORMAT_NOTES = {
   soccerpts: "<b>Football table.</b> The same matches, each hole on the higher Stableford points, scored 3 for a win, 1 for a draw, nothing for a loss.",
   gp: `<b>Grand Prix.</b> Each day hands out points for where you finished on Stableford points, as Formula 1 does: ${GP_POINTS.join(", ")} down the board and nothing after that. Equal points are separated by countback; golfers level on all of it share the place and split the points of the places they cover, so T1 of two is 21.5 each and a win for both. Only this society's players count towards a position, so a guest cannot take the win off you.`,
   gpstroke: `<b>Grand Prix, stroke play.</b> The same ${GP_POINTS.join(", ")} down the board, with the day finished on strokes against par with no handicap rather than on points, so the best card takes the win instead of the best points haul and a 9 and an 18 are ranked the same way. Equal scores are separated by countback on strokes, and golfers level on all of it share the place and its points. A day you did not finish a full card for has no position and scores nothing (NR).`,
-  elo: eloHow("elo"),
-  elopts: eloHow("elopts"),
-  elostroke: eloHow("elostroke"),
-  elomatch: eloHow("elomatch"),
   majors: "<b>Majors.</b> Every day this society plays is a major with two trophies: the Stableford trophy for the most points, and the gross trophy for the fewest strokes taken, with no handicap. Golfers level on the total play extra holes for it, once every group is in: whoever is not best on one drops out until one is left, and an organiser enters each hole and its par. Until then they share it. The table counts trophies; golfers level on them share the place.",
 };
 
+/** How a society's table `kind` is scored, in words; an Elo table's say that society's own K and normal wins. */
+export const formatNote = (kind, g) => kind in ELO_BASIS ? eloHow(kind, eloSetting(g.elo)) : FORMAT_NOTES[kind];
 
 // A society in seasons starts a fresh table on the first of its month every year; the year a season starts in names it.
 export const seasonOf = (g, date) => { const [y, m] = String(date).split("-").map(Number); return m >= g.seasonStart ? y : y - 1; };
@@ -281,7 +279,7 @@ export const eloDelta = d => { const x = Math.round(d); return x > 0 ? `+${x}` :
 /** One player's working for one day of an Elo table, as eloStandings traces it; null when they had no game that day. */
 export function eloWorking(g, MsIn, members, kind, id, date) {
   const trace = { id, date: String(date ?? "") };
-  eloStandings(forKind(forTable(MsIn, kind), kind), members, ELO_BASIS[kind], trace, majorSetting(g.majorElo));
+  eloStandings(forKind(forTable(MsIn, kind), kind), members, ELO_BASIS[kind], trace, majorSetting(g.majorElo), eloSetting(g.elo));
   return trace.cards ? trace : null;
 }
 

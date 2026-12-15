@@ -1900,6 +1900,15 @@ export function majorsStandings(results, memberIds) {
 // The rating is the number shown: it starts at 0 and never goes below it. Every day is worth the same K; a newcomer
 // needs no bigger one, since beating players rated far above already moves them most (E).
 export const ELO = { start: 0, k: 100, scale: 400 };
+// A society's own numbers (leagues.elo): K a day, and a normal win in Stableford points, strokes and holes; each from
+// its list, so the words on every screen stay true, and anything else is the default.
+export const ELO_KS = [50, 75, 100, 150, 200];
+export const ELO_WINS = { points: [2, 3, 4, 5, 6], strokes: [2, 3, 3.5, 4, 5, 6], holes: [1, 2, 3, 4] };
+const pickOf = (list, x, d) => list.includes(Number(x)) ? Number(x) : d;
+export const eloSetting = x => ({ k: pickOf(ELO_KS, x && x.k, ELO.k), points: pickOf(ELO_WINS.points, x && x.points, ELO_TYPICAL.points),
+  strokes: pickOf(ELO_WINS.strokes, x && x.strokes, ELO_TYPICAL.gross), holes: pickOf(ELO_WINS.holes, x && x.holes, ELO_TYPICAL.match) });
+/** The typical margin of each game under a society's setting, as eloMarginParts reads it. */
+export const eloTypical = e => ({ points: e.points, gross: e.strokes, net: e.strokes, netmatch: e.holes, match: e.holes, played: e.holes });
 // The combined table: Stableford 0.5 and stroke play 0.3, the net and the gross match 0.1 each; the handicap counts in
 // Stableford and the net match, so it helps without deciding everything.
 export const ELO_WEIGHTS = { points: 0.5, gross: 0.3, netmatch: 0.1, match: 0.1 };
@@ -1937,7 +1946,7 @@ function tableFor(g, Ms, members, kind) {
   if (kind === "stroke") return strokeStandings(Ms, members, g.bestN);
   if (kind in GP_BASIS) return gpStandings(Ms, members, g.bestN, GP_POINTS, GP_BASIS[kind]);
   if (kind in MATCH_BASIS) return matchStandings(Ms, members, kind.startsWith("soccer") ? 3 : 2, 1, MATCH_BASIS[kind]);
-  if (kind in ELO_BASIS) return eloStandings(Ms, members, ELO_BASIS[kind], null, majorSetting(g.majorElo));
+  if (kind in ELO_BASIS) return eloStandings(Ms, members, ELO_BASIS[kind], null, majorSetting(g.majorElo), eloSetting(g.elo));
   if (kind === "majors") return majorsStandings(Ms, members);
   return standings(Ms, members, g.bestN);
 }
@@ -2035,9 +2044,9 @@ export const ELO_TYPICAL = { points: 4, gross: 3.5, net: 3.5, netmatch: 2, match
  * favourite winning big is what the ratings expected, an underdog winning big is not, so M shrinks or grows by
  * 2.2 / (lead / 1000 + 2.2), as FiveThirtyEight's football ratings do, with the lead held to ±1000.
  */
-export function eloMarginParts(d, basis = "points", holes = 18, lead = 0) {
+export function eloMarginParts(d, basis = "points", holes = 18, lead = 0, typical = ELO_TYPICAL) {
   if (d === null) return { t: null, m: 1, f: 1, M: 1 };
-  const t = (ELO_TYPICAL[basis] ?? 4) * (holes || 18) / 18;
+  const t = (typical[basis] ?? 4) * (holes || 18) / 18;
   const m = Math.min(2, Math.max(0.5, Math.log(1 + 3 * Math.abs(d) / t) / Math.log(4)));
   const f = 2.2 / (Math.max(-1000, Math.min(1000, lead)) * 0.001 + 2.2);
   return { t, m, f, M: m * f };
@@ -2089,13 +2098,15 @@ function majorWinners(M, members, duels) {
  *
  * On a major (a card with `major` set), `majors` (majorSetting) says what it counts for, and whether a lead-in stage counts at all: `weight` times everyone's day, or
  * `weight` times what whoever topped a game's board (majorWinners) won in it, a game anyone lost counting as on any other day.
+ * `elo` (eloSetting) is the society's K and its normal wins; a change to it, like one to `majors`, counts back over every day.
  *
  * `trace` ({ id, date }) fills in that player's working for that day: `cards`, one per card they were on, each with
  * K, N, every opponent's E and games, and what a major added, then `before` and `after`. Nothing is recorded for anyone else.
  */
-export function eloStandings(results, memberIds, basis = "all", trace = null, majors = null) {
+export function eloStandings(results, memberIds, basis = "all", trace = null, majors = null, elo = null) {
   const members = memberSet(memberIds);
   const weights = basis === "all" ? ELO_WEIGHTS : { [basis]: 1 };
+  const setting = eloSetting(elo), typical = eloTypical(setting);
   const rows = new Map();
   const row = p => {
     if (!rows.has(p.id)) rows.set(p.id, { id: p.id, name: p.name, rating: ELO.start, score: 0, played: 0, won: 0, drawn: 0, lost: 0,
@@ -2139,7 +2150,7 @@ export function eloStandings(results, memberIds, basis = "all", trace = null, ma
       const crowned = major && majors.counts === "won" ? majorWinners(M, members, duels) : null;
       for (const [id, list] of duels) {
         const ra = rows.get(id);
-        const k = ELO.k;
+        const k = setting.k;
         // the same sum as one number, kept apart by the currency each game was settled in, so a day can say where it was won
         if (!parts.has(id)) parts.set(id, {});
         const split = parts.get(id);
@@ -2154,7 +2165,7 @@ export function eloStandings(results, memberIds, basis = "all", trace = null, ma
           const shown = [];
           const gap = ra.rating - rows.get(them).rating;
           for (const x of games) {
-            const P = eloMarginParts(x.d, x.b, x.n, x.s === 1 ? gap : x.s === 0 ? -gap : 0);
+            const P = eloMarginParts(x.d, x.b, x.n, x.s === 1 ? gap : x.s === 0 ? -gap : 0, typical);
             const v = x.w * P.M * (x.s - E) / w;
             sum += v;
             own[x.b] = (own[x.b] || 0) + v;

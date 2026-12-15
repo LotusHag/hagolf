@@ -8,9 +8,9 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import { brandField } from "./partner.js";
 import { page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, sectRaw, tip, h2tip, infoBtn, sheet, confirmSheet, promptSheet, shareLink, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, onDesk, courseBy } from "../ui.js";
-import { headToHead, leagueCards, leagueStats, fix, fmtToPar, fmtIndex, memberSet, golfersOf, isMatchFormat, isTeamFormat, computeLeaving, roundRanking, dayCard, inSeatOrder, majorSetting, MAJOR_WEIGHTS, decidesMajor } from "../model.js";
+import { headToHead, leagueCards, leagueStats, fix, fmtToPar, fmtIndex, memberSet, golfersOf, isMatchFormat, isTeamFormat, computeLeaving, roundRanking, dayCard, inSeatOrder, majorSetting, MAJOR_WEIGHTS, decidesMajor, eloSetting, ELO_KS, ELO_WINS } from "../model.js";
 import { ANIMALS, FIELDS, choices, crestOf, crestKey, swatchOf, isCrest } from "../avatar.js";
-import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, FORMAT_NOTES, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayWinners, nameHtml, numbered, rankedDay, isMajors, dayWhere, majorName, marksMajors, isMajorDay, layoutOf, majorTimes, dayIs, dayCount, daysPlayed, siteOf, unconfirmed } from "./formats.js";
+import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, formatNote, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, decidingValue, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisGame, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayWinners, nameHtml, numbered, rankedDay, isMajors, dayWhere, majorName, marksMajors, isMajorDay, layoutOf, majorTimes, dayIs, dayCount, daysPlayed, siteOf, unconfirmed } from "./formats.js";
 import { leagueStatsBody, leaguePlayerBody, basisSheetBody, h2hParts, honourSheet, honoursPage, majorsStatsBody, majorsPlayerBody } from "./stats.js";
 import { claimSheet, candidateSub } from "./gate.js";
 import { sendTable, sendSeason, sendDay } from "../images.js";
@@ -409,7 +409,7 @@ function boardView(C, keepScroll) {
     ${todayCard(C)}
     ${claimBanner(C)}
     ${leagueHero(C, Sx, move)}
-    <section class="panel lpanel"><div class="ph">${ICONS.trophy}${pick}${climbBtn(C.kind, C.Ms)}${infoBtn(FORMAT_NAMES[C.kind], FORMAT_NOTES[C.kind])}</div>
+    <section class="panel lpanel"><div class="ph">${ICONS.trophy}${pick}${climbBtn(C.kind, C.Ms)}${infoBtn(FORMAT_NAMES[C.kind], formatNote(C.kind, C.g))}</div>
     ${nCards > 1 ? stateOfPlay(C, Sx) : ""}
     ${Sx.rows.length ? `<div class="rows lboard">${shown.map(r => boardRow(C, r, move, Sx)).join("")}
       ${shown.length < Sx.rows.length ? `<a class="hrow more" href="#league/${gid}/table/${C.kind}"><span class="t"><b>The whole table</b><span>${plural(Sx.rows.length, "player")}, every column</span></span><span class="chev">›</span></a>` : ""}</div>`
@@ -444,7 +444,7 @@ function tableView(C, fmt, keep = false) {
     ? `<button class="tblhead" data-act="table-pick">${esc(FORMAT_NAMES[kind])} <i aria-hidden="true">⌄</i></button>`
     : `<div class="tblhead one">${esc(FORMAT_NAMES[kind])}</div>`;
   shell(C.g, C.g.name, `
-    <div class="tblbar">${head}${climbBtn(kind, C.Ms)}${infoBtn(FORMAT_NAMES[kind], FORMAT_NOTES[kind])}</div>
+    <div class="tblbar">${head}${climbBtn(kind, C.Ms)}${infoBtn(FORMAT_NAMES[kind], formatNote(kind, C.g))}</div>
     ${C.formats.length > 1 ? `<p class="muted small" style="margin:0 4px 6px">${plural(C.formats.length, "way")} of scoring these days${mine ? ` · you are ${placeOrdinal(mine)} here` : ""}. Tap the name to change it.</p>` : ""}
     ${stateOfPlay(Cx, Sx)}
     ${Sx.rows.length ? `<div class="rows lboard roomy">${Sx.rows.map(r => boardRow(Cx, r, move, Sx)).join("")}</div>`
@@ -550,7 +550,7 @@ async function formatSheet(C) {
 
 /** Every column of the table it is called on, as the app has always drawn it, with its own words under it. */
 const columnsSheet = (C, Sx) => sheet({ title: FORMAT_NAMES[C.kind],
-  body: `<div class="tscroll">${standingsTable(C.kind, Sx, C.g, C.me, "nowrap")}</div><div class="tipbody" style="margin-top:12px">${FORMAT_NOTES[C.kind]}</div>`,
+  body: `<div class="tscroll">${standingsTable(C.kind, Sx, C.g, C.me, "nowrap")}</div><div class="tipbody" style="margin-top:12px">${formatNote(C.kind, C.g)}</div>`,
   actions: [{ label: "Done", value: "ok", kind: "primary" }] });
 
 // ---------------------------------------------------------------- the days
@@ -1003,6 +1003,21 @@ const LAYOUT_SAYS = {
   majors: "Every day is a major. Only organisers set one up or add a card; players score their own group on the day.",
 };
 
+// which normal wins each Elo table reads, so the form asks only for the ones in play
+const ELO_WIN_GAMES = { elo: ["points", "strokes", "holes"], elopts: ["points"], elostroke: ["strokes"], elomatch: ["holes"] };
+const ELO_WIN_LABELS = { points: ["A normal win in Stableford", "point"], strokes: ["A normal win in stroke play", "stroke"], holes: ["A normal win in a match", "hole"] };
+
+/** The society's own Elo numbers: K a day, and what a normal win is in each game its tables play. */
+function eloFields(C) {
+  const { g } = C, e = eloSetting(g.elo), games = new Set(C.formats.flatMap(f => ELO_WIN_GAMES[f] || []));
+  if (!games.size) return "";
+  const pick = (key, label, list, text) => `<label for="lelo-${key}">${label}</label><select id="lelo-${key}" data-elo="${key}">${list.map(v => `<option value="${v}" ${v === e[key] ? "selected" : ""}>${text(v)}</option>`).join("")}</select>`;
+  return `${sect("Elo")}
+    ${pick("k", "K a day", ELO_KS, String)}
+    ${["points", "strokes", "holes"].filter(k => games.has(k)).map(k => pick(k, ELO_WIN_LABELS[k][0], ELO_WINS[k], v => plural(v, ELO_WIN_LABELS[k][1]))).join("")}
+    ${leagueCards(C.Ms).length ? `<p class="muted small says">A change here counts back: the table is worked out again from the first day.</p>` : ""}`;
+}
+
 /** How the society is laid out, and what a major counts for in its Elo. */
 function majorsFields(C) {
   const { g } = C, layout = layoutOf(g), m = majorSetting(g.majorElo);
@@ -1043,6 +1058,7 @@ function adminView(C, keep = false) {
     ${fmtRows(C)}
     ${countsBest(C.formats) ? `<label for="lbest">Days that count</label><select id="lbest">${bests.map(k => `<option value="${k}" ${k === (g.bestN || 0) ? "selected" : ""}>${k ? `Each player's best ${k} days` : "Every day"}</option>`).join("")}</select>` : ""}
     <label for="lseason">Seasons</label><select id="lseason"><option value="0">Off: one table over every day</option>${MONTHS.map((m, i) => `<option value="${i + 1}" ${g.seasonStart === i + 1 ? "selected" : ""}>A new table every 1 ${m}</option>`).join("")}</select>
+    ${eloFields(C)}
     ${majorsFields(C)}
     ${sect("Look")}
     <details class="lookfold" id="llook"${ui.lookOpen === gid ? " open" : ""}><summary>${lookLine(g)}</summary>
@@ -1177,6 +1193,7 @@ function wireSettings(C) {
   if (best) best.addEventListener("change", () => { g.bestN = Number(best.value) || 0; S.saveLeague(g); });
   const majw = document.getElementById("lmajw");
   if (majw) majw.addEventListener("change", () => { g.majorElo = { ...majorSetting(g.majorElo), weight: Number(majw.value) }; S.saveLeague(g); redraw(); });
+  for (const sel of document.querySelectorAll("select[data-elo]")) sel.addEventListener("change", () => { g.elo = { ...eloSetting(g.elo), [sel.dataset.elo]: Number(sel.value) }; S.saveLeague(g); });
   document.getElementById("lseason").addEventListener("change", ev => { g.seasonStart = Number(ev.target.value) || null; delete ui.season[gid]; S.saveLeague(g); });
   const look = document.getElementById("llook");
   look.addEventListener("toggle", () => { ui.lookOpen = look.open ? gid : null; });
