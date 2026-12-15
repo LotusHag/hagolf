@@ -4,6 +4,7 @@
 // Lengths in metres (shapes to the decimetre), angles in 1/4096 of a turn, wind in tenths of a metre a second.
 
 import { POOL } from "./pool.js";
+import { DESIGNS } from "./designs.js";
 
 // the first day whose nine is drawn from the pool: Monday 14 December 2026, the day engine 2 starts. Every stored Daily
 // day, result and prep row was wiped at this deploy, so no day from here on was ever made the old way. Moving it
@@ -388,6 +389,7 @@ export const LIBRARY = {
         { kind: "trees", at: [1, 50, -10], size: [30, 46], count: 10, r: [4, 5], ht: [15, 20] },
         { kind: "sand", at: [2, -12, -13], size: [9, 6], angle: 300 },
       ] },
+    ...DESIGNS,
   ],
 
   pieces: [
