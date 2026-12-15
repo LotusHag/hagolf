@@ -18,10 +18,24 @@ const YOU = "#f5c84c", DALE = "#ff9a5c", FRIEND = "#7fd3ff";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const m1 = mm => (mm / 1000).toFixed(mm < 10000 ? 1 : 0);
+// two CSS colours mixed in sRGB, t of the second
+const mixCss = (a, b, t) => { const p = srgb(a), q = srgb(b), ch = k => Math.round((p[k] + (q[k] - p[k]) * t) * 255); return `rgb(${ch("r")},${ch("g")},${ch("b")})`; };
 
 // ------------------------------------------------------------ painting the ground (2D, in mm, y up)
 
 const polyOn = (g, pts) => { g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); };
+// the same shape with its corners rounded off by r (mm)
+const roundedOn = (g, pts, r) => {
+  const n = pts.length / 2, P = k => [pts[((k % n) + n) % n * 2], pts[((k % n) + n) % n * 2 + 1]];
+  g.beginPath();
+  for (let k = 0; k < n; k++) {
+    const [ax, ay] = P(k - 1), [bx, by] = P(k), [cx, cy] = P(k + 1), d1 = Math.hypot(bx - ax, by - ay) || 1, d2 = Math.hypot(cx - bx, cy - by) || 1, rr = Math.min(r, d1 / 2, d2 / 2);
+    const sx = bx + (ax - bx) / d1 * rr, sy = by + (ay - by) / d1 * rr, ex = bx + (cx - bx) / d2 * rr, ey = by + (cy - by) / d2 * rr;
+    if (k === 0) g.moveTo(sx, sy); else g.lineTo(sx, sy);
+    g.quadraticCurveTo(bx, by, ex, ey);
+  }
+  g.closePath();
+};
 // mown lanes in the place's stripe colour along the line of play, bending with it, every other lane of w mm; the line
 // runs on past the tee and the pin so the lanes cover the fairway's ends
 function lanes(g, colour, w, alpha) {
@@ -46,6 +60,127 @@ function checker(g, l, alpha) {
   for (let i = -Math.ceil(R / s); i * s < R; i++) for (let j = -Math.ceil(R / s); j * s < R; j++) if ((i + j) & 1) g.fillRect(i * s, j * s, s, s);
   g.restore();
 }
+// ------------------------------------------------------------ water as the eye sees it
+// The engine's water is boxes and ovals: a stream a long thin box that ends where its design put it, a lake a few boxes
+// laid over each other. The eye gets it softer: the hole's water rasterised on a half-metre grid, blurred and cut at the
+// half, so every corner rounds off over about three metres and overlapping boxes join into one shore, while each
+// straight bank stays where the engine has it (the ball plays the engine's water: the look moves it only at a corner,
+// by about a metre). A stream runs on from both ends through the off ground, never over rough, fairway, sand or green
+// and never into the sea, until the hole's margin or the first ground that is not off, and ends there in a round tip,
+// its surface following the ground. waterLook returns { loops: [{ pts: [[x, y]...] m, hole: bool, level }], runs:
+// [{ outline: [[x, y]...], rows: [[half width, x, y]...], w, level }] }
+const WCELL = 0.5, WBLUR = 5, WOVER = 8;   // m a cell; the blur's radius in cells; m a run also goes into the mask
+let waterL = null;
+const ptIn = (pts, px, py) => { let hit = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) hit = !hit; } return hit; };
+function waterLook(h) {
+  const ws = h.layers.filter(l => l.s === E.WATER);
+  if (!ws.length) return { loops: [], runs: [] };
+  const surf = (x, y) => seaAt(x, y) ? E.SEA : E.surfaceIn(h.layers, h.bounds, Math.round(x * 1000), Math.round(y * 1000));
+  const bm = h.bounds.map(v => v / 1000), polys = ws.map(l => { const p = []; for (let i = 0; i < l.pts.length; i += 2) p.push([l.pts[i] / 1000, l.pts[i + 1] / 1000]); return { pts: p, bb: l.bb.map(v => v / 1000), level: E.heightAt(h, l.pts[0], l.pts[1]) / 1000 }; });
+  // a stream: a box at least four times as long as wide and no wider than 14 m; its runs from both ends
+  const runs = [];
+  for (const p of polys) {
+    if (p.pts.length !== 4) continue;
+    const e = [0, 1].map(k => Math.hypot(p.pts[k + 1][0] - p.pts[k][0], p.pts[k + 1][1] - p.pts[k][1])), long = e[0] >= e[1] ? 0 : 1, L = e[long], Wd = e[1 - long];
+    if (L < 4 * Wd || Wd > 14) continue;
+    const w = Wd / 2, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const ends = long === 0 ? [mid(p.pts[3], p.pts[0]), mid(p.pts[1], p.pts[2])] : [mid(p.pts[0], p.pts[1]), mid(p.pts[2], p.pts[3])];
+    for (const [a, b] of [[ends[0], ends[1]], [ends[1], ends[0]]]) {
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / d, uy = (b[1] - a[1]) / d, nx = -uy, ny = ux;
+      // march 1 m at a time past the end b: the middle and both banks must lie on off ground (or past the hole's bounds)
+      let n = 0;
+      const limit = (x, y) => x > bm[0] - 40 && x < bm[2] + 40 && y > bm[1] - 40 && y < bm[3] + 40;
+      const okAt = (x, y) => { const s = surf(x, y); return s === E.OFF || s === E.LOST; };
+      while (n < 400) {
+        const x = b[0] + ux * (n + 1), y = b[1] + uy * (n + 1);
+        if (!limit(x, y) || ![0, w + 1.5, -w - 1.5].every(k => okAt(x + nx * k, y + ny * k))) break;
+        n++;
+      }
+      if (n < 6) continue;
+      // rows from a metre inside the box to the end of the run, the last w metres rounding to a tip
+      const rows = [];
+      for (let t = -1; t <= n; t += 1) { const k = t > n - w ? Math.sqrt(Math.max(0, 1 - ((t - (n - w)) / w) ** 2)) : 1; rows.push([w * k, b[0] + ux * t, b[1] + uy * t]); }
+      rows.push([0, b[0] + ux * n, b[1] + uy * n]);
+      const outline = [...rows.map(([hw, x, y]) => [x + nx * hw, y + ny * hw]), ...rows.slice().reverse().map(([hw, x, y]) => [x - nx * hw, y - ny * hw])];
+      runs.push({ outline, rows, w, level: p.level, u: [ux, uy], from: b, n });
+    }
+  }
+  // the mask: every pond and stream, and the first metres of each run, on the grid
+  const bb = polys.reduce((b, p) => [Math.min(b[0], p.bb[0]), Math.min(b[1], p.bb[1]), Math.max(b[2], p.bb[2]), Math.max(b[3], p.bb[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+  const pad = (WBLUR + 2) * WCELL + WOVER, x0 = bb[0] - pad, y0 = bb[1] - pad, nx = Math.ceil((bb[2] - bb[0] + 2 * pad) / WCELL) + 1, ny = Math.ceil((bb[3] - bb[1] + 2 * pad) / WCELL) + 1;
+  const m = new Float64Array(nx * ny);
+  const stamp = pts => {
+    const b = pts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
+    for (let j = Math.max(0, Math.floor((b[1] - y0) / WCELL)); j <= Math.min(ny - 1, Math.ceil((b[3] - y0) / WCELL)); j++) for (let i = Math.max(0, Math.floor((b[0] - x0) / WCELL)); i <= Math.min(nx - 1, Math.ceil((b[2] - x0) / WCELL)); i++) if (ptIn(pts, x0 + i * WCELL, y0 + j * WCELL)) m[j * nx + i] = 1;
+  };
+  for (const p of polys) stamp(p.pts);
+  for (const r of runs) { const k = Math.min(r.n, WOVER), [ux, uy] = r.u, [nx_, ny_] = [-uy, ux], [bx, by] = r.from; stamp([[bx + nx_ * r.w - ux, by + ny_ * r.w - uy], [bx + nx_ * r.w + ux * k, by + ny_ * r.w + uy * k], [bx - nx_ * r.w + ux * k, by - ny_ * r.w + uy * k], [bx - nx_ * r.w - ux, by - ny_ * r.w - uy]]); }
+  blur(m, nx, ny, WBLUR); blur(m, nx, ny, WBLUR);
+  // the shore at the half, by marching squares, its pieces joined end to end into loops
+  const segs = [], key = (x, y) => `${Math.round(x * 100)},${Math.round(y * 100)}`;
+  const at = (i, j) => m[j * nx + i], cut = (a, b) => (0.5 - a) / (b - a);
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], xs = [i, i + 1, i + 1, i], ys = [j, j, j + 1, j + 1], hits = [];
+    for (let e = 0; e < 4; e++) {
+      const a = c[e], b = c[(e + 1) % 4];
+      if ((a < 0.5) === (b < 0.5)) continue;
+      const u = cut(a, b), n = (e + 1) % 4;
+      hits.push([x0 + (xs[e] + (xs[n] - xs[e]) * u) * WCELL, y0 + (ys[e] + (ys[n] - ys[e]) * u) * WCELL]);
+    }
+    // a saddle (four crossings) is joined by the middle's value, so the two shores never cross
+    if (hits.length === 4 && ((c[0] + c[1] + c[2] + c[3]) / 4 >= 0.5) !== (c[0] >= 0.5)) hits.push(hits.shift());
+    for (let q = 0; q + 1 < hits.length; q += 2) segs.push([hits[q], hits[q + 1]]);
+  }
+  const ends = new Map(), add = (k, s) => { if (!ends.has(k)) ends.set(k, []); ends.get(k).push(s); };
+  segs.forEach((sg, n) => { add(key(...sg[0]), n); add(key(...sg[1]), n); });
+  const used = new Uint8Array(segs.length), loops = [];
+  for (let n = 0; n < segs.length; n++) {
+    if (used[n]) continue;
+    const pts = [segs[n][0], segs[n][1]]; used[n] = 1;
+    for (let guard = 0; guard < segs.length; guard++) {
+      const k = key(...pts.at(-1)), next = (ends.get(k) || []).find(q => !used[q]);
+      if (next === undefined) break;
+      used[next] = 1;
+      const sg = segs[next], p = key(...sg[0]) === k ? sg[1] : sg[0];
+      if (key(...p) === key(...pts[0])) break;
+      pts.push(p);
+    }
+    if (pts.length >= 6) loops.push({ pts });
+  }
+  // the shores wander a little (under a metre, over ten to thirty metres), as a dug bank does once the reeds take it:
+  // one smooth field over the hole moves every point of every loop, so no shore crosses itself
+  const sd = E.hash32(h.key, h.no, 0x73686f72) % 1000 / 1000 * TAU, wander = (x, y) => {
+    const a = Math.sin(x / 7.3 + y / 11.1 + sd) + Math.sin(x / 13.7 - y / 5.9 + sd * 2), b = Math.cos(x / 9.1 - y / 12.3 + sd * 3) + Math.sin(y / 8.3 + x / 15.1 + sd);
+    return [a * 0.4, b * 0.4];
+  };
+  for (const l of loops) l.pts = l.pts.map(([x, y]) => { const [dx, dy] = wander(x, y); return [x + dx, y + dy]; });
+  for (const r of runs) {
+    const [ux, uy] = r.u, nx_ = -uy, ny_ = ux;
+    r.rows = r.rows.map(([hw, x, y], j) => [hw <= 0 ? 0 : Math.max(0.6, hw + (j === 0 || j === r.rows.length - 2 ? 0 : wander(x, y)[0] * 0.6)), x, y]);
+    r.outline = [...r.rows.map(([hw, x, y]) => [x + nx_ * hw, y + ny_ * hw]), ...r.rows.slice().reverse().map(([hw, x, y]) => [x - nx_ * hw, y - ny_ * hw])];
+  }
+  // a loop inside another is the shore of an island; each loop lies at the level of the engine's water nearest it
+  for (const l of loops) {
+    l.hole = loops.some(o => o !== l && ptIn(o.pts, ...l.pts[0]));
+    const [px, py] = l.pts[0], near = polys.reduce((b, p) => { const d = Math.hypot(px - (p.bb[0] + p.bb[2]) / 2, py - (p.bb[1] + p.bb[3]) / 2); return d < b[0] ? [d, p] : b; }, [Infinity, null])[1];
+    l.level = near ? near.level : 0;
+  }
+  return { loops, runs };
+}
+// the water filled on the ground's paint: each shore's loop (an island's cut out), and each run; then the banks
+function paintWater(g, c, D) {
+  if (!waterL) return;
+  const path = pts => { g.moveTo(pts[0][0] * 1000, pts[0][1] * 1000); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0] * 1000, pts[i][1] * 1000); g.closePath(); };
+  g.fillStyle = D.water?.[0] || c.water; g.beginPath();
+  for (const l of waterL.loops) path(l.pts);
+  for (const r of waterL.runs) path(r.outline);
+  g.fill("evenodd");
+  g.strokeStyle = D.water?.[1] || "rgba(240,230,190,.9)"; g.lineWidth = 900; g.lineJoin = "round"; g.beginPath();
+  for (const l of waterL.loops) path(l.pts);
+  for (const r of waterL.runs) path(r.outline);
+  g.stroke();
+}
+
 // a place's mires on the off ground (boggy sedge, not water), from the hole: [x, y, rx, ry, turn] in mm, for the paint and the reeds round them
 function pools(h) {
   const P = dressOf(h).pools, out = [];
@@ -106,11 +241,15 @@ function paintGround(g, h, hts = null) {
 
   for (const l of [...h.layers].reverse()) {
     const nm = SURF[l.s];
+    // the water is painted softer below, from waterLook
+    if (nm === "water") continue;
     if (nm === "green" || nm === "tee") { g.strokeStyle = c.fairway; g.lineWidth = 2600; g.lineJoin = "round"; poly(l.pts); g.stroke(); }
     // under the sea the ground drops away as a cliff: rock, with a band of it along the top
     if (nm === "sea") { g.fillStyle = g.strokeStyle = c.rock; g.lineWidth = 4500; g.lineJoin = "round"; poly(l.pts); g.fill(); g.stroke(); continue; }
-    g.fillStyle = nm === "tee" ? c.green : c[nm] || c.fairway;
-    poly(l.pts); g.fill();
+    // a tee is mown between the fairway and the green, its corners rounded off
+    g.fillStyle = nm === "tee" ? mixCss(c.fairway, c.green, 0.35) : c[nm] || c.fairway;
+    if (nm === "tee") roundedOn(g, l.pts, 2200); else poly(l.pts);
+    g.fill();
     g.save(); poly(l.pts); g.clip();
     if (mow && nm === "fairway") {
       lanes(g, c.stripe, mow[0] * 1000, mow[1]);
@@ -126,9 +265,9 @@ function paintGround(g, h, hts = null) {
       for (let y = l.bb[1]; y < l.bb[3]; y += 700) { g.beginPath(); g.moveTo(l.bb[0], y); g.bezierCurveTo(l.bb[0] + 4000, y + 500, l.bb[2] - 4000, y - 500, l.bb[2], y); g.stroke(); }
     }
     g.restore();
-    if (nm === "water") { g.strokeStyle = D.water?.[1] || "rgba(240,230,190,.9)"; g.lineWidth = 900; poly(l.pts); g.stroke(); }
     if (nm === "sand") { g.strokeStyle = "rgba(90,70,30,.35)"; g.lineWidth = 450; poly(l.pts); g.stroke(); }
   }
+  paintWater(g, c, D);
   // past the sea's last rows the coast runs on to the hole's edge: rock, banded along its top like the sea's own
   const C = coast(h);
   if (C) for (const [xc, y0, y1] of [[C.xTop, C.yTop, b[3] / 1000], [C.xBot, b[1] / 1000, C.yBot]]) {
@@ -156,8 +295,8 @@ function paintGround(g, h, hts = null) {
     g.drawImage(sc, -hts.px * 0.5, -hts.py * 0.5, nx * hts.px, ny * hts.py); g.restore();
   }
 }
-// ------------------------------------------------------------ reading the green: its height as light and dark, a line for
-// every step of fall, and a metre grid; nothing on it moves
+// ------------------------------------------------------------ reading the green: grass with a metre grid over it, each
+// piece of a line coloured by the fall under it, and flecks that drift downhill
 
 // the green's height in mm at a point in mm: the ground, and on the first engine's greens the even tilt it adds on top
 // (a pull of a down the green is a fall of a / roll per mm)
@@ -166,7 +305,7 @@ function greenHeight(h) {
   if (!a || (!a[0] && !a[1])) return (x, y) => E.heightAt(h, x, y);
   return (x, y) => E.heightAt(h, x, y) - (a[0] * x + a[1] * y) / g;
 }
-const STEPS = [10, 20, 25, 50, 100, 200, 250, 500, 1000], FLAT = 10;
+const FLAT = 10;
 const oklchOf = css => { const m = /oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(css || ""); return m ? m.slice(1, 4).map(Number) : [0.79, 0.16, 140]; };
 const CELLMM = 250;
 // samples the green's height every 25 cm: what the tint, the lines and the putting readout read
@@ -192,7 +331,7 @@ function readGreen(h) {
   }
   // smoothed over about a metre: the ground comes in whole millimetres, which reads as steps at 25 cm
   blur(z, nx, ny, 2); blur(z, nx, ny, 2);
-  const relief = hi - lo, step = relief < FLAT ? 0 : STEPS.find(s => relief / s <= 12) || 1000;
+  const relief = hi - lo;
   // the light by slope reads the ground smoothed over about three metres more: the slope of the smallest waves comes out
   // as a mottle that hides the break, while their height still shows in the shade and the lines
   const zs = z.slice(); blur(zs, nx, ny, 3); blur(zs, nx, ny, 3);
@@ -200,46 +339,47 @@ function readGreen(h) {
   const at = (i, j) => z[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)], atS = (i, j) => zs[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)], fall = [];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (on[j * nx + i]) fall.push(Math.hypot(atS(i + 1, j) - atS(i - 1, j), atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM));
   fall.sort((a, b) => a - b);
-  return { Hf, greens, x0, y0, nx, ny, z, on, at, atS, lo, hi, relief, step, full: Math.max(0.004, fall[Math.floor(fall.length * 0.75)] || 0) };
+  return { Hf, greens, x0, y0, nx, ny, z, on, at, atS, lo, hi, relief, full: Math.max(0.004, fall[Math.floor(fall.length * 0.75)] || 0) };
 }
-// the green's contour lines by marching squares, each level's crossings on the cell edges joined within each cell, kept
-// where they cross the green: [thin, every fourth level], each a flat list of segments in mm
-function contours(r) {
-  const out = [[], []];
-  if (!r?.step) return out;
-  const { greens, x0, y0, nx, ny, z, lo, hi, step } = r, at = (i, j) => z[j * nx + i];
-  for (let lv = Math.ceil(lo / step) * step; lv <= hi; lv += step) {
-    const into = out[Math.round(lv / step) % 4 === 0 ? 1 : 0];
-    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-      const c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], xs = [i, i + 1, i + 1, i], ys = [j, j, j + 1, j + 1], hits = [];
-      for (let e = 0; e < 4; e++) {
-        const a = c[e], b = c[(e + 1) % 4];
-        if ((a < lv) === (b < lv)) continue;
-        const u = (lv - a) / (b - a), n = (e + 1) % 4;
-        hits.push(x0 + (xs[e] + (xs[n] - xs[e]) * u) * CELLMM, y0 + (ys[e] + (ys[n] - ys[e]) * u) * CELLMM);
-      }
-      for (let q = 0; q + 3 < hits.length; q += 4) {
-        if (!greens.some(l => E.surfaceIn([l], null, Math.round((hits[q] + hits[q + 2]) / 2), Math.round((hits[q + 1] + hits[q + 3]) / 2)) === E.GREEN)) continue;
-        into.push(hits[q], hits[q + 1], hits[q + 2], hits[q + 3]);
-      }
-    }
-  }
+// OKLCH to sRGB bytes (clipped), for the green's surface: Björn Ottosson's OKLab through LMS to linear sRGB, then the gamma
+function oklchBytes(L, C, H) {
+  const a = C * Math.cos(H * Math.PI / 180), b = C * Math.sin(H * Math.PI / 180);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  const lin = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
+  return lin.map(v => { const u = clamp(v, 0, 1); return Math.round((u <= 0.0031308 ? 12.92 * u : 1.055 * u ** (1 / 2.4) - 0.055) * 255); });
+}
+// the metre grid over the green, a quarter-metre piece at a time, each piece filed by how steeply the green falls where
+// it lies: [near flat, a fall of 1.2% or more, 2.5% or more, 4% or more], each a flat list of segments in mm; a piece
+// is kept where its middle lies on the green
+const GRID_STEPS = [0.012, 0.025, 0.04];
+function gridLines(r) {
+  const out = [[], [], [], []];
+  if (!r) return out;
+  const { x0, y0, nx, ny, atS, on } = r, x1 = x0 + (nx - 1) * CELLMM, y1 = y0 + (ny - 1) * CELLMM;
+  const piece = (xa, ya, xb, yb) => {
+    const i = Math.round(((xa + xb) / 2 - x0) / CELLMM), j = Math.round(((ya + yb) / 2 - y0) / CELLMM);
+    if (i < 0 || j < 0 || i >= nx || j >= ny || !on[j * nx + i]) return;
+    const f = Math.hypot(atS(i + 1, j) - atS(i - 1, j), atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM);
+    out[GRID_STEPS.filter(s => f >= s).length].push(xa, ya, xb, yb);
+  };
+  for (let x = Math.ceil(x0 / 1000) * 1000; x <= x1; x += 1000) for (let y = y0; y < y1; y += CELLMM) piece(x, y, x, y + CELLMM);
+  for (let y = Math.ceil(y0 / 1000) * 1000; y <= y1; y += 1000) for (let x = x0; x < x1; x += CELLMM) piece(x, y, x + CELLMM, y);
   return out;
 }
 function paintRead(g, h, r) {
   if (!r) return;
-  const { greens, x0, y0, nx, ny, z, lo, relief, step } = r;
-  // each cell's shade: light high and dark low on the green's own range, and lit by its slope from the north-west, so
-  // a fall shows even where the green rises little
-  const [L, C, Hh] = oklchOf(h.env.colours.green), N = 32;
-  const ramp = Array.from({ length: N + 1 }, (_, i) => { const s = i / N * 2 - 1; return srgb(`oklch(${clamp(L - 0.13 + 0.55 * s, 0.15, 0.97)} ${C * (1 - 0.2 * Math.max(0, s))} ${Hh})`); });
+  const { greens, x0, y0, nx, ny, z, lo, relief } = r;
+  // the green stays grass: its own colour, a touch lighter where it is high and lit a little by its slope from the
+  // north-west, no more than real light would do. The read itself is the metre grid drawn over it (gridLines) and
+  // the drifting flecks
+  const [L, C, Hh] = oklchOf(h.env.colours.green);
   const tc = document.createElement("canvas"); tc.width = nx; tc.height = ny;
   const tg = tc.getContext("2d"), img = tg.createImageData(nx, ny), { atS, full } = r;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, gx = (atS(i + 1, j) - atS(i - 1, j)) / (2 * CELLMM), gy = (atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM);
     const lit = clamp((gy - gx) * 0.7071 / full, -1, 1), up = relief > FLAT ? (z[k] - lo) / relief * 2 - 1 : 0;
-    const c = ramp[Math.round((clamp(0.65 * up + 0.45 * lit, -1, 1) + 1) / 2 * N)];
-    img.data[k * 4] = c.r * 255; img.data[k * 4 + 1] = c.g * 255; img.data[k * 4 + 2] = c.b * 255; img.data[k * 4 + 3] = 255;
+    const c = oklchBytes(L + 0.02 * up + 0.03 * lit, C, Hh);
+    img.data[k * 4] = c[0]; img.data[k * 4 + 1] = c[1]; img.data[k * 4 + 2] = c[2]; img.data[k * 4 + 3] = 255;
   }
   tg.putImageData(img, 0, 0);
   g.save();
@@ -247,12 +387,6 @@ function paintRead(g, h, r) {
   g.clip();
   g.imageSmoothingEnabled = true;
   g.drawImage(tc, x0 - CELLMM / 2, y0 - CELLMM / 2, nx * CELLMM, ny * CELLMM);
-  // the metre grid, faint under the lines
-  const gb = [x0, y0, x0 + (nx - 1) * CELLMM, y0 + (ny - 1) * CELLMM];
-  g.strokeStyle = "rgba(255,255,255,.12)"; g.lineWidth = 20; g.beginPath();
-  for (let x = Math.ceil(gb[0] / 1000) * 1000; x <= gb[2]; x += 1000) { g.moveTo(x, gb[1]); g.lineTo(x, gb[3]); }
-  for (let y = Math.ceil(gb[1] / 1000) * 1000; y <= gb[3]; y += 1000) { g.moveTo(gb[0], y); g.lineTo(gb[2], y); }
-  g.stroke();
   g.restore();
   // the green's edge, so the shading reads as the green and not as light on it
   g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 60;
@@ -907,11 +1041,12 @@ function paintPlane(box, kMax, maxPx, paint, seg = 2) {
 const SEA_Y = -10;
 let seaAt = () => false;
 let detBox = [0, 0, 0, 0], terrain = [], world = null, base = null, readMesh = null, readLines = null, greenRead = null;
-// the contour lines, a fixed width on the screen however near: thin, and every fourth a little firmer
-const lineThin = fatMaterial("#ffffff", 2, 0.6), lineThick = fatMaterial("#ffffff", 3, 0.75);
+// the grid's lines, a fixed hairline on the screen however near, by the fall under them: pale where the green is near
+// flat, then yellow, orange and red
+const gridMats = [["#eef8dc", 1, 0.42], ["#ffe45c", 1, 0.8], ["#ffa53a", 1.25, 0.9], ["#f2553c", 1.25, 0.95]].map(a => fatMaterial(...a));
 // the ground under them is pulled towards the eye in depth (polygonOffset), so the lines are pulled further, or they
 // lose the depth test and vanish wherever the green is seen at a slant
-for (const m of [lineThin, lineThick]) { m.polygonOffset = true; m.polygonOffsetFactor = -6; m.polygonOffsetUnits = -6; }
+for (const m of gridMats) { m.polygonOffset = true; m.polygonOffsetFactor = -6; m.polygonOffsetUnits = -6; }
 const flag = new THREE.Group();
 {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.3 + CUP_D, 8).translate(0, 1.15 - CUP_D / 2, 0), toon({ color: lin("#f6f6ef") }));
@@ -1086,11 +1221,30 @@ function stepDrift(dt) {
 function sheet(h, x0, x1, y0, y1) {
   const f = h.fall?.map(v => v / 1000), pos = [], idx = [];
   const cuts = (a, b, c) => { const o = [a]; if (f) for (let v = Math.ceil((c - f[2]) / 6) * 6; v < Math.min(b, c + f[2]); v += 6) if (v > a) o.push(v); return [...o, b]; };
-  const xs = cuts(x0, x1, f?.[0]), ys = cuts(y0, y1, f?.[1]), n = xs.length;
-  for (const y of ys) for (const x of xs) pos.push(x, G(x, y) - 0.08, -y);
+  const xs = cuts(x0, x1, f?.[0]), ys = cuts(y0, y1, f?.[1]), n = xs.length, uv = [];
+  for (const y of ys) for (const x of xs) { pos.push(x, G(x, y) - 0.08, -y); uv.push(x / TILE, y / TILE); }
   for (let j = 1; j < ys.length; j++) for (let i = 1; i < n; i++) { const a = (j - 1) * n + i - 1, c = a + n; idx.push(a, a + 1, c, c, a + 1, c + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
   return g;
+}
+// a tile of the hole's off ground for the land round it, TILE m square at 4 px a metre, that wraps: the paint's own
+// colour, specks and patches at the density they have on the hole
+const TILE = 64;
+function offTile(h) {
+  const c = h.env.colours, D = dressOf(h), b = h.bounds, area = (b[2] - b[0]) * (b[3] - b[1]) / 1e6, r = E.prng(E.hash32(h.day, 78));
+  const cv = document.createElement("canvas"); cv.width = cv.height = TILE * 4; const g = cv.getContext("2d"), k = 4;
+  g.fillStyle = c.off; g.fillRect(0, 0, cv.width, cv.height);
+  const wrap = (x, y, rx, ry, a) => { for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) { g.beginPath(); g.ellipse(x + dx * cv.width, y + dy * cv.height, rx, ry, a, 0, 7); g.fill(); } };
+  const n = Math.round(2600 / area * TILE * TILE);
+  for (let i = 0; i < n; i++) {
+    const kind = r() % 3; g.fillStyle = kind === 0 ? "rgba(0,0,0,.10)" : kind === 1 ? "rgba(255,240,180,.08)" : c.speck;
+    wrap(r() % cv.width, r() % cv.height, (600 + r() % 1800) / 1000 * k, (400 + r() % 1000) / 1000 * k, (r() % 314) / 100);
+  }
+  if (D.patches) {
+    const [pn, colour, size] = D.patches, m = Math.round(pn / area * TILE * TILE); g.fillStyle = colour;
+    for (let i = 0; i < m; i++) wrap(r() % cv.width, r() % cv.height, size * (500 + r() % 600) / 1000 * k, size * (250 + r() % 300) / 1000 * k, (r() % 314) / 100);
+  }
+  const t = canvasTex(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 function buildWorld(h) {
   if (world) dispose(world);
@@ -1099,9 +1253,11 @@ function buildWorld(h) {
   // the sea: the side it lies on, and where the ground drops under it (the coast's run, out past the hole both ways)
   const C = coast(h), side = C?.side || 0, edge = C?.edge, seas = C?.seas || [];
   seaAt = C ? C.seaAt : () => false;
+  waterL = waterLook(h);
   // the world past the hole, in four strips round it (none on the sea side, the end ones only up to the coast), open
-  // where the hole's own ground lies so hollows show through
-  const fm = new THREE.MeshLambertMaterial({ color: lin(c.off) }), far = 3500;
+  // where the hole's own ground lies so hollows show through; its ground is a tile of the hole's own off ground (the
+  // same colour, specks and patches, the same grain), so the hole's edge is not a rectangle on the land
+  const fm = groundMaterial(offTile(h), TILE / 2.5, TILE / 2.5), far = 3500;
   const strips = [[cx - far, bm[0] + inset, cy - far, cy + far], [bm[2] - inset, cx + far, cy - far, cy + far],
     [side < 0 ? C.xBot : bm[0] + inset, side > 0 ? C.xBot : bm[2] - inset, cy - far, bm[1] + inset], [side < 0 ? C.xTop : bm[0] + inset, side > 0 ? C.xTop : bm[2] - inset, bm[3] - inset, cy + far]];
   if (side) strips.splice(side > 0 ? 1 : 0, 1);
@@ -1145,17 +1301,33 @@ function buildWorld(h) {
   readMesh = new THREE.Mesh(read.geo, new THREE.MeshLambertMaterial({ map: canvasTex(read.canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   readMesh.material.onBeforeCompile = sh => cutCup(sh);
   readMesh.renderOrder = 2; readMesh.visible = false;
-  const [thin, thick] = contours(greenRead), lift = segs => { const o = []; for (let i = 0; i < segs.length; i += 4) { const a = W3(segs[i] / 1000, segs[i + 1] / 1000, DET_UP + 0.02), b = W3(segs[i + 2] / 1000, segs[i + 3] / 1000, DET_UP + 0.02); o.push(a.x, a.y, a.z, b.x, b.y, b.z); } return o; };
+  const lift = (segs, up = 0.02) => { const o = []; for (let i = 0; i < segs.length; i += 4) { const a = W3(segs[i] / 1000, segs[i + 1] / 1000, DET_UP + up), b = W3(segs[i + 2] / 1000, segs[i + 3] / 1000, DET_UP + up); o.push(a.x, a.y, a.z, b.x, b.y, b.z); } return o; };
   readLines = new THREE.Group(); readLines.visible = false;
-  if (thin.length) readLines.add(fatLine(lift(thin), lineThin));
-  if (thick.length) readLines.add(fatLine(lift(thick), lineThick));
+  gridLines(greenRead).forEach((segs, k) => { if (segs.length) readLines.add(fatLine(lift(segs, 0.014), gridMats[k])); });
   world.add(baseMesh, detMesh, readMesh, readLines);
   terrain = [baseMesh, detMesh];
-  for (const l of h.layers.filter(l => l.s === E.WATER)) {
-    const sh = new THREE.Shape(); for (let i = 0; i < l.pts.length; i += 2) sh[i ? "lineTo" : "moveTo"](l.pts[i] / 1000, l.pts[i + 1] / 1000);
-    const w = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, 0.05 + E.heightAt(h, l.pts[0], l.pts[1]) / 1000, 0), new THREE.MeshPhongMaterial({ color: lin(D.water?.[0] || "#3f9fd8"), specular: 0xbfe4ff
-, shininess: 70, normalMap: ripples, normalScale: new THREE.Vector2(0.5, 0.5), transparent: true, opacity: 0.9 }));
+  // the water, as waterLook softens it: each shore's loop one flat sheet at its level, an island cut out of it; each
+  // stream's run a ribbon that follows the ground, from its box's level over its first six metres
+  const wm = new THREE.MeshPhongMaterial({ color: lin(D.water?.[0] || c.water), specular: 0xbfe4ff, shininess: 70, normalMap: ripples, normalScale: new THREE.Vector2(0.45, 0.45), transparent: true, opacity: 0.9 });
+  for (const l of waterL.loops) {
+    if (l.hole) continue;
+    const sh = new THREE.Shape(); l.pts.forEach(([x, y], i) => sh[i ? "lineTo" : "moveTo"](x, y));
+    for (const o of waterL.loops) if (o.hole && ptIn(l.pts, ...o.pts[0])) { const p = new THREE.Path(); o.pts.forEach(([x, y], i) => p[i ? "lineTo" : "moveTo"](x, y)); sh.holes.push(p); }
+    const w = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, 0.05 + l.level, 0), wm);
     w.receiveShadow = true; world.add(w);
+  }
+  for (const r of waterL.runs) {
+    const pos = [], uv = [], idx = [], cols = Math.max(2, Math.ceil(r.w * 2)) + 1, [ux, uy] = r.u, nx_ = -uy, ny_ = ux;
+    r.rows.forEach(([hw, x, y], j) => {
+      const t = Math.hypot(x - r.from[0], y - r.from[1]) * Math.sign((x - r.from[0]) * ux + (y - r.from[1]) * uy), k = clamp(t / 6, 0, 1), ease = k * k * (3 - 2 * k);
+      for (let i = 0; i < cols; i++) {
+        const s = (i / (cols - 1) * 2 - 1) * hw, px = x + nx_ * s, py = y + ny_ * s;
+        pos.push(px, r.level + (G(px, py) - r.level) * ease + 0.07, -py); uv.push(px, py);
+      }
+      if (j) for (let i = 1; i < cols; i++) { const a = (j - 1) * cols + i - 1, b = a + cols; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+    });
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const w = new THREE.Mesh(g, wm); w.receiveShadow = true; world.add(w);
   }
   const trees = h.trees.map(([x, y, r, ht]) => [x / 1000, y / 1000, r / 1000, ht / 1000]);
   // trees past the hole's edge, for the eye only: the engine never reaches them
@@ -2047,7 +2219,7 @@ const TIPS = {
   curve: "Shape it on the ball: Draw or Fade bends it, High or Low sets how high it flies.",
   "out of bounds": "White stakes stand close by the fairway here: past them is out of bounds.",
   putt: "Tap to aim. Putt, then tap on the mark.",
-  green: "Light is high, dark is low. Each line is one step of fall.",
+  green: "Yellow, orange and red lines are steeper ground. The specks drift downhill.",
 };
 function tipFor() {
   if (st.over || flight || fly || swing || mode !== "play" || !$("intro").hidden) return null;

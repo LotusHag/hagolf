@@ -298,6 +298,11 @@ function groundAt(g, xm, ym) {
     if (d2 < r2) { const u = idiv(d2 * 1024, r2); n = g.pinN + idiv((n - g.pinN) * idiv(u * (2048 - u), 1024), 1024); }
     h += idiv(n * wg, 1024);
   }
+  // from engine 4 three more fields, each with its own weight on the grid: the wild ground's own noise away from the
+  // play, a dish under each bunker, and a basin the water lies in, its shores falling to it
+  if (g.ww) { const w = blend(g.ww, k, g.nx, fx, fy); if (w) h += idiv(waves(g.wild, xm, ym) * w, 1024); }
+  if (g.ws) { const w = blend(g.ws, k, g.nx, fx, fy); if (w) h -= idiv(g.dish * w, 1024); }
+  if (g.wb) { const w = blend(g.wb, k, g.nx, fx, fy); if (w) h -= idiv(g.basin * w, 1024); }
   return h;
 }
 
@@ -478,6 +483,27 @@ function groundOf(rng, T, own, level, layers, bounds, base, pin, greens) {
   const unit = own.green.map(([L, mm]) => [Math.round(L * MM), mm, rng()]);
   const terrace = own.terrace ? { step: own.terrace.step, bank: idiv(own.terrace.step * own.terrace.bank, 1000) } : null;
   const grid = { cell: c, x0, y0, nx, ny, wf, wg, fair: [], pin, ease: T.ease * MM, terrace };
+  // engine 4's fields, where the place's ground has them. wild: [[L m, cm]...] and [near, far] m, its own noise on the
+  // off ground, nothing within `near` of the mown ground or the sand and whole from `far`, out again at the map's edge.
+  // sand: mm a bunker's floor lies under its lip, less within 3 m of a green so the green's own fall is untouched.
+  // water: [mm, shore m], the water's level under the ground round it and how far its shores take to fall to it; left
+  // out on a hole whose water lies within a shore's width of a green or a tee
+  if (own.wild || own.sand || own.water) {
+    const dP = near(s => s !== SEA && s !== WATER), dS = near(s => s === SAND), dWet = near(s => s === WATER), dT = near(s => s === TEE);
+    const ww = new Int32Array(nx * ny), ws = new Int32Array(nx * ny), wb = new Int32Array(nx * ny);
+    const [wn, wfar] = (own.wild?.reach || [6, 24]).map(m => m * MM), [basin, shoreM] = own.water || [0, 0], shore = shoreM * MM;
+    let dry = !basin;
+    for (let k = 0; k < nx * ny && !dry; k++) if (dWet[k] === 0 && Math.min(dG[k], dT[k]) < shore + 2 * c) dry = true;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i, rim = ramp(Math.min(i, nx - 1 - i, j, ny - 1 - j) * c, 0, edge);
+      if (own.wild) ww[k] = idiv(idiv(ramp(dP[k], wn, wfar - wn) * ramp(dW[k], 0, flat), 1024) * rim, 1024);
+      if (own.sand) ws[k] = dS[k] === 0 ? idiv(ramp(dG[k], 1500, 1500) * ramp(dW[k], 0, 3000), 1024) : 0;
+      if (!dry) wb[k] = 1024 - ramp(dWet[k], 0, shore);
+    }
+    if (own.wild) { grid.ww = ww; grid.wild = own.wild.waves.map(([L, cm]) => [Math.round(L * MM), cm * 10, rng()]); }
+    if (own.sand) { grid.ws = ws; grid.dish = own.sand; }
+    if (!dry) { grid.wb = wb; grid.basin = basin; }
+  }
   const fieldOf = green => ({ ...grid, green, pinN: waves(green, pin[0], pin[1]) }), one = fieldOf(unit);
 
   // each point's fall, ‰, without the green field (b) and with it at scale 1024 (u)
@@ -507,7 +533,7 @@ function fingerprint(hole) {
   for (const t of hole.trees) ints.push(...t);
   for (const t of hole.hills) ints.push(...t);
   if (hole.fall) ints.push(...hole.fall);
-  if (hole.ground) { for (const w of [...hole.ground.fair, ...hole.ground.green]) ints.push(...w); ints.push(hole.ground.pull); if (hole.ground.terrace) ints.push(hole.ground.terrace.step, hole.ground.terrace.bank); }
+  if (hole.ground) { for (const w of [...hole.ground.fair, ...hole.ground.green, ...(hole.ground.wild || [])]) ints.push(...w); ints.push(hole.ground.pull); if (hole.ground.terrace) ints.push(hole.ground.terrace.step, hole.ground.terrace.bank); if (hole.ground.dish) ints.push(hole.ground.dish); if (hole.ground.basin) ints.push(hole.ground.basin); }
   if (hole.oob) ints.push(hole.oob.m);
   let h = 0x811c9dc5;
   for (const x of ints) {

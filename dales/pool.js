@@ -103,7 +103,7 @@ export const POOL = [
 
   { id: "woods.4.028", place: "woods", par: 4, src: "pieces", seed: 888539636, level: 0, pieces: ["tee.raised.1","mid.dip.1","mid.dip.1","green.water.1"], fp: "7c2ba888" },
 
-  { id: "woods.4.029", place: "woods", par: 4, src: "corner.1", seed: 821087051, level: 1, fp: "ffd48b9d" },
+  { id: "woods.4.029", place: "woods", par: 4, src: "corner.1", seed: 821087051, level: 1, until: 20803, fp: "ffd48b9d" },
 
   { id: "woods.4.030", place: "woods", par: 4, src: "pieces", seed: 2842520172, level: 1, pieces: ["tee.raised.1","mid.bunkers.right.1","mid.bunkers.right.1","green.bunkers.1"], fp: "85d2267b" },
 
@@ -279,7 +279,7 @@ export const POOL = [
 
   { id: "cliffs.4.023", place: "cliffs", par: 4, src: "corner.1", seed: 3529983495, level: 1, until: 20802, fp: "4311e592" },
 
-  { id: "cliffs.4.024", place: "cliffs", par: 4, src: "pieces", seed: 3549498708, level: 2, pieces: ["cliffs.tee.top.r","cliffs.mid.coast.r","cliffs.mid.inlet.r","cliffs.green.edge.r"], fp: "ba70d341" },
+  { id: "cliffs.4.024", place: "cliffs", par: 4, src: "pieces", seed: 3549498708, level: 2, pieces: ["cliffs.tee.top.r","cliffs.mid.coast.r","cliffs.mid.inlet.r","cliffs.green.edge.r"], until: 20803, fp: "ba70d341" },
 
   { id: "cliffs.4.025", place: "cliffs", par: 4, src: "pieces", seed: 4174711291, level: 2, pieces: ["cliffs.tee.top.l","cliffs.mid.bunkers.l","cliffs.mid.crest.l","cliffs.green.point.l"], fp: "8a26be6e" },
 
@@ -323,7 +323,7 @@ export const POOL = [
 
   { id: "cliffs.4.046", place: "cliffs", par: 4, src: "pieces", seed: 472517727, level: 2, pieces: ["cliffs.tee.top.r","cliffs.mid.bunkers.r","cliffs.mid.pinch.r","cliffs.green.bunkers.r"], fp: "0f7e2fcc" },
 
-  { id: "cliffs.4.047", place: "cliffs", par: 4, src: "corner.1", seed: 896807056, level: 3, fp: "7e31fe12" },
+  { id: "cliffs.4.047", place: "cliffs", par: 4, src: "corner.1", seed: 896807056, level: 3, until: 20803, fp: "7e31fe12" },
 
   { id: "cliffs.4.048", place: "cliffs", par: 4, src: "pieces", seed: 2756452042, level: 4, pieces: ["cliffs.tee.top.r","cliffs.mid.inlet.r","cliffs.mid.inlet.r","cliffs.green.point.r"], fp: "40bcf8a9" },
 
@@ -355,13 +355,13 @@ export const POOL = [
 
   { id: "cliffs.5.018", place: "cliffs", par: 5, src: "pieces", seed: 1212408382, level: 2, pieces: ["cliffs.tee.top.l","cliffs.mid.crest.l","cliffs.mid.pinch.l","cliffs.mid.crest.l","cliffs.green.edge.l"], fp: "4a0fcbca" },
 
-  { id: "cliffs.5.019", place: "cliffs", par: 5, src: "pieces", seed: 615991597, level: 3, pieces: ["cliffs.tee.top.r","cliffs.mid.pinch.r","cliffs.mid.crest.r","cliffs.mid.bunkers.r","cliffs.green.edge.r"], fp: "2548e361" },
+  { id: "cliffs.5.019", place: "cliffs", par: 5, src: "pieces", seed: 615991597, level: 3, pieces: ["cliffs.tee.top.r","cliffs.mid.pinch.r","cliffs.mid.crest.r","cliffs.mid.bunkers.r","cliffs.green.edge.r"], until: 20803, fp: "2548e361" },
 
   { id: "cliffs.5.020", place: "cliffs", par: 5, src: "pieces", seed: 1270788589, level: 4, pieces: ["cliffs.tee.top.r","cliffs.mid.pinch.r","cliffs.mid.pinch.r","cliffs.mid.pinch.r","cliffs.green.point.r"], until: 20802, fp: "ce9774eb" },
 
   { id: "cliffs.5.021", place: "cliffs", par: 5, src: "pieces", seed: 1129780572, level: 0, pieces: ["cliffs.tee.top.l","cliffs.mid.bunkers.l","cliffs.mid.coast.l","cliffs.mid.pinch.l","cliffs.green.bunkers.l"], fp: "0e9e1b28" },
 
-  { id: "cliffs.5.022", place: "cliffs", par: 5, src: "pieces", seed: 3270653290, level: 1, pieces: ["cliffs.tee.top.l","cliffs.mid.bunkers.l","cliffs.mid.pinch.l","cliffs.mid.coast.l","cliffs.green.bunkers.l"], fp: "ed26684e" },
+  { id: "cliffs.5.022", place: "cliffs", par: 5, src: "pieces", seed: 3270653290, level: 1, pieces: ["cliffs.tee.top.l","cliffs.mid.bunkers.l","cliffs.mid.pinch.l","cliffs.mid.coast.l","cliffs.green.bunkers.l"], until: 20803, fp: "ed26684e" },
 
   { id: "cliffs.5.024", place: "cliffs", par: 5, src: "pieces", seed: 145763728, level: 2, pieces: ["cliffs.tee.top.l","cliffs.mid.crest.l","cliffs.mid.coast.l","cliffs.mid.pinch.l","cliffs.green.edge.l"], until: 20802, fp: "f822f68e" },
 
@@ -413,7 +413,7 @@ export const POOL = [
 
   { id: "desert.3.047", place: "desert", par: 3, src: "pieces", seed: 3278628317, level: 3, pieces: ["desert.tee.short","desert.mid.short","desert.green.mesa"], fp: "e8db48b3" },
 
-  { id: "desert.4.000", place: "desert", par: 4, src: "pieces", seed: 2857751029, level: 0, pieces: ["desert.tee.mesa","desert.mid.dogleg.right","desert.mid.dunes","desert.green.open"], fp: "4aff59ed" },
+  { id: "desert.4.000", place: "desert", par: 4, src: "pieces", seed: 2857751029, level: 0, pieces: ["desert.tee.mesa","desert.mid.dogleg.right","desert.mid.dunes","desert.green.open"], until: 20803, fp: "4aff59ed" },
 
   { id: "desert.4.001", place: "desert", par: 4, src: "pieces", seed: 3697666023, level: 1, pieces: ["desert.tee.mesa","desert.mid.dogleg.right","desert.mid.plain","desert.green.open"], fp: "011f5e8f" },
 
@@ -533,9 +533,9 @@ export const POOL = [
 
   { id: "desert.5.025", place: "desert", par: 5, src: "pieces", seed: 1340432667, level: 2, pieces: ["desert.tee.1","desert.mid.dunes","desert.mid.dunes","desert.mid.plain","desert.green.oasis"], fp: "5f2db1f9" },
 
-  { id: "desert.5.028", place: "desert", par: 5, src: "pieces", seed: 121765217, level: 0, pieces: ["desert.tee.mesa","desert.mid.dogleg.left","desert.mid.plain","desert.mid.plain","desert.green.open"], fp: "60a9faa4" },
+  { id: "desert.5.028", place: "desert", par: 5, src: "pieces", seed: 121765217, level: 0, pieces: ["desert.tee.mesa","desert.mid.dogleg.left","desert.mid.plain","desert.mid.plain","desert.green.open"], until: 20803, fp: "60a9faa4" },
 
-  { id: "desert.5.029", place: "desert", par: 5, src: "pieces", seed: 2570800016, level: 1, pieces: ["desert.tee.1","desert.mid.dunes","desert.mid.oasis","desert.mid.plain","desert.green.bunkers"], fp: "47b29782" },
+  { id: "desert.5.029", place: "desert", par: 5, src: "pieces", seed: 2570800016, level: 1, pieces: ["desert.tee.1","desert.mid.dunes","desert.mid.oasis","desert.mid.plain","desert.green.bunkers"], until: 20803, fp: "47b29782" },
 
   { id: "desert.5.030", place: "desert", par: 5, src: "pieces", seed: 2163352348, level: 1, pieces: ["desert.tee.1","desert.mid.plain","desert.mid.dogleg.right","desert.mid.wash","desert.green.open"], fp: "e8e26372" },
 
@@ -717,7 +717,7 @@ export const POOL = [
 
   { id: "links.5.019", place: "links", par: 5, src: "pieces", seed: 4151314143, level: 3, pieces: ["tee.plain.1","mid.dip.1","desert.mid.dunes","mid.bunkers.right.1","green.front.1"], fp: "43595808" },
 
-  { id: "links.5.020", place: "links", par: 5, src: "pieces", seed: 3767136531, level: 4, pieces: ["tee.raised.1","mid.water.left.1","mid.river.left.1","mid.river.left.1","green.water.1"], fp: "7abf468d" },
+  { id: "links.5.020", place: "links", par: 5, src: "pieces", seed: 3767136531, level: 4, pieces: ["tee.raised.1","mid.water.left.1","mid.river.left.1","mid.river.left.1","green.water.1"], until: 20803, fp: "7abf468d" },
 
   { id: "links.5.022", place: "links", par: 5, src: "pieces", seed: 424964335, level: 1, pieces: ["tee.plain.1","mid.bunkers.left.1","mid.bunkers.right.1","desert.mid.wash","green.open.1"], fp: "eba87789" },
 
@@ -725,13 +725,13 @@ export const POOL = [
 
   { id: "links.5.024", place: "links", par: 5, src: "pieces", seed: 2098965324, level: 2, pieces: ["tee.plain.1","mid.bunkers.left.1","mid.bunkers.right.1","mid.bunkers.left.1","green.front.1"], fp: "3b0848ff" },
 
-  { id: "links.5.025", place: "links", par: 5, src: "pieces", seed: 2403816333, level: 2, pieces: ["tee.plain.1","mid.crest.1","mid.bunkers.left.1","mid.dip.1","green.water.1"], fp: "13361f88" },
+  { id: "links.5.025", place: "links", par: 5, src: "pieces", seed: 2403816333, level: 2, pieces: ["tee.plain.1","mid.crest.1","mid.bunkers.left.1","mid.dip.1","green.water.1"], until: 20803, fp: "13361f88" },
 
   { id: "links.5.026", place: "links", par: 5, src: "pieces", seed: 3144538054, level: 3, pieces: ["tee.plain.1","mid.water.left.1","desert.mid.wash","mid.water.left.1","green.water.1"], fp: "039a858c" },
 
   { id: "links.5.027", place: "links", par: 5, src: "pieces", seed: 993760054, level: 4, pieces: ["tee.raised.1","desert.mid.dunes","mid.dip.1","mid.river.left.1","green.bunkers.1"], fp: "8e92f289" },
 
-  { id: "links.5.030", place: "links", par: 5, src: "pieces", seed: 1365109219, level: 1, pieces: ["tee.plain.1","mid.crest.1","mid.water.left.1","mid.bunkers.left.1","green.raised.1"], fp: "beeaf436" },
+  { id: "links.5.030", place: "links", par: 5, src: "pieces", seed: 1365109219, level: 1, pieces: ["tee.plain.1","mid.crest.1","mid.water.left.1","mid.bunkers.left.1","green.raised.1"], until: 20803, fp: "beeaf436" },
 
   { id: "frost.3.000", place: "frost", par: 3, src: "pieces", seed: 1485008374, level: 0, pieces: ["tee.raised.short.1","mid.dip.1","green.open.1"], fp: "e7c9c50b" },
 
@@ -789,7 +789,7 @@ export const POOL = [
 
   { id: "frost.4.007", place: "frost", par: 4, src: "pieces", seed: 2771873867, level: 0, pieces: ["tee.raised.1","mid.bunkers.right.1","mid.plain.long.1","green.hollow.1"], fp: "31d4b07c" },
 
-  { id: "frost.4.008", place: "frost", par: 4, src: "pieces", seed: 2060111778, level: 1, pieces: ["tee.raised.1","mid.dip.1","mid.crest.1","green.bunkers.1"], fp: "bfeb14ec" },
+  { id: "frost.4.008", place: "frost", par: 4, src: "pieces", seed: 2060111778, level: 1, pieces: ["tee.raised.1","mid.dip.1","mid.crest.1","green.bunkers.1"], until: 20803, fp: "bfeb14ec" },
 
   { id: "frost.4.009", place: "frost", par: 4, src: "pieces", seed: 3386039345, level: 1, pieces: ["tee.plain.1","mid.crest.1","mid.bunkers.left.1","green.bunkers.1"], fp: "d4421a1b" },
 
@@ -849,7 +849,7 @@ export const POOL = [
 
   { id: "frost.4.043", place: "frost", par: 4, src: "pieces", seed: 978085699, level: 1, pieces: ["tee.raised.1","mid.bunkers.left.1","mid.river.cross.1","green.front.1"], until: 20802, fp: "c87f1950" },
 
-  { id: "frost.4.044", place: "frost", par: 4, src: "pieces", seed: 4284890334, level: 1, pieces: ["tee.plain.1","mid.water.carry.1","mid.dip.1","green.bunkers.1"], fp: "f013edb6" },
+  { id: "frost.4.044", place: "frost", par: 4, src: "pieces", seed: 4284890334, level: 1, pieces: ["tee.plain.1","mid.water.carry.1","mid.dip.1","green.bunkers.1"], until: 20803, fp: "f013edb6" },
 
   { id: "frost.4.045", place: "frost", par: 4, src: "pieces", seed: 3234824662, level: 2, pieces: ["tee.plain.1","mid.water.carry.1","mid.river.cross.1","green.raised.1"], fp: "aa27619d" },
 
@@ -875,7 +875,7 @@ export const POOL = [
 
   { id: "frost.5.003", place: "frost", par: 5, src: "pieces", seed: 902275033, level: 2, pieces: ["tee.plain.1","mid.river.cross.1","mid.water.left.1","mid.river.cross.1","green.raised.1"], fp: "eaba8d04" },
 
-  { id: "frost.5.004", place: "frost", par: 5, src: "pieces", seed: 3858028262, level: 2, pieces: ["tee.plain.1","mid.bunkers.left.1","mid.bunkers.right.1","mid.bunkers.left.1","green.raised.1"], fp: "5bc7b387" },
+  { id: "frost.5.004", place: "frost", par: 5, src: "pieces", seed: 3858028262, level: 2, pieces: ["tee.plain.1","mid.bunkers.left.1","mid.bunkers.right.1","mid.bunkers.left.1","green.raised.1"], until: 20803, fp: "5bc7b387" },
 
   { id: "frost.5.005", place: "frost", par: 5, src: "pieces", seed: 145313880, level: 3, pieces: ["tee.plain.1","mid.bunkers.right.1","mid.river.cross.1","mid.dogleg.left.1","green.raised.1"], fp: "b14c5ca3" },
 
@@ -883,7 +883,7 @@ export const POOL = [
 
   { id: "frost.5.007", place: "frost", par: 5, src: "pieces", seed: 4183581999, level: 0, pieces: ["tee.raised.1","mid.bunkers.left.1","mid.river.right.1","mid.plain.long.1","green.hollow.1"], fp: "22ea3920" },
 
-  { id: "frost.5.009", place: "frost", par: 5, src: "pieces", seed: 2680057772, level: 1, pieces: ["tee.plain.1","mid.bunkers.left.1","mid.bunkers.left.1","mid.bunkers.left.1","green.bunkers.1"], fp: "7c3061fe" },
+  { id: "frost.5.009", place: "frost", par: 5, src: "pieces", seed: 2680057772, level: 1, pieces: ["tee.plain.1","mid.bunkers.left.1","mid.bunkers.left.1","mid.bunkers.left.1","green.bunkers.1"], until: 20803, fp: "7c3061fe" },
 
   { id: "frost.5.010", place: "frost", par: 5, src: "pieces", seed: 380717121, level: 2, pieces: ["tee.plain.1","mid.water.left.1","mid.bunkers.right.1","mid.bunkers.right.1","green.front.1"], fp: "3c430e03" },
 
@@ -899,7 +899,7 @@ export const POOL = [
 
   { id: "frost.5.017", place: "frost", par: 5, src: "pieces", seed: 2075352769, level: 2, pieces: ["tee.raised.1","mid.bunkers.right.1","mid.water.left.1","mid.dogleg.left.1","green.front.1"], fp: "545af534" },
 
-  { id: "frost.5.018", place: "frost", par: 5, src: "pieces", seed: 2660561885, level: 2, pieces: ["tee.plain.1","mid.water.left.1","mid.crest.1","mid.bunkers.right.1","green.hollow.1"], fp: "f103252c" },
+  { id: "frost.5.018", place: "frost", par: 5, src: "pieces", seed: 2660561885, level: 2, pieces: ["tee.plain.1","mid.water.left.1","mid.crest.1","mid.bunkers.right.1","green.hollow.1"], until: 20803, fp: "f103252c" },
 
   { id: "frost.5.019", place: "frost", par: 5, src: "pieces", seed: 865669400, level: 3, pieces: ["tee.plain.1","mid.river.cross.1","mid.river.cross.1","mid.dip.1","green.raised.1"], fp: "0ac2f801" },
 
@@ -1079,19 +1079,19 @@ export const POOL = [
 
   { id: "palms.5.017", place: "palms", par: 5, src: "pieces", seed: 3877304818, level: 2, pieces: ["tee.plain.1","mid.water.left.1","mid.dogleg.right.1","mid.river.cross.1","green.bunkers.1"], until: 20802, fp: "064e0982" },
 
-  { id: "palms.5.018", place: "palms", par: 5, src: "pieces", seed: 4023803505, level: 2, pieces: ["tee.plain.1","mid.dogleg.right.1","mid.bunkers.left.1","mid.bunkers.left.1","green.front.1"], fp: "fd53deb7" },
+  { id: "palms.5.018", place: "palms", par: 5, src: "pieces", seed: 4023803505, level: 2, pieces: ["tee.plain.1","mid.dogleg.right.1","mid.bunkers.left.1","mid.bunkers.left.1","green.front.1"], until: 20803, fp: "fd53deb7" },
 
-  { id: "palms.5.019", place: "palms", par: 5, src: "pieces", seed: 4293526862, level: 3, pieces: ["tee.plain.1","mid.dogleg.left.1","mid.water.left.1","mid.bunkers.left.1","green.raised.1"], fp: "432e79cd" },
+  { id: "palms.5.019", place: "palms", par: 5, src: "pieces", seed: 4293526862, level: 3, pieces: ["tee.plain.1","mid.dogleg.left.1","mid.water.left.1","mid.bunkers.left.1","green.raised.1"], until: 20803, fp: "432e79cd" },
 
   { id: "palms.5.021", place: "palms", par: 5, src: "pieces", seed: 1346618456, level: 0, pieces: ["tee.raised.1","mid.dogleg.right.1","mid.bunkers.left.1","mid.dogleg.left.1","green.open.1"], until: 20802, fp: "661b7360" },
 
   { id: "palms.5.022", place: "palms", par: 5, src: "pieces", seed: 679379620, level: 1, pieces: ["tee.plain.1","mid.bunkers.right.1","mid.water.left.1","mid.bunkers.left.1","green.bunkers.1"], fp: "6e6f5854" },
 
-  { id: "palms.5.023", place: "palms", par: 5, src: "pieces", seed: 1824878248, level: 1, pieces: ["tee.plain.1","mid.bunkers.left.1","mid.crest.1","mid.bunkers.right.1","green.hollow.1"], fp: "995c5d6d" },
+  { id: "palms.5.023", place: "palms", par: 5, src: "pieces", seed: 1824878248, level: 1, pieces: ["tee.plain.1","mid.bunkers.left.1","mid.crest.1","mid.bunkers.right.1","green.hollow.1"], until: 20803, fp: "995c5d6d" },
 
   { id: "palms.5.024", place: "palms", par: 5, src: "pieces", seed: 1982421726, level: 2, pieces: ["tee.plain.1","mid.dogleg.right.1","mid.bunkers.left.1","mid.bunkers.right.1","green.front.1"], fp: "c7936d42" },
 
-  { id: "palms.5.026", place: "palms", par: 5, src: "pieces", seed: 20087273, level: 3, pieces: ["tee.plain.1","mid.crest.1","mid.river.left.1","mid.dogleg.right.1","green.raised.1"], fp: "3ace399c" },
+  { id: "palms.5.026", place: "palms", par: 5, src: "pieces", seed: 20087273, level: 3, pieces: ["tee.plain.1","mid.crest.1","mid.river.left.1","mid.dogleg.right.1","green.raised.1"], until: 20803, fp: "3ace399c" },
 
   { id: "park.3.000", place: "park", par: 3, src: "pieces", seed: 1314736944, level: 0, pieces: ["tee.short.1","mid.plain.short.1","green.bunkers.1"], fp: "9c1fd730" },
 
@@ -1283,7 +1283,7 @@ export const POOL = [
 
   { id: "alpine.3.004", place: "alpine", par: 3, src: "pieces", seed: 1771945151, level: 2, pieces: ["tee.plain.1","mid.water.carry.1","green.front.1"], fp: "33b8af94" },
 
-  { id: "alpine.3.005", place: "alpine", par: 3, src: "pieces", seed: 2001994480, level: 3, pieces: ["tee.short.1","mid.water.carry.1","green.front.1"], fp: "7269013f" },
+  { id: "alpine.3.005", place: "alpine", par: 3, src: "pieces", seed: 2001994480, level: 3, pieces: ["tee.short.1","mid.water.carry.1","green.front.1"], until: 20803, fp: "7269013f" },
 
   { id: "alpine.3.006", place: "alpine", par: 3, src: "pieces", seed: 3814019017, level: 4, pieces: ["tee.raised.short.1","mid.water.carry.1","green.water.1"], fp: "77f5ee04" },
 
@@ -1421,7 +1421,7 @@ export const POOL = [
 
   { id: "alpine.5.009", place: "alpine", par: 5, src: "pieces", seed: 3087179141, level: 1, pieces: ["tee.plain.1","mid.water.left.1","mid.water.left.1","mid.bunkers.right.1","green.front.1"], until: 20802, fp: "b260231c" },
 
-  { id: "alpine.5.011", place: "alpine", par: 5, src: "pieces", seed: 4008503479, level: 2, pieces: ["tee.plain.1","mid.crest.1","mid.dip.1","mid.crest.1","green.water.1"], fp: "fd2a0e95" },
+  { id: "alpine.5.011", place: "alpine", par: 5, src: "pieces", seed: 4008503479, level: 2, pieces: ["tee.plain.1","mid.crest.1","mid.dip.1","mid.crest.1","green.water.1"], until: 20803, fp: "fd2a0e95" },
 
   { id: "alpine.5.012", place: "alpine", par: 5, src: "pieces", seed: 225247936, level: 3, pieces: ["tee.plain.1","mid.river.cross.1","mid.dip.1","mid.dogleg.left.1","green.hollow.1"], fp: "189eed8f" },
 
@@ -1433,7 +1433,7 @@ export const POOL = [
 
   { id: "alpine.5.021", place: "alpine", par: 5, src: "pieces", seed: 2286521879, level: 0, pieces: ["tee.plain.1","mid.plain.long.1","mid.crest.1","mid.river.left.1","green.hollow.1"], fp: "10542d14" },
 
-  { id: "alpine.5.023", place: "alpine", par: 5, src: "pieces", seed: 1820973244, level: 1, pieces: ["tee.plain.1","mid.dogleg.right.1","mid.bunkers.right.1","mid.bunkers.right.1","green.water.1"], fp: "a164c7c3" },
+  { id: "alpine.5.023", place: "alpine", par: 5, src: "pieces", seed: 1820973244, level: 1, pieces: ["tee.plain.1","mid.dogleg.right.1","mid.bunkers.right.1","mid.bunkers.right.1","green.water.1"], until: 20803, fp: "a164c7c3" },
 
   { id: "alpine.5.024", place: "alpine", par: 5, src: "pieces", seed: 2033483769, level: 2, pieces: ["tee.plain.1","mid.river.left.1","mid.river.cross.1","mid.dip.1","green.front.1"], fp: "da3a0e06" },
 
@@ -1975,7 +1975,7 @@ export const POOL = [
   { id: "cliffs.4.blind.03", place: "cliffs", par: 4, src: "cliffs.blind", seed: 1552516685, level: 2, from: 20803, fp: "7523f9fc" },
   { id: "cliffs.4.stakes.00", place: "cliffs", par: 4, src: "cliffs.stakes", seed: 965676459, level: 0, from: 20803, fp: "4304670a" },
   { id: "cliffs.4.stakes.01", place: "cliffs", par: 4, src: "cliffs.stakes", seed: 2814824940, level: 1, from: 20803, fp: "5de19ea0" },
-  { id: "cliffs.4.stakes.02", place: "cliffs", par: 4, src: "cliffs.stakes", seed: 1514103807, level: 1, from: 20803, fp: "11ef134a" },
+  { id: "cliffs.4.stakes.02", place: "cliffs", par: 4, src: "cliffs.stakes", seed: 1514103807, level: 1, from: 20803, until: 20803, fp: "11ef134a" },
   { id: "cliffs.4.stakes.03", place: "cliffs", par: 4, src: "cliffs.stakes", seed: 3908764324, level: 2, from: 20803, fp: "073ee680" },
   { id: "cliffs.5.shore.00", place: "cliffs", par: 5, src: "cliffs.shore", seed: 228279838, level: 0, from: 20803, fp: "88c85f7c" },
   { id: "cliffs.5.shore.01", place: "cliffs", par: 5, src: "cliffs.shore", seed: 663647306, level: 1, from: 20803, fp: "bdd395ef" },
@@ -2047,7 +2047,7 @@ export const POOL = [
   { id: "links.5.shore.03", place: "links", par: 5, src: "links.shore", seed: 1711053273, level: 2, from: 20803, fp: "6c48660a" },
   { id: "links.5.twice.00", place: "links", par: 5, src: "links.twice", seed: 1737942261, level: 1, from: 20803, fp: "758558e7" },
   { id: "links.5.twice.01", place: "links", par: 5, src: "links.twice", seed: 1394821848, level: 1, from: 20803, fp: "7ae585c6" },
-  { id: "links.5.twice.02", place: "links", par: 5, src: "links.twice", seed: 570768378, level: 2, from: 20803, fp: "1c5402dc" },
+  { id: "links.5.twice.02", place: "links", par: 5, src: "links.twice", seed: 570768378, level: 2, from: 20803, until: 20803, fp: "1c5402dc" },
   { id: "links.5.twice.03", place: "links", par: 5, src: "links.twice", seed: 1827079124, level: 2, from: 20803, fp: "c3f3c518" },
   { id: "frost.3.soft.00", place: "frost", par: 3, src: "frost.soft", seed: 988765723, level: 1, from: 20803, fp: "bbed0a03" },
   { id: "frost.3.soft.01", place: "frost", par: 3, src: "frost.soft", seed: 3426478443, level: 1, from: 20803, fp: "7a278edf" },
@@ -2093,7 +2093,7 @@ export const POOL = [
   { id: "palms.4.carry.01", place: "palms", par: 4, src: "palms.carry", seed: 3115934098, level: 1, from: 20803, fp: "ed164030" },
   { id: "palms.4.carry.02", place: "palms", par: 4, src: "palms.carry", seed: 593274032, level: 1, from: 20803, fp: "e5722fa6" },
   { id: "palms.4.carry.03", place: "palms", par: 4, src: "palms.carry", seed: 1265912222, level: 2, from: 20803, fp: "e9c2ba11" },
-  { id: "palms.4.shortcut.00", place: "palms", par: 4, src: "palms.shortcut", seed: 3416275947, level: 0, from: 20803, fp: "21e9c4d3" },
+  { id: "palms.4.shortcut.00", place: "palms", par: 4, src: "palms.shortcut", seed: 3416275947, level: 0, from: 20803, until: 20803, fp: "21e9c4d3" },
   { id: "palms.4.shortcut.01", place: "palms", par: 4, src: "palms.shortcut", seed: 3376756760, level: 1, from: 20803, fp: "ebd00251" },
   { id: "palms.4.shortcut.02", place: "palms", par: 4, src: "palms.shortcut", seed: 1765888846, level: 1, from: 20803, fp: "a862ef8e" },
   { id: "palms.4.shortcut.03", place: "palms", par: 4, src: "palms.shortcut", seed: 3386259831, level: 2, from: 20803, fp: "d6aa2f82" },
@@ -2150,7 +2150,7 @@ export const POOL = [
   { id: "alpine.3.tarn.02", place: "alpine", par: 3, src: "alpine.tarn", seed: 903623805, level: 1, from: 20803, fp: "999b5f62" },
   { id: "alpine.3.tarn.03", place: "alpine", par: 3, src: "alpine.tarn", seed: 1182760878, level: 2, from: 20803, fp: "ef8bf5b9" },
   { id: "alpine.3.up.00", place: "alpine", par: 3, src: "alpine.up", seed: 1156146139, level: 0, from: 20803, fp: "c9cd6d69" },
-  { id: "alpine.3.up.01", place: "alpine", par: 3, src: "alpine.up", seed: 956547470, level: 1, from: 20803, fp: "bfc1fa4c" },
+  { id: "alpine.3.up.01", place: "alpine", par: 3, src: "alpine.up", seed: 956547470, level: 1, from: 20803, until: 20803, fp: "bfc1fa4c" },
   { id: "alpine.3.up.02", place: "alpine", par: 3, src: "alpine.up", seed: 2787881566, level: 1, from: 20803, fp: "6422e689" },
   { id: "alpine.3.up.03", place: "alpine", par: 3, src: "alpine.up", seed: 605123249, level: 2, from: 20803, fp: "3a1530a5" },
   { id: "alpine.4.shoulder.00", place: "alpine", par: 4, src: "alpine.shoulder", seed: 3130093947, level: 0, from: 20803, fp: "c5bc34e0" },
