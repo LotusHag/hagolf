@@ -296,7 +296,7 @@ function paintGround(g, h, hts = null) {
   }
 }
 // ------------------------------------------------------------ reading the green: grass with a metre grid over it, each
-// piece of a line coloured by the fall under it, and flecks that drift downhill
+// piece of a line coloured by the fall under it, the lines themselves gently running downhill
 
 // the green's height in mm at a point in mm: the ground, and on the first engine's greens the even tilt it adds on top
 // (a pull of a down the green is a fall of a / roll per mm)
@@ -350,35 +350,37 @@ function oklchBytes(L, C, H) {
 }
 // the metre grid over the green, a quarter-metre piece at a time, each piece filed by how steeply the green falls where
 // it lies: [near flat, a fall of 1.2% or more, 2.5% or more, 4% or more], each a flat list of segments in mm; a piece
-// is kept where its middle lies on the green
-const GRID_STEPS = [0.012, 0.025, 0.04];
+// is kept where its middle lies on the green. `runs` holds each piece's run beside it: where it starts and ends along
+// its line in m, how fast the green falls along it in m/s (a 1% fall runs at 6 cm/s, never over 30) and its line's offset
+const GRID_STEPS = [0.012, 0.025, 0.04], RUN_SPEED = 6, RUN_MAX = 0.3;
 function gridLines(r) {
-  const out = [[], [], [], []];
-  if (!r) return out;
+  const out = [[], [], [], []], runs = [[], [], [], []];
+  if (!r) return { out, runs };
   const { x0, y0, nx, ny, atS, on } = r, x1 = x0 + (nx - 1) * CELLMM, y1 = y0 + (ny - 1) * CELLMM;
   const piece = (xa, ya, xb, yb) => {
     const i = Math.round(((xa + xb) / 2 - x0) / CELLMM), j = Math.round(((ya + yb) / 2 - y0) / CELLMM);
     if (i < 0 || j < 0 || i >= nx || j >= ny || !on[j * nx + i]) return;
-    const f = Math.hypot(atS(i + 1, j) - atS(i - 1, j), atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM);
-    out[GRID_STEPS.filter(s => f >= s).length].push(xa, ya, xb, yb);
+    const gx = (atS(i + 1, j) - atS(i - 1, j)) / (2 * CELLMM), gy = (atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM), f = Math.hypot(gx, gy);
+    const bin = GRID_STEPS.filter(s => f >= s).length, up = xa === xb, sp = Math.min(RUN_MAX, f * RUN_SPEED) / (f || 1);
+    out[bin].push(xa, ya, xb, yb);
+    runs[bin].push((up ? ya : xa) / 1000, (up ? yb : xb) / 1000, -(up ? gy : gx) * sp, ((up ? xa : ya + 500) / 1000 * 0.618) % 1);
   };
   for (let x = Math.ceil(x0 / 1000) * 1000; x <= x1; x += 1000) for (let y = y0; y < y1; y += CELLMM) piece(x, y, x, y + CELLMM);
   for (let y = Math.ceil(y0 / 1000) * 1000; y <= y1; y += 1000) for (let x = x0; x < x1; x += CELLMM) piece(x, y, x + CELLMM, y);
-  return out;
+  return { out, runs };
 }
 function paintRead(g, h, r) {
   if (!r) return;
   const { greens, x0, y0, nx, ny, z, lo, relief } = r;
-  // the green stays grass: its own colour, a touch lighter where it is high and lit a little by its slope from the
-  // north-west, no more than real light would do. The read itself is the metre grid drawn over it (gridLines) and
-  // the drifting flecks
+  // the green stays grass: its own colour, darker where it is low and lighter where it is high (more the more relief
+  // it has) and lit a touch by its slope from the north-west. The read itself is the metre grid drawn over it (gridLines)
   const [L, C, Hh] = oklchOf(h.env.colours.green);
   const tc = document.createElement("canvas"); tc.width = nx; tc.height = ny;
-  const tg = tc.getContext("2d"), img = tg.createImageData(nx, ny), { atS, full } = r;
+  const tg = tc.getContext("2d"), img = tg.createImageData(nx, ny), { atS, full } = r, shade = 0.07 * clamp(relief / 160, 0.4, 1);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, gx = (atS(i + 1, j) - atS(i - 1, j)) / (2 * CELLMM), gy = (atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM);
     const lit = clamp((gy - gx) * 0.7071 / full, -1, 1), up = relief > FLAT ? (z[k] - lo) / relief * 2 - 1 : 0;
-    const c = oklchBytes(L + 0.02 * up + 0.03 * lit, C, Hh);
+    const c = oklchBytes(L + shade * up + 0.012 * lit, C * (1 - 0.12 * up), Hh);
     img.data[k * 4] = c[0]; img.data[k * 4 + 1] = c[1]; img.data[k * 4 + 2] = c[2]; img.data[k * 4 + 3] = 255;
   }
   tg.putImageData(img, 0, 0);
@@ -511,11 +513,14 @@ const ripples = (() => {
 
 // screen-space thick lines: each segment a quad widened in clip space, so the width is in pixels at any distance
 const res = new THREE.Vector2(1, 1);
-function fatMaterial(colour, width, opacity, depthTest = true) {
+// `run` ({ time, on }, shared uniforms) makes the line run: soft brighter pulses 1.5 m apart travel along it at each
+// piece's own speed (the geometry's run attribute: metres along the line, m/s, the line's own offset), fading in and
+// out every four seconds so pieces of different speeds never drift far out of step
+function fatMaterial(colour, width, opacity, depthTest = true, run = null) {
   return new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color(colour) }, opacity: { value: opacity }, width: { value: width }, res: { value: res } },
-    vertexShader: `attribute vec3 pb; attribute vec2 sd; uniform vec2 res; uniform float width;
-      void main() {
+    uniforms: { color: { value: new THREE.Color(colour) }, opacity: { value: opacity }, width: { value: width }, res: { value: res }, ...(run ? { time: run.time, on: run.on } : {}) },
+    vertexShader: `attribute vec3 pb; attribute vec2 sd; uniform vec2 res; uniform float width;${run ? " attribute vec3 run; varying vec3 vRun;" : ""}
+      void main() {${run ? " vRun = run;" : ""}
         vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.0), b = projectionMatrix * modelViewMatrix * vec4(pb, 1.0);
         if (a.w < 0.05 || b.w < 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
         vec2 d = (b.xy / b.w - a.xy / a.w) * res; d = length(d) > 0.0001 ? normalize(d) : vec2(1.0, 0.0);
@@ -523,11 +528,16 @@ function fatMaterial(colour, width, opacity, depthTest = true) {
         c.xy += vec2(-d.y, d.x) * sd.x * width / res * c.w;
         gl_Position = c;
       }`,
-    fragmentShader: `uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color, opacity); }`,
+    fragmentShader: run ? `uniform vec3 color; uniform float opacity, time, on; varying vec3 vRun;
+      void main() {
+        float t = fract(time / 4.0 + vRun.z) * 4.0, f = fract((vRun.x - vRun.y * t) / 1.5 + vRun.z * 7.0);
+        float p = pow(sin(3.14159 * f), 6.0) * sin(0.785398 * t) * clamp(abs(vRun.y) / 0.02, 0.0, 1.0) * on;
+        gl_FragColor = vec4(mix(color, vec3(1.0), 0.55 * p), min(1.0, opacity * (1.0 + 1.2 * p)));
+      }` : `uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color, opacity); }`,
     transparent: true, depthTest, depthWrite: false, side: THREE.DoubleSide,
   });
 }
-function fatGeometry(segs) {
+function fatGeometry(segs, run = null) {
   const n = segs.length / 6, P = new Float32Array(n * 12), Q = new Float32Array(n * 12), S = new Float32Array(n * 8), I = new Uint32Array(n * 6);
   for (let i = 0; i < n; i++) {
     for (let k = 0; k < 4; k++) { P.set(segs.subarray(i * 6, i * 6 + 3), (i * 4 + k) * 3); Q.set(segs.subarray(i * 6 + 3, i * 6 + 6), (i * 4 + k) * 3); S[(i * 4 + k) * 2] = k & 1 ? 1 : -1; S[(i * 4 + k) * 2 + 1] = k >> 1; }
@@ -536,10 +546,15 @@ function fatGeometry(segs) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(P, 3)); g.setAttribute("pb", new THREE.BufferAttribute(Q, 3)); g.setAttribute("sd", new THREE.BufferAttribute(S, 2));
   g.setIndex(new THREE.BufferAttribute(I, 1));
+  if (run) {
+    const R = new Float32Array(n * 12);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) R.set([run[i * 4 + (k >> 1)], run[i * 4 + 2], run[i * 4 + 3]], (i * 4 + k) * 3);
+    g.setAttribute("run", new THREE.BufferAttribute(R, 3));
+  }
   return g;
 }
 const polySegs = (pts, out = []) => { for (let i = 1; i < pts.length; i++) out.push(pts[i - 1].x, pts[i - 1].y, pts[i - 1].z, pts[i].x, pts[i].y, pts[i].z); return out; };
-function fatLine(segs, mat) { const m = new THREE.Mesh(fatGeometry(new Float32Array(segs)), mat); m.frustumCulled = false; m.renderOrder = 5; return m; }
+function fatLine(segs, mat, run = null) { const m = new THREE.Mesh(fatGeometry(new Float32Array(segs), run), mat); m.frustumCulled = false; m.renderOrder = 5; return m; }
 
 const shared = g => (g.userData.shared = true, g);
 // merge parts into one geometry, flat shaded (each face its own normal: the low-poly look under the toon ramp); a part
@@ -1042,8 +1057,9 @@ const SEA_Y = -10;
 let seaAt = () => false;
 let detBox = [0, 0, 0, 0], terrain = [], world = null, base = null, readMesh = null, readLines = null, greenRead = null;
 // the grid's lines, a fixed hairline on the screen however near, by the fall under them: pale where the green is near
-// flat, then yellow, orange and red
-const gridMats = [["#eef8dc", 1, 0.42], ["#ffe45c", 1, 0.8], ["#ffa53a", 1.25, 0.9], ["#f2553c", 1.25, 0.95]].map(a => fatMaterial(...a));
+// flat, then yellow, orange and red. They run downhill while a putt is lined up (gridRun.on), never with reduced motion
+const gridRun = { time: { value: 0 }, on: { value: 0 } };
+const gridMats = [["#eef8dc", 1, 0.42], ["#ffe45c", 1, 0.8], ["#ffa53a", 1.25, 0.9], ["#f2553c", 1.25, 0.95]].map(a => fatMaterial(...a, true, gridRun));
 // the ground under them is pulled towards the eye in depth (polygonOffset), so the lines are pulled further, or they
 // lose the depth test and vanish wherever the green is seen at a slant
 for (const m of gridMats) { m.polygonOffset = true; m.polygonOffsetFactor = -6; m.polygonOffsetUnits = -6; }
@@ -1157,65 +1173,6 @@ scene.add(ring, dots, pin3);
 const fieldG = new THREE.Group();
 scene.add(fieldG);
 
-// the green's drift: while putting, faint flecks of light slide slowly downhill over its shading, faster where it falls
-// faster, each living a few seconds where the putt is (between the ball and the cup) and then lit again elsewhere. One
-// Points mesh whose buffers are written in place each frame; gone at the strike, and never with reduced motion
-const DRIFT_N = 240, DRIFT_SPEED = 6, DRIFT_MAX = 0.3;   // m/s for each unit of fall (1% falls at 6 cm/s), and the most
-const driftP = new Float32Array(DRIFT_N * 4);            // each fleck's x and y (m), its age and its life (s)
-const driftGeo = new THREE.BufferGeometry();
-driftGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(DRIFT_N * 3), 3).setUsage(THREE.DynamicDrawUsage));
-driftGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(DRIFT_N * 3), 3).setUsage(THREE.DynamicDrawUsage));
-driftGeo.userData.shared = true;
-const fleckTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"), gr = g.createRadialGradient(16, 16, 0, 16, 16, 15); gr.addColorStop(0, "#fff"); gr.addColorStop(0.45, "rgba(255,255,255,.6)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return canvasTex(c); })();
-const drift = new THREE.Points(driftGeo, new THREE.PointsMaterial({ size: 0.11, map: fleckTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-drift.frustumCulled = false; drift.renderOrder = 3; drift.visible = false; scene.add(drift);
-// the way and speed downhill on each cell of the green's read, m/s east and north; and the cells on the green
-let flow = null;
-function driftField(r) {
-  flow = null;
-  if (!r || reduce) return;
-  const { nx, ny, atS, on } = r, v = new Float32Array(nx * ny * 2), cells = [];
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const k = j * nx + i, gx = (atS(i + 1, j) - atS(i - 1, j)) / (2 * CELLMM), gy = (atS(i, j + 1) - atS(i, j - 1)) / (2 * CELLMM), f = Math.hypot(gx, gy);
-    const sp = Math.min(DRIFT_MAX, f * DRIFT_SPEED) / (f || 1);
-    v[k * 2] = -gx * sp; v[k * 2 + 1] = -gy * sp;
-    if (on[k]) cells.push(k);
-  }
-  flow = { r, v, cells: Int32Array.from(cells) };
-  for (let n = 0; n < DRIFT_N; n++) { driftP[n * 4 + 3] = 1; driftP[n * 4 + 2] = 1 + Math.random(); }   // all lit afresh on the first frame
-}
-// a fleck lit again: on the green, near the line from the ball to the cup where it can
-function relight(n, bx, by, px, py, rad) {
-  const { r, cells } = flow;
-  let x = 0, y = 0;
-  for (let t = 0; t < 8; t++) {
-    const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * rad, u = Math.random();
-    x = bx + (px - bx) * u + Math.cos(a) * d; y = by + (py - by) * u + Math.sin(a) * d;
-    const i = Math.round((x * 1000 - r.x0) / CELLMM), j = Math.round((y * 1000 - r.y0) / CELLMM);
-    if (i >= 0 && j >= 0 && i < r.nx && j < r.ny && r.on[j * r.nx + i]) break;
-    const k = cells[Math.floor(Math.random() * cells.length)];
-    x = (r.x0 + (k % r.nx) * CELLMM) / 1000; y = (r.y0 + Math.floor(k / r.nx) * CELLMM) / 1000;
-  }
-  driftP[n * 4] = x; driftP[n * 4 + 1] = y; driftP[n * 4 + 2] = 0; driftP[n * 4 + 3] = 2.5 + Math.random() * 2.5;
-}
-function stepDrift(dt) {
-  const { r, v } = flow, pos = driftGeo.attributes.position.array, col = driftGeo.attributes.color.array;
-  const [bx, by] = ballM(), [px, py] = pinM(), rad = clamp(Math.hypot(px - bx, py - by) * 0.35, 2, 8);
-  for (let n = 0; n < DRIFT_N; n++) {
-    const o = n * 4;
-    driftP[o + 2] += dt;
-    let x = driftP[o], y = driftP[o + 1];
-    const i = Math.round((x * 1000 - r.x0) / CELLMM), j = Math.round((y * 1000 - r.y0) / CELLMM), k = j * r.nx + i;
-    if (driftP[o + 2] >= driftP[o + 3] || i < 0 || j < 0 || i >= r.nx || j >= r.ny || !r.on[k]) { relight(n, bx, by, px, py, rad); x = driftP[o]; y = driftP[o + 1]; }
-    else { x += v[k * 2] * dt; y += v[k * 2 + 1] * dt; driftP[o] = x; driftP[o + 1] = y; }
-    // in and out over its life, never bright
-    const a = 0.32 * Math.sin(Math.PI * clamp(driftP[o + 2] / driftP[o + 3], 0, 1));
-    pos[n * 3] = x; pos[n * 3 + 1] = G(x, y) + DET_UP + 0.02; pos[n * 3 + 2] = -y;
-    col[n * 3] = a; col[n * 3 + 1] = a; col[n * 3 + 2] = a * 0.9;
-  }
-  driftGeo.attributes.position.needsUpdate = true; driftGeo.attributes.color.needsUpdate = true;
-}
-
 // a strip of the world past the hole, just under the ground: flat, unless a mountain hole's fall runs out past the
 // hole's edge, when it is cut every 6 m within the fall's reach of the tee and follows it
 function sheet(h, x0, x1, y0, y1) {
@@ -1295,7 +1252,7 @@ function buildWorld(h) {
   det.geo.translate(0, DET_UP, 0); detBox = box.map(v => v / 1000);
   const detMesh = new THREE.Mesh(det.geo, groundMaterial(canvasTex(det.canvas), det.pw / 2.5, det.ph / 2.5)); detMesh.receiveShadow = true;
   detMesh.material.polygonOffset = true; detMesh.material.polygonOffsetFactor = -2; detMesh.material.polygonOffsetUnits = -2;
-  greenRead = readGreen(h); driftField(greenRead);
+  greenRead = readGreen(h);
   const read = paintPlane(box, 80, 2048, g => paintRead(g, h, greenRead), 0.4);
   read.geo.translate(0, DET_UP + 0.005, 0);
   readMesh = new THREE.Mesh(read.geo, new THREE.MeshLambertMaterial({ map: canvasTex(read.canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
@@ -1303,7 +1260,8 @@ function buildWorld(h) {
   readMesh.renderOrder = 2; readMesh.visible = false;
   const lift = (segs, up = 0.02) => { const o = []; for (let i = 0; i < segs.length; i += 4) { const a = W3(segs[i] / 1000, segs[i + 1] / 1000, DET_UP + up), b = W3(segs[i + 2] / 1000, segs[i + 3] / 1000, DET_UP + up); o.push(a.x, a.y, a.z, b.x, b.y, b.z); } return o; };
   readLines = new THREE.Group(); readLines.visible = false;
-  gridLines(greenRead).forEach((segs, k) => { if (segs.length) readLines.add(fatLine(lift(segs, 0.014), gridMats[k])); });
+  const grid = gridLines(greenRead);
+  grid.out.forEach((segs, k) => { if (segs.length) readLines.add(fatLine(lift(segs, 0.014), gridMats[k], grid.runs[k])); });
   world.add(baseMesh, detMesh, readMesh, readLines);
   terrain = [baseMesh, detMesh];
   // the water, as waterLook softens it: each shore's loop one flat sheet at its level, an island cut out of it; each
@@ -1483,8 +1441,8 @@ function loop(now) {
   raf = requestAnimationFrame(loop);
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!hole) return;
-  const putView = aiming() && putting(), drifting = !!(flow && putView && mode === "play" && !st.holed);
-  if (!(now < awake || flight || fly || goal || swing || ripple.visible || drifting || fieldMoving())) { drewAt = 0; return; }
+  const putView = aiming() && putting(), running = !!(greenRead && !reduce && putView && mode === "play" && !st.holed);
+  if (!(now < awake || flight || fly || goal || swing || ripple.visible || running || fieldMoving())) { drewAt = 0; return; }
   clock += dt;
   if (fly) stepFly(now);
   if (flight) stepFlight(now, dt);
@@ -1519,9 +1477,8 @@ function loop(now) {
   sky.position.copy(camera.position);
   if (!reduce) ripples.offset.set(clock * 0.004, clock * 0.0025);
   if (readMesh) readLines.visible = readMesh.visible = mode === "play" && (putView || (swing?.putt ?? false) || !!flight?.putt);
-  // the drift runs while the putt is lined up and the meter runs, and stops at the strike
-  drift.visible = !!(flow && mode === "play" && !flight && !st.holed && (putView || swing?.putt));
-  if (drift.visible) stepDrift(dt);
+  // the lines run while the putt is lined up and the meter runs, and stop at the strike
+  gridRun.time.value = clock; gridRun.on.value = !reduce && mode === "play" && !flight && !st.holed && (putView || swing?.putt) ? 1 : 0;
   preview();
   // the flag stays in for a long putt, so the cup can be found, and comes out from close in
   const from = flight?.before || st, close = E.distMM(from.x, from.y, hole.pin[0], hole.pin[1]) < 2500;
@@ -2219,7 +2176,7 @@ const TIPS = {
   curve: "Shape it on the ball: Draw or Fade bends it, High or Low sets how high it flies.",
   "out of bounds": "White stakes stand close by the fairway here: past them is out of bounds.",
   putt: "Tap to aim. Putt, then tap on the mark.",
-  green: "Yellow, orange and red lines are steeper ground. The specks drift downhill.",
+  green: "Darker green is lower. Yellow, orange and red lines are steeper, and the lines run downhill.",
 };
 function tipFor() {
   if (st.over || flight || fly || swing || mode !== "play" || !$("intro").hidden) return null;

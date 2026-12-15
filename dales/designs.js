@@ -7,6 +7,10 @@
 // with `until` and add a successor with a new id and a later `from`. Batch 1 (from 20803, Wed 16 Dec 2026) is eight
 // concepts a place: two par 3s, four par 4s, two par 5s.
 const B1 = 20803;
+// from Thu 17 Dec 2026: the fens' water with a shape of its own (engine.js course: `lobes` on a mere, a "moat" round an
+// island, a "burn" that winds and runs out to a point in the reeds). They take the place of fens.dyke, fens.ditches,
+// fens.island, fens.causeway and fens.lakeside, whose holes are retired in pool.js.
+const WET = 20804;
 
 export const DESIGNS = [
   // ---------------------------------------------------------------- the woods
@@ -915,5 +919,58 @@ export const DESIGNS = [
       { kind: "water", on: [1, 500, 48], size: [200, 56], box: true },
       { kind: "water", on: [2, 500, 44], size: [120, 50], box: true },
       { kind: "water", at: [3, 26, 10], size: [30, 50] },
+    ] },
+  // along a dyke with a burn winding tight on one side, out into the reeds at both ends
+  { id: "fens.burnside", from: WET, pars: [3], envs: ["fens"], hard: 1, mirror: true,
+    legs: [{ reach: [1, 800, 960], fw: 24, rough: 36 }],
+    green: { size: [26, 22] },
+    features: [
+      { kind: "burn", on: [0, 500, 21], size: [300, 5], wind: 2 },
+      { kind: "sand", at: [1, -14, -9], size: [8, 7] },
+    ] },
+  // between two burns with reeds beyond them, 26 m of fairway
+  { id: "fens.runnels", from: WET, pars: [4], envs: ["fens"], hard: 3, mirror: true,
+    legs: [
+      { reach: [0, 880, 980], fw: 26, rough: 34 },
+      { turn: [-100, 100], reach: [1, 650, 850], fw: 26, rough: 34 },
+    ],
+    green: { size: [26, 22] },
+    features: [
+      { kind: "burn", on: [0, 500, 20], size: [330, 4], wind: 2 },
+      { kind: "burn", on: [0, 500, -20], size: [330, 4], wind: 2 },
+      { kind: "burn", on: [1, 400, 20], size: [200, 4], wind: 2 },
+      { kind: "burn", on: [1, 400, -20], size: [200, 4], wind: 2 },
+    ] },
+  // an island green: the fairway stops short, and one mere lies all round the green
+  { id: "fens.isle", from: WET, pars: [3], envs: ["fens"], hard: 3, mirror: true,
+    legs: [{ reach: [1, 760, 920], fw: [[0, 28], [720, 28], [740, 0], [1000, 0]], rough: [[0, 40], [720, 40], [740, 0], [1000, 0]] }],
+    green: { size: [24, 22], rough: 6 },
+    features: [
+      { kind: "moat", at: [1, 0, 0], size: [96, 104], island: [40, 38], lobes: 110 },
+    ] },
+  // a causeway: the fairway runs between two meres with a few metres of reeds either side
+  { id: "fens.causey", from: WET, pars: [4], envs: ["fens"], hard: 3, mirror: true,
+    legs: [
+      { reach: [0, 880, 960], fw: 28, rough: 36 },
+      { turn: [-120, 120], reach: [1, 550, 750], fw: 30, rough: 40 },
+    ],
+    green: { size: [26, 24] },
+    features: [
+      { kind: "water", on: [0, 480, 50], size: [230, 60], lobes: 90 },
+      { kind: "water", on: [0, 480, -50], size: [230, 60], lobes: 90 },
+      { kind: "sand", at: [2, -14, 9], size: [8, 7] },
+    ] },
+  // a lake down the whole of one side, the green on its shore
+  { id: "fens.lakeshore", from: WET, pars: [5], envs: ["fens"], hard: 2, mirror: true,
+    legs: [
+      { reach: [0, 880, 960], fw: 36, rough: 44 },
+      { turn: [-100, 100], reach: [0, 700, 780], fw: 34, rough: 44 },
+      { turn: [-100, 100], reach: [1, 450, 560], fw: 32, rough: 42 },
+    ],
+    green: { size: [28, 24], rough: 8 },
+    features: [
+      { kind: "water", on: [0, 560, 62], size: [300, 84], lobes: 80 },
+      { kind: "water", on: [1, 500, 58], size: [260, 78], lobes: 80 },
+      { kind: "water", on: [2, 560, 50], size: [170, 64], lobes: 80 },
     ] },
 ];

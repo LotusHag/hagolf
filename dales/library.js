@@ -107,20 +107,31 @@ const ENGINE_2 = {
   drop: 2,
 };
 
-const ENGINE_3 = {
+const CUP_5 = { r: 80, speed: 42000, edge: 400, heart: 2, back: 1300, lip: 300, dunk: 60000, rim: 115, lean: 30, topple: 11000, turn: 800, graze: 100, brush: 850 };
+// Engines 3 and 4 were made for Wed 16 and Thu 17 December 2026 and never played a Daily day: engine 5 is both, with
+// its own ground, from the 16th. The Arcade's holes dealt under them were started again on it (migration 0085).
+const ENGINE_5 = {
   // from Wednesday 16 December 2026: the cup takes a putt by how square and how fast it comes (cupMeet in engine.js:
   // through the middle up to `speed`, less out to `edge` per 1024 of that at the rim; a touch faster within 1/`heart`
   // of the middle still rattles in, to `back` per mille), lips the rest out (turned up to `turn` to the side it passes on, keeping
   // `lip` per mille square on to all at the edge), topples in a ball creeping to within `lean` mm of the hole under
-  // `topple`, and clips a ball grazing the rim out to `rim` mm by `graze`, keeping `brush`. A chip is drawn to the
-  // cup within magnet.r mm of it (up to magnet.pull per tick², `hop` ticks' worth on a bounce); never a putt.
+  // `topple`, and clips a ball grazing the rim out to `rim` mm by `graze`, keeping `brush`.
   // The park is terraced, the palms' ground is hard and bouncy and its jungle thick with palms (`trees` lays over a
   // place's trees), the desert lies fairly flat, the cliffs are out of bounds past stakes `oob` m into the rough on
   // the land side with gorse rough between, and every green rolls on a broader wave: `grounds` lays over a place's
   // ground
-  ...ENGINE_2, id: 3, from: 20803,
-  cup: { r: 80, speed: 42000, edge: 400, heart: 2, back: 1300, lip: 300, dunk: 60000, rim: 115, lean: 30, topple: 11000, turn: 800, graze: 100, brush: 850 },
-  magnet: { r: 500, pull: 280, hop: 6 },
+  // A shot that is not a putt is played with the flag in, and is helped to the hole. Within chip.r mm of the cup a ball
+  // whose line passes within `wide` mm of it is bent to it like a putt on a slope (up to `pull` a tick² across its
+  // line), turned to it by up to `kick` 4096ths of a turn as it leaves a bounce, and drifts to it coming down
+  // through the air (`air`, its own r, wide and pull); rolling at the hole on a line within `near` mm it runs on
+  // under `ease` per mille of the green's hold when it would die short and is held by `check` when too fast for the
+  // cup; the cup takes it at chip.cup's speed, the stick stopping it; and in the air under pin.h mm it meets the
+  // stick within pin.r mm: stopped dead to drop in at up to pin.speed, else turned up to pin.turn off it keeping
+  // pin.keep per mille. Never a putt.
+  ...ENGINE_2, id: 5, from: 20803,
+  cup: CUP_5,
+  chip: { r: 5000, wide: 450, pull: 160, kick: 45, near: 200, ease: 700, check: 1500, air: { r: 6000, wide: 140, pull: 600 }, cup: { ...CUP_5, speed: 60000, edge: 300 },
+    pin: { r: 50, h: 2000, speed: 110000, turn: 700, keep: 80 } },
   envs: {
     ...ENGINE_2.envs,
     cliffs: { ...ENGINE_2.envs.cliffs, oob: 8, off: { ...ENGINE_2.envs.cliffs.off, name: "out of bounds", penalty: true },
@@ -204,22 +215,7 @@ export const LIBRARY = {
       drop: 2,
     },
     ENGINE_2,
-    ENGINE_3,
-    {
-      // from Thursday 17 December 2026: a shot that is not a putt is played with the flag in, and is helped to the hole
-      // where engine 3 only drew it in over its last half metre (the magnet goes). Within chip.r mm of the cup a ball
-      // whose line passes within `wide` mm of it is bent to it like a putt on a slope (up to `pull` a tick² across its
-      // line), turned to it by up to `kick` 4096ths of a turn as it leaves a bounce, and drifts to it coming down
-      // through the air (`air`, its own r, wide and pull); rolling at the hole on a line within `near` mm it runs on
-      // under `ease` per mille of the green's hold when it would die short and is held by `check` when too fast for the
-      // cup; the cup takes it at chip.cup's speed, the stick stopping it; and in the air under pin.h mm it meets the
-      // stick within pin.r mm: stopped dead to drop in at up to pin.speed, else turned up to pin.turn off it keeping
-      // pin.keep per mille. Never a putt.
-      ...ENGINE_3, id: 4, from: 20804,
-      magnet: null,
-      chip: { r: 5000, wide: 450, pull: 160, kick: 45, near: 200, ease: 700, check: 1500, air: { r: 6000, wide: 140, pull: 600 }, cup: { ...ENGINE_3.cup, speed: 60000, edge: 300 },
-        pin: { r: 50, h: 2000, speed: 110000, turn: 700, keep: 80 } },
-    },
+    ENGINE_5,
   ],
 
   // how a player the game plays itself misses: aim in 1/4096 turns, power and mis-hits per mille, how much of the
@@ -590,11 +586,11 @@ export const LIBRARY = {
   ],
 };
 
-// Engine 4's ground, laid over the engine above (the same engine 4, from Thursday 17 December 2026): the ground gets three more fields beside the fairway's and the green's noise (engine.js
+// Engine 5's ground, laid over the engine above: the ground gets three more fields beside the fairway's and the green's noise (engine.js
 // groundOf), each place with its own. wild: the off ground's own noise, [[wavelength m, height cm]...], and how far
 // from the mown ground it starts and is whole, m; sand: mm a bunker's floor lies under its lip; water: [mm the water
 // lies under the ground round it, m its shores take to fall to it]
-const E4 = LIBRARY.engines.at(-1), WILD = {
+const WILD = {
   woods: { wild: { waves: [[60, 160], [22, 45], [9, 10]], reach: [6, 26] }, sand: 350, water: [350, 9] },
   cliffs: { wild: { waves: [[50, 200], [18, 60], [7, 14]], reach: [5, 20] }, sand: 400, water: [250, 8] },
   desert: { wild: { waves: [[120, 240], [40, 50]], reach: [8, 40] }, sand: 250, water: [300, 10] },
@@ -605,4 +601,4 @@ const E4 = LIBRARY.engines.at(-1), WILD = {
   alpine: { wild: { waves: [[40, 300], [15, 90], [6, 18]], reach: [5, 18] }, sand: 350, water: [350, 8] },
   fens: { wild: { waves: [[90, 25], [30, 8]], reach: [6, 30] }, sand: 200, water: [250, 6] },
 };
-E4.grounds = Object.fromEntries(Object.keys(WILD).map(k => [k, { ...E4.grounds[k], ...WILD[k] }]));
+ENGINE_5.grounds = Object.fromEntries(Object.keys(WILD).map(k => [k, { ...ENGINE_5.grounds[k], ...WILD[k] }]));

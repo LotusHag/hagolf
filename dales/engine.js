@@ -164,7 +164,7 @@ export function surfaceIn(layers, bounds, x, y) {
   }
   return OFF;
 }
-// rough past a place's out-of-bounds stakes (hole.oob, from engine 3) is the off ground
+// rough past a place's out-of-bounds stakes (hole.oob, from engine 5) is the off ground
 export function surfaceAt(hole, x, y) {
   const s = surfaceIn(hole.layers, hole.bounds, x, y);
   return s === ROUGH && hole.oob && outOfBounds(hole.oob, x, y) ? OFF : s;
@@ -298,11 +298,12 @@ function groundAt(g, xm, ym) {
     if (d2 < r2) { const u = idiv(d2 * 1024, r2); n = g.pinN + idiv((n - g.pinN) * idiv(u * (2048 - u), 1024), 1024); }
     h += idiv(n * wg, 1024);
   }
-  // from engine 4 three more fields, each with its own weight on the grid: the wild ground's own noise away from the
-  // play, a dish under each bunker, and a basin the water lies in, its shores falling to it
+  // from engine 5 three more fields, each with its own weight on the grid: the wild ground's own noise away from the
+  // play, a dish under each bunker, and a basin the water lies in, its shores falling to it. The dish is blended
+  // level at every node, so its lip rounds over with no crease; the shore half so, or its long fall would step
   if (g.ww) { const w = blend(g.ww, k, g.nx, fx, fy); if (w) h += idiv(waves(g.wild, xm, ym) * w, 1024); }
-  if (g.ws) { const w = blend(g.ws, k, g.nx, fx, fy); if (w) h -= idiv(g.dish * w, 1024); }
-  if (g.wb) { const w = blend(g.wb, k, g.nx, fx, fy); if (w) h -= idiv(g.basin * w, 1024); }
+  if (g.ws) { const w = blend(g.ws, k, g.nx, ramp(fx, 0, 1024), ramp(fy, 0, 1024)); if (w) h -= idiv(g.dish * w, 1024); }
+  if (g.wb) { const w = blend(g.wb, k, g.nx, (fx + ramp(fx, 0, 1024)) >> 1, (fy + ramp(fy, 0, 1024)) >> 1); if (w) h -= idiv(g.basin * w, 1024); }
   return h;
 }
 
@@ -453,7 +454,7 @@ function nearGrid(layers, which, x0, y0, nx, ny, c) {
   return spread(d, nx, c);
 }
 
-// From engine 3 a place may have out-of-bounds stakes `m` mm into the rough from the fairway, the tees and the green: on a
+// From engine 5 a place may have out-of-bounds stakes `m` mm into the rough from the fairway, the tees and the green: on a
 // coast hole on the land side only (the sea side's rough runs to the cliff). `edge` holds, for each row, the seaward
 // edge of the fairway in cells, so rough beyond it is the sea's side.
 function stakesOf(layers, bounds, m, coast) {
@@ -483,7 +484,7 @@ function groundOf(rng, T, own, level, layers, bounds, base, pin, greens) {
   const unit = own.green.map(([L, mm]) => [Math.round(L * MM), mm, rng()]);
   const terrace = own.terrace ? { step: own.terrace.step, bank: idiv(own.terrace.step * own.terrace.bank, 1000) } : null;
   const grid = { cell: c, x0, y0, nx, ny, wf, wg, fair: [], pin, ease: T.ease * MM, terrace };
-  // engine 4's fields, where the place's ground has them. wild: [[L m, cm]...] and [near, far] m, its own noise on the
+  // engine 5's fields, where the place's ground has them. wild: [[L m, cm]...] and [near, far] m, its own noise on the
   // off ground, nothing within `near` of the mown ground or the sand and whole from `far`, out again at the map's edge.
   // sand: mm a bunker's floor lies under its lip, less within 3 m of a green so the green's own fall is untouched.
   // water: [mm, shore m], the water's level under the ground round it and how far its shores take to fall to it; left
@@ -533,7 +534,7 @@ function fingerprint(hole) {
   for (const t of hole.trees) ints.push(...t);
   for (const t of hole.hills) ints.push(...t);
   if (hole.fall) ints.push(...hole.fall);
-  if (hole.ground) { for (const w of [...hole.ground.fair, ...hole.ground.green, ...(hole.ground.wild || [])]) ints.push(...w); ints.push(hole.ground.pull); if (hole.ground.terrace) ints.push(hole.ground.terrace.step, hole.ground.terrace.bank); if (hole.ground.dish) ints.push(hole.ground.dish); if (hole.ground.basin) ints.push(hole.ground.basin); }
+  if (hole.ground) { for (const w of [...hole.ground.fair, ...hole.ground.green, ...(hole.ground.wild || [])]) ints.push(...w); ints.push(hole.ground.pull); if (hole.ground.terrace) ints.push(hole.ground.terrace.step, hole.ground.terrace.bank); if (hole.ground.dish) ints.push(hole.ground.dish); if (hole.ground.basin) ints.push(hole.ground.basin); if (hole.ground.dish || hole.ground.basin) ints.push(5); }
   if (hole.oob) ints.push(hole.oob.m);
   let h = 0x811c9dc5;
   for (const x of ints) {
@@ -670,12 +671,12 @@ function lay(rng, day, keys, lib, f) {
   const [s0, s1] = green.slope, sHi = level <= 1 ? Math.min(s1, 1) : s1, sLo = level >= 3 ? Math.max(s0, s1 - 1) : s0;
   const wind = { dir: rng() % 4096, w: wLo + rng() % (wHi - wLo + 1) };
   const slope = { dir: rng() % 4096, level: sLo + rng() % (sHi - sLo + 1) };
-  // from engine 3 an engine may plant a place's trees its own way (e.trees), under the piece's own woods
+  // from engine 5 an engine may plant a place's trees its own way (e.trees), under the piece's own woods
   const tr = e.trees?.[env.id] ? { ...env.trees, ...e.trees[env.id] } : env.trees, base = tr === env.trees ? env : { ...env, trees: tr };
   const woods = f.woods && tr ? { ...base, trees: { ...tr, ...f.woods } } : base;
   const { trees, grid } = plantTrees(rng, woods, layers, bounds, f.trees, level);
   // from rules.terrain.from noise does the scattered hills' work, and the green's crowns, hollows and ridges
-  // from engine 3 an engine may lay a place's ground its own way (e.grounds) and stake its rough (e.envs[place].oob)
+  // from engine 5 an engine may lay a place's ground its own way (e.grounds) and stake its rough (e.envs[place].oob)
   const own = env.ground && { ...env.ground, ...e.grounds?.[env.id] }, stakes = e.envs?.[env.id]?.oob;
   const greens = e.greens && { ...e.greens, ...green.shape }, T = greens && own && day >= lib.rules.terrain.from ? lib.rules.terrain : null;
   const hills = [...f.hills, ...(T ? [] : scatterHills(rng, env, layers, bounds, f.hills, level))], fall = env.fall ? fallOf(rng, env, layers, f.tee) : null;
@@ -763,6 +764,15 @@ function course(rng, d, env, e, coast) {
     for (let j = 0; j < 24; j++) { const t = idiv(j * 4096, 24), k = 960 + rng() % 81; pts.push([idiv(idiv(b * sin(t), ONE) * k, 1000), idiv(idiv(a * cos(t), ONE) * k, 1000)]); }
     return pts;
   };
+  // a mere's outline: an oval len along and wid across, slow lobes of up to `lobes` per mille on it
+  const lobed = (len, wid, lobes) => {
+    const a = idiv(len, 2), b = idiv(wid, 2), p = [rng() % 4096, rng() % 4096, rng() % 4096], pts = [];
+    for (let j = 0; j < 40; j++) {
+      const t = idiv(j * 4096, 40), k = 1000 + idiv(lobes * (3 * sin(2 * t + p[0]) + 2 * sin(3 * t + p[1]) + sin(5 * t + p[2])), 6 * ONE);
+      pts.push([idiv(idiv(b * sin(t), ONE) * k, 1000), idiv(idiv(a * cos(t), ONE) * k, 1000)]);
+    }
+    return pts;
+  };
   // a band along leg k, its width from the stations, rounded off where it starts and stops; a width of 0 leaves a gap
   const strip = (s, k, widths, amp) => {
     const L = lens[k], n = Math.max(2, idiv(L, 4000)), wl = wobble(rng, amp), wr = wobble(rng, amp), runs = [];
@@ -816,7 +826,19 @@ function course(rng, d, env, e, coast) {
         const [rx, ry] = rotate(idiv(rr * sin(q), ONE), idiv(rr * cos(q), ONE), gh);
         trees.push([x + rx, y + ry, span(rng, f.r) * MM, span(rng, f.ht) * MM]);
       }
-    } else put(SURFACES.indexOf(f.kind), [x, y], hd, blob(mm(f.size[0]), mm(f.size[1]), f.box));
+    } else if (f.kind === "moat") {
+      // water all round an island: a mere with the island left out of it, one outline cut through to the island's
+      const out = lobed(mm(f.size[0]), mm(f.size[1]), f.lobes || 0), isle = blob(mm(f.island[0]), mm(f.island[1]));
+      put(WATER, [x, y], hd, [...out, out[0], isle[0], ...isle.slice(1).reverse(), isle[0]]);
+    } else if (f.kind === "burn") {
+      // a winding stream, size[1] wide in its middle and run out to a point over its last 16 m at both ends
+      const L = mm(f.size[0]), hw = idiv(mm(f.size[1]), 2), n = Math.max(8, idiv(L, 4000)), w = wobble(rng, mm(f.wind ?? 3)), l = [], r = [];
+      for (let i = 0; i <= n; i++) {
+        const t = idiv(L * i, n), half = Math.max(250, Math.min(hw, idiv(hw * Math.min(i, n - i), 4))), c = w(t);
+        l.push([c - half, t - idiv(L, 2)]); r.push([c + half, t - idiv(L, 2)]);
+      }
+      put(WATER, [x, y], hd, [...l, ...r.reverse()]);
+    } else put(SURFACES.indexOf(f.kind), [x, y], hd, f.lobes ? lobed(mm(f.size[0]), mm(f.size[1]), f.lobes) : blob(mm(f.size[0]), mm(f.size[1]), f.box));
   }
 
   // the sea along one side: the rough's edge pushed out a little, from behind the tee to past the green, kept wherever
@@ -924,7 +946,7 @@ function cupHit(px, py, dx, dy, r) {
   return cr * cr <= r2 * (dx * dx + dy * dy);
 }
 
-// From engine 3 the cup is met where this tick's run comes closest to it, px, py mm off and dx, dy mm a tick: over the
+// From engine 5 the cup is met where this tick's run comes closest to it, px, py mm off and dx, dy mm a tick: over the
 // hole it drops when under the speed the cup takes at that offset (all of cup.speed through the middle, less out to
 // the edge), rattles in off the back when within 1/heart of the middle and not much faster, and otherwise lips out: turned away
 // from the cup to the side it passes on, most half way out and hardly at all square on or at the very edge, keeping
@@ -947,15 +969,7 @@ function cupMeet(px, py, dx, dy, speed, cup) {
   if (speed <= cup.topple && d <= cup.r + cup.lean) return { holed: true, qx, qy };
   return { qx, qy, turn: left ? -cup.graze : cup.graze, keep: cup.brush };
 }
-// a chip's pull towards the cup within magnet.r mm of it: strongest at the cup, nothing at the edge
-function drawn(vx, vy, px, py, magnet, times) {
-  const d2 = px * px + py * py, r = magnet.r;
-  if (!d2 || d2 >= r * r) return [vx, vy];
-  const d = isqrt(d2), a = idiv(magnet.pull * (r - d) * times, r);
-  return [vx - idiv(a * px, d), vy - idiv(a * py, d)];
-}
-
-// From engine 4 a shot that is not a putt is helped to the hole in a few quiet ways (chip in the library). Within zone.r
+// From engine 5 a shot that is not a putt is helped to the hole in a few quiet ways (chip in the library). Within zone.r
 // mm of the cup, a ball coming at it on a line that passes within zone.wide mm is bent towards it: rolling (the zone
 // is chip) as a slope would bend it, pushed across its line by up to zone.pull a tick²; coming down through the air
 // (chip.air) the same, as a breath of wind would; off a bounce, as a kick, turned by up to `kick` 4096ths of a turn.
@@ -1112,8 +1126,8 @@ export function validInput(hole, st, input) {
 }
 
 // one stroke: returns the next state; onTick(x, y, z, ev) sees every tick for drawing and hashing, ev 1 as the ball
-// touches the ground, 2 as it hits a tree, 3 as it drops in the cup, 4 (from engine 3) as it meets the cup's rim or
-// (from engine 4) the flagstick
+// touches the ground, 2 as it hits a tree, 3 as it drops in the cup, 4 (from engine 5) as it meets the cup's rim or
+// the flagstick
 export function step(hole, st, input, onTick) {
   if (st.over) throw new Error("the hole is over");
   if (!validInput(hole, st, input)) throw new Error(`bad shot ${JSON.stringify(input)}`);
@@ -1123,7 +1137,7 @@ export function step(hole, st, input, onTick) {
   const roll = [], under = air ? treesOver(hole, idiv(sx, M), idiv(sy, M)).map(i => F ? ~i : i) : [];
   const z0 = heightAt(hole, idiv(sx, M), idiv(sy, M)) * M;
   let z = z0;
-  // from engine 4 the flag is in for every shot but a putt: the cup takes such a ball faster (chip.cup)
+  // from engine 5 the flag is in for every shot but a putt: the cup takes such a ball faster (chip.cup)
   const [cx, cy] = hole.pin, chip = club !== PUTTER && e.chip || null, cup = chip ? chip.cup : e.cup;
   let pinned = !chip;
 
@@ -1174,7 +1188,6 @@ export function step(hole, st, input, onTick) {
         ball.vx = idiv(ball.vx * cup.brush, 1000); ball.vy = idiv(ball.vy * cup.brush, 1000);
         if (onTick) onTick(x, y, z, 4); met = "rim";
       }
-      if (e.magnet && club !== PUTTER && s === GREEN) [ball.vx, ball.vy] = drawn(ball.vx, ball.vy, px, py, e.magnet, e.magnet.hop);
       const up = bounce(hole, ball, x, y, hole.lies[s], F);
       if (chip) [ball.vx, ball.vy] = bent(ball.vx, ball.vy, px, py, chip, chip.kick);
       if (up < F.rollAt) { air = false; vx = ball.vx; vy = ball.vy; }
@@ -1209,7 +1222,6 @@ export function step(hole, st, input, onTick) {
     const [ax, ay] = tilt(hole, x, y, s);
     vx += ax; vy += ay;
     const px = idiv(x - cx, M), py = idiv(y - cy, M), nearCup = s === GREEN && Math.abs(px) < 3000 && Math.abs(py) < 3000;
-    if (e.magnet && club !== PUTTER && nearCup) [vx, vy] = drawn(vx, vy, px, py, e.magnet, 1);
     if (chip && Math.abs(px) < chip.r && Math.abs(py) < chip.r) [vx, vy] = bent(vx, vy, px, py, chip, 0);
     const speed = isqrt(vx * vx + vy * vy), decel = chip && nearCup ? holdFor(vx, vy, px, py, speed, lie.decel, chip, cup) : lie.decel;
     if (speed <= decel) {
@@ -1259,8 +1271,8 @@ export function step(hole, st, input, onTick) {
     }
   }
   const lie = holed ? GREEN : lieAt(hole, x, y);
-  // met (from engine 3): how the shot last met the cup, "lip" (over it and out), "rim" (clipped its edge) or "rattle" (in off the
-  // back); from engine 4 also "pin" (off the flagstick)
+  // met (from engine 5): how the shot last met the cup, "lip" (over it and out), "rim" (clipped its edge) or "rattle" (in off the
+  // back); from engine 5 also "pin" (off the flagstick)
   const shot = { club, aim, power, spin, height, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed, met };
   const over = holed || strokes >= e.maxStrokes;
   return { x, y, lie, strokes, holed, over, shots: [...st.shots, shot] };
