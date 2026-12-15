@@ -1719,7 +1719,7 @@ function hit(input, note) {
     else if (pen) callout(pen[1], pen[2]);
     // a ball the cup turned away says so; otherwise on the green the putt's line is the picture, and the cards already
     // say where the ball is
-    else if (s.met) callout(s.met === "lip" ? "Lipped out" : "Off the rim", `${left} m`);
+    else if (s.met) callout(s.met === "lip" ? "Lipped out" : s.met === "pin" ? "Off the pin" : "Off the rim", `${left} m`);
     else if (st.lie !== E.GREEN) callout(`${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m`, lieName(st.lie));
     if (!st.over) { club = E.suggestClub(hole, st); firstLine(); goal = addressGoal(); goal.rate = 3; }
     placeBall(); hud(); wake();
@@ -1928,13 +1928,13 @@ function arcPts(s, n = 20) {
   if (Math.hypot(r[0] - l[0], r[1] - l[1]) > 0.3) out.push(W3(r[0], r[1], 0.06));
   return out;
 }
-// a name over a friend's ball, a fixed size on screen
+// a name over a friend's ball, a fixed size on screen (under 1% of its height) and a little see-through, so the hole shows
 function label(text, at) {
   const c = document.createElement("canvas"), g = c.getContext("2d"), font = "600 34px Oswald, 'Arial Narrow', sans-serif";
   g.font = font; const w = Math.ceil(g.measureText(text).width) + 24; c.width = w; c.height = 48;
   g.fillStyle = "rgba(10,24,15,.85)"; g.fillRect(0, 0, w, 48); g.font = font; g.fillStyle = FRIEND; g.textBaseline = "middle"; g.fillText(text, 12, 26);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(c), depthTest: false, transparent: true, sizeAttenuation: false }));
-  sp.center.set(0.5, -0.3); sp.scale.set(0.05 * w / 48, 0.05, 1); sp.position.copy(at); sp.renderOrder = 30;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(c), depthTest: false, transparent: true, opacity: 0.7, sizeAttenuation: false }));
+  sp.center.set(0.5, -0.4); sp.scale.set(0.0065 * w / 48, 0.0065, 1); sp.position.copy(at); sp.renderOrder = 30;
   return sp;
 }
 // every line is cut into the same SEGS pieces and laid out piece by piece across the players, so drawing the first k

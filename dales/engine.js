@@ -929,6 +929,48 @@ function drawn(vx, vy, px, py, magnet, times) {
   return [vx - idiv(a * px, d), vy - idiv(a * py, d)];
 }
 
+// From engine 4 a shot that is not a putt is helped to the hole in a few quiet ways (chip in the library). Within zone.r
+// mm of the cup, a ball coming at it on a line that passes within zone.wide mm is bent towards it: rolling (the zone
+// is chip) as a slope would bend it, pushed across its line by up to zone.pull a tick²; coming down through the air
+// (chip.air) the same, as a breath of wind would; off a bounce, as a kick, turned by up to `kick` 4096ths of a turn.
+// Never past pointing at the hole, its pace untouched
+function bent(vx, vy, px, py, zone, kick) {
+  const chip = zone;
+  const d2 = px * px + py * py, speed = isqrt(vx * vx + vy * vy), to = -(px * vx + py * vy);
+  if (!speed || to <= 0 || d2 >= chip.r * chip.r) return [vx, vy];
+  const along = idiv(to, speed), qx = -px - idiv(along * vx, speed), qy = -py - idiv(along * vy, speed), miss = isqrt(qx * qx + qy * qy);
+  if (!miss || !along || miss > chip.wide) return [vx, vy];
+  const a = Math.min(kick ? idiv(speed * kick, 652) : chip.pull, idiv(speed * miss, along));
+  return [vx + idiv(a * qx, miss), vy + idiv(a * qy, miss)];
+}
+// the green's hold on a chip rolling at the hole (its line within chip.near mm of it, inside chip.r): one that would die short
+// rolls on under chip.ease per mille of the hold, one that would reach the hole too fast for it is held by chip.check
+function holdFor(vx, vy, px, py, speed, decel, chip, cup) {
+  const d2 = px * px + py * py, to = -(px * vx + py * vy);
+  if (to <= 0 || d2 >= chip.r * chip.r) return decel;
+  const cr = vx * py - vy * px, v2 = speed * speed;
+  if (cr * cr > chip.near * chip.near * v2) return decel;
+  const need = 2 * decel * isqrt(d2) * M;
+  return idiv(decel * (v2 < need ? chip.ease : v2 - need > cup.speed * cup.speed ? chip.check : 1000), 1000);
+}
+// a ball in the air meets the flagstick when this tick's flight, from px, py mm off the pin by dx, dy, passes within
+// pin.r of it: one no faster than pin.speed is stopped dead and falls down the stick, a faster one comes off it to the
+// side it passed on, keeping pin.keep per mille. Returns where it met it, or null
+export function pinMeet(b, px, py, pin) {
+  const dx = idiv(b.vx, M), dy = idiv(b.vy, M), dd = dx * dx + dy * dy;
+  if (!cupHit(px, py, dx, dy, pin.r)) return null;
+  const t = dd ? Math.max(0, Math.min(1024, idiv(-(px * dx + py * dy) * 1024, dd))) : 0, qx = px + idiv(dx * t, 1024), qy = py + idiv(dy * t, 1024);
+  if (isqrt(b.vx * b.vx + b.vy * b.vy) <= pin.speed) { b.vx = 0; b.vy = 0; }
+  else {
+    const turn = idiv(pin.turn * Math.min(pin.r, isqrt(qx * qx + qy * qy)), pin.r);
+    [b.vx, b.vy] = rotate(b.vx, b.vy, dx * qy - dy * qx > 0 ? -turn : turn);
+    b.vx = idiv(b.vx * pin.keep, 1000); b.vy = idiv(b.vy * pin.keep, 1000);
+  }
+  if (b.vz > 0) b.vz = idiv(b.vz * pin.keep, 1000);
+  b.back = 0; b.side = 0;
+  return [qx, qy];
+}
+
 function treesOver(hole, xm, ym) {
   const near = hole.grid.get(cellKey(Math.floor(xm / CELL), Math.floor(ym / CELL))) || [];
   return near.filter(i => { const [tx, ty, r] = hole.trees[i], dx = xm - tx, dy = ym - ty; return dx * dx + dy * dy <= r * r; });
@@ -1044,7 +1086,8 @@ export function validInput(hole, st, input) {
 }
 
 // one stroke: returns the next state; onTick(x, y, z, ev) sees every tick for drawing and hashing, ev 1 as the ball
-// touches the ground, 2 as it hits a tree, 3 as it drops in the cup, 4 (from engine 3) as it meets the cup's rim
+// touches the ground, 2 as it hits a tree, 3 as it drops in the cup, 4 (from engine 3) as it meets the cup's rim or
+// (from engine 4) the flagstick
 export function step(hole, st, input, onTick) {
   if (st.over) throw new Error("the hole is over");
   if (!validInput(hole, st, input)) throw new Error(`bad shot ${JSON.stringify(input)}`);
@@ -1054,7 +1097,9 @@ export function step(hole, st, input, onTick) {
   const roll = [], under = air ? treesOver(hole, idiv(sx, M), idiv(sy, M)).map(i => F ? ~i : i) : [];
   const z0 = heightAt(hole, idiv(sx, M), idiv(sy, M)) * M;
   let z = z0;
-  const [cx, cy] = hole.pin, cup = e.cup;
+  // from engine 4 the flag is in for every shot but a putt: the cup takes such a ball faster (chip.cup)
+  const [cx, cy] = hole.pin, chip = club !== PUTTER && e.chip || null, cup = chip ? chip.cup : e.cup;
+  let pinned = !chip;
 
   if (air && F) {
     const c = e.clubs[club], keep = hole.lies[st.lie].spin[club];
@@ -1076,6 +1121,7 @@ export function step(hole, st, input, onTick) {
   for (let n = 0; n < e.maxTicks; n++) {
     if (air && ball) {
       fly(ball, F, wx, wy);
+      if (chip && ball.vz < 0 && Math.abs(x - cx) < chip.air.r * M && Math.abs(y - cy) < chip.air.r * M) [ball.vx, ball.vy] = bent(ball.vx, ball.vy, idiv(x - cx, M), idiv(y - cy, M), chip.air, 0);
       x += ball.vx; y += ball.vy; z += ball.vz;
       if (!top && ball.vz <= 0) { top = true; midX = x; midY = y; }
       const s = lieAt(hole, x, y), ground = heightAt(hole, idiv(x, M), idiv(y, M)) * M;
@@ -1083,6 +1129,10 @@ export function step(hole, st, input, onTick) {
       if (!penal(hole, s)) { lastX = x; lastY = y; }
       const tree = treeAt(hole, idiv(x, M), idiv(y, M), z - ground, under, F);
       if (tree >= 0) { under.push(tree); glance(ball, hole.trees[tree], idiv(x, M), idiv(y, M), z - ground, F); if (onTick) onTick(x, y, z, 2); continue; }
+      if (!pinned && z > ground && z - ground < chip.pin.h * M && Math.abs(x - cx) < 3000 * M && Math.abs(y - cy) < 3000 * M) {
+        const at = pinMeet(ball, idiv(x - ball.vx - cx, M), idiv(y - ball.vy - cy, M), chip.pin);
+        if (at) { pinned = true; met = "pin"; x = cx + at[0] * M; y = cy + at[1] * M; if (onTick) onTick(x, y, z, 4); continue; }
+      }
       if (z > ground) { if (onTick) onTick(x, y, z, 0); continue; }
       z = ground;
       if (landX === null) { landX = x; landY = y; }
@@ -1099,7 +1149,9 @@ export function step(hole, st, input, onTick) {
         if (onTick) onTick(x, y, z, 4); met = "rim";
       }
       if (e.magnet && club !== PUTTER && s === GREEN) [ball.vx, ball.vy] = drawn(ball.vx, ball.vy, px, py, e.magnet, e.magnet.hop);
-      if (bounce(hole, ball, x, y, hole.lies[s], F) < F.rollAt) { air = false; vx = ball.vx; vy = ball.vy; }
+      const up = bounce(hole, ball, x, y, hole.lies[s], F);
+      if (chip) [ball.vx, ball.vy] = bent(ball.vx, ball.vy, px, py, chip, chip.kick);
+      if (up < F.rollAt) { air = false; vx = ball.vx; vy = ball.vy; }
       continue;
     }
     if (air) {
@@ -1132,8 +1184,9 @@ export function step(hole, st, input, onTick) {
     vx += ax; vy += ay;
     const px = idiv(x - cx, M), py = idiv(y - cy, M), nearCup = s === GREEN && Math.abs(px) < 3000 && Math.abs(py) < 3000;
     if (e.magnet && club !== PUTTER && nearCup) [vx, vy] = drawn(vx, vy, px, py, e.magnet, 1);
-    const speed = isqrt(vx * vx + vy * vy);
-    if (speed <= lie.decel) {
+    if (chip && Math.abs(px) < chip.r && Math.abs(py) < chip.r) [vx, vy] = bent(vx, vy, px, py, chip, 0);
+    const speed = isqrt(vx * vx + vy * vy), decel = chip && nearCup ? holdFor(vx, vy, px, py, speed, lie.decel, chip, cup) : lie.decel;
+    if (speed <= decel) {
       if (s === GREEN && px * px + py * py <= cup.r * cup.r) holed = true;
       break;
     }
@@ -1158,7 +1211,7 @@ export function step(hole, st, input, onTick) {
       }
       lipped = lipped && px * px + py * py <= cup.rim * cup.rim;
     }
-    const keep = Math.max(0, speed - lie.decel - idiv(speed * (lie.drag || 0), 1000));
+    const keep = Math.max(0, speed - decel - idiv(speed * (lie.drag || 0), 1000));
     vx = idiv(vx * keep, speed); vy = idiv(vy * keep, speed);
     x += vx; y += vy;
     roll.push(x, y);
@@ -1180,7 +1233,8 @@ export function step(hole, st, input, onTick) {
     }
   }
   const lie = holed ? GREEN : lieAt(hole, x, y);
-  // met (from engine 3): how the shot last met the cup, "lip" (over it and out), "rim" (clipped its edge) or "rattle" (in off the back)
+  // met (from engine 3): how the shot last met the cup, "lip" (over it and out), "rim" (clipped its edge) or "rattle" (in off the
+  // back); from engine 4 also "pin" (off the flagstick)
   const shot = { club, aim, power, spin, height, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed, met };
   const over = holed || strokes >= e.maxStrokes;
   return { x, y, lie, strokes, holed, over, shots: [...st.shots, shot] };

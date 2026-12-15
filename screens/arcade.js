@@ -138,17 +138,22 @@ export function arcade(id, k) {
     ? `<div class="hrow lead">${avatar(m.them.name, "", m.them.look)}<span class="t"><b>${esc(m.them.name)}</b><span>${esc(lineOf(m))}</span></span>
         <span class="btnrow" style="margin:0;flex:none"><button class="btn small primary" data-act="accept" data-id="${esc(m.id)}">Accept</button><button class="btn small" data-act="decline" data-id="${esc(m.id)}">No</button></span></div>`
     : `<a class="hrow lead" href="#arcade/${esc(m.id)}">${avatar(m.them.name, "", m.them.look)}<span class="t"><b>${esc(m.them.name)}</b><span>${esc(lineOf(m))}</span></span><span class="chev">›</span></a>`;
-  const record = r => `<a class="hrow lead" href="#arcade/${esc(r.last)}">${avatar(r.name, "", r.look)}<span class="t"><b>${esc(r.name)}</b><span class="num">nines: ${r.won} won · ${r.lost} lost${r.halved ? ` · ${r.halved} halved` : ""}</span></span><span class="chev">›</span></a>`;
+  // the record against each rival as one figure, nines won and lost
+  const record = r => `<a class="hrow lead" href="#arcade/${esc(r.last)}">${avatar(r.name, "", r.look)}<span class="t"><b>${esc(r.name)}</b><span>${r.halved ? `${plural(r.halved, "nine")} halved` : "nines won and lost"}</span></span><span class="v num">${r.won}–${r.lost}</span><span class="chev">›</span></a>`;
+  // the tab is sections of rows like the rest of the app, not a stack of panels
+  const sec = (icon, title, inner) => `<h2>${ICONS[icon] || ""}${title}</h2>${inner}`;
   const playedRow = m => `<a class="hrow lead" href="#arcade/${esc(m.id)}">${avatar(m.them.name, "", m.them.look)}<span class="t"><b>${esc(m.them.name)}</b><span>${esc(m.match.nines > 1 ? matchWords(m.match, firstName(m.them.name)) : lineOf(m))}</span></span><span class="chev">›</span></a>`;
-  const g = grindHeld();
+  const g = grindHeld(), hcp = g?.handicap ?? 36;
+  // the Grind as one row: the next hole, its figures, the handicap as the figure
+  const grindRow = `<div class="rows"><a class="hrow" href="#arcade/grind"><span class="t"><b>${g?.holes ? `Hole ${g.holes + 1} next` : "Play the first hole"}</b><span>${esc([g?.holes ? plural(g.holes, "hole") + " played" : "holes one after another, alone", g?.streak ? `streak ${g.streak}` : "", g?.best ? `best run ${g.best}` : ""].filter(Boolean).join(" · "))}</span></span><span class="v num">${esc(showDH(hcp))}<small class="u">hcp</small></span><span class="chev">›</span></a></div>`;
   page("Arcade", `
     ${dailyRow()}
-    ${signed ? panel("gauge", "The Grind", `${grindStats(g)}<a class="btn primary wide" href="#arcade/grind">${g?.holes ? `Hole ${g.holes + 1}` : "Play"}</a>`) : ""}
-    ${signed ? panel("vs", "1v1", `<div class="rows">${open.map(row).join("")}
+    ${signed ? sec("gauge", "The Grind", grindRow) : ""}
+    ${signed ? sec("vs", "1v1", `<div class="rows">${open.map(row).join("")}
       <button class="hrow more" data-act="pick" ${friends.length ? "" : "disabled"}><span class="t"><b>Challenge a friend</b><span>${friends.length ? "Nine holes, stroke play, each at your own pace" : "Add a friend under Me, then challenge them here"}</span></span></button></div>`) : ""}
-    ${rivals.length ? panel("trophy", "Your record", `<div class="rows">${rivals.map(record).join("")}</div>`) : ""}
-    ${done.length ? panel("scorecard", "Played", `<div class="rows">${done.map(playedRow).join("")}</div>`) : ""}
-    ${g?.ladder?.length ? panel("rank", "Handicap ladder", `<div class="dh-bhead" aria-hidden="true"><span>Holes</span><span>Hcp</span></div><div class="rows">${g.ladder.map((r, i) => `${i && r.place - g.ladder[i - 1].place > 1 ? `<div class="dh-gap" aria-hidden="true">···</div>` : ""}<div class="hrow dh-brow${r.you ? " me" : ""}"><span class="n">${g.ladder.some(o => o !== r && o.place === r.place) ? "=" : ""}${r.place}</span><span class="t"><b>${esc(r.you ? "You" : r.name)}</b>${friendMark(r)}</span><span class="dd">${r.holes}</span><span class="v">${esc(showDH(r.handicap))}</span></div>`).join("")}</div>`) : ""}
+    ${rivals.length ? sec("trophy", "Your record", `<div class="rows">${rivals.map(record).join("")}</div>`) : ""}
+    ${done.length ? sec("scorecard", "Played", `<div class="rows">${done.map(playedRow).join("")}</div>`) : ""}
+    ${g?.ladder?.length ? sec("rank", "Handicap ladder", `<div class="dh-bhead" aria-hidden="true"><span>Holes</span><span>Hcp</span></div><div class="rows">${g.ladder.map((r, i) => `${i && r.place - g.ladder[i - 1].place > 1 ? `<div class="dh-gap" aria-hidden="true">···</div>` : ""}<div class="hrow dh-brow${r.you ? " me" : ""}"><span class="n">${g.ladder.some(o => o !== r && o.place === r.place) ? "=" : ""}${r.place}</span><span class="t"><b>${esc(r.you ? "You" : r.name)}</b>${friendMark(r)}</span><span class="dd">${r.holes}</span><span class="v">${esc(showDH(r.handicap))}</span></div>`).join("")}</div>`) : ""}
     ${signed ? "" : emptyState("vs", "Sign in to play", "Dale's Daily and a 1v1 with friends need an account.", `<a class="btn primary" href="#welcome">Sign in</a>`)}`,
     { back: "", tabs: "arcade" });
   bind(onTap(() => arcade()));
@@ -216,9 +221,9 @@ function match(id) {
   const who = firstName(m.them.name), done = m.state === "done", card = cardOf(m);
   const playing = m.state === "playing", next = nextHole(m);
   const said = lineOf(m), head = done ? `<p class="vresult">${esc(said[0].toUpperCase() + said.slice(1))}</p>`
-    : m.state === "asked" ? `<p class="muted center">${esc(m.asked === "by you" ? `Waiting for ${who} to say yes. An ask nobody answers lapses after a week.` : m.nine > 1 ? `${who} asks for another nine.` : `${who} challenges you to nine holes.`)}</p>`
-    : next === HOLES ? `<p class="muted center">${esc(`You're done. Waiting for ${who}: ${m.theirCount} of ${HOLES} played.`)}</p>`
-    : `<p class="muted center">${esc(standing(m) || `Their scores show as you both finish each hole.`)}</p>`;
+    : m.state === "asked" ? `<p class="muted center">${esc(m.asked === "by you" ? `Waiting for ${who} to say yes · lapses after a week` : m.nine > 1 ? `${who} asks for another nine` : `${who} challenges you to nine holes`)}</p>`
+    : next === HOLES ? `<p class="muted center">${esc(`You're done · waiting for ${who}, ${m.theirCount} of ${HOLES} played`)}</p>`
+    : standing(m) ? `<p class="muted center">${esc(standing(m))}</p>` : "";
   // a later nine of this match, already asked for or under way, is where the next tap goes
   const later = (all || []).find(x => x.nine > m.nine && x.state !== "done");
   const acts = playing && next < HOLES ? `<a class="btn primary wide" href="#arcade/${esc(m.id)}/${next}">Play hole ${next + 1}</a>

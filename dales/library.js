@@ -107,6 +107,42 @@ const ENGINE_2 = {
   drop: 2,
 };
 
+const ENGINE_3 = {
+  // from Wednesday 16 December 2026: the cup takes a putt by how square and how fast it comes (cupMeet in engine.js:
+  // through the middle up to `speed`, less out to `edge` per 1024 of that at the rim; a touch faster within 1/`heart`
+  // of the middle still rattles in, to `back` per mille), lips the rest out (turned up to `turn` to the side it passes on, keeping
+  // `lip` per mille square on to all at the edge), topples in a ball creeping to within `lean` mm of the hole under
+  // `topple`, and clips a ball grazing the rim out to `rim` mm by `graze`, keeping `brush`. A chip is drawn to the
+  // cup within magnet.r mm of it (up to magnet.pull per tick², `hop` ticks' worth on a bounce); never a putt.
+  // The park is terraced, the palms' ground is hard and bouncy and its jungle thick with palms (`trees` lays over a
+  // place's trees), the desert lies fairly flat, the cliffs are out of bounds past stakes `oob` m into the rough on
+  // the land side with gorse rough between, and every green rolls on a broader wave: `grounds` lays over a place's
+  // ground
+  ...ENGINE_2, id: 3, from: 20803,
+  cup: { r: 80, speed: 42000, edge: 400, heart: 2, back: 1300, lip: 300, dunk: 60000, rim: 115, lean: 30, topple: 11000, turn: 800, graze: 100, brush: 850 },
+  magnet: { r: 500, pull: 280, hop: 6 },
+  envs: {
+    ...ENGINE_2.envs,
+    cliffs: { ...ENGINE_2.envs.cliffs, oob: 8, off: { ...ENGINE_2.envs.cliffs.off, name: "out of bounds", penalty: true },
+      rough: { bounce: 120, grip: 340, bite: 2, spin: [300, 300, 350], decel: 8800, drag: 42, carry: [720, 720, 800] } },
+    palms: { ...ENGINE_2.envs.palms, rough: { ...ENGINE_2.envs.palms.rough, bounce: 300, grip: 520 },
+      fairway: { bounce: 500, grip: 700, bite: 6, decel: 2400, drag: 10 }, tee: { bounce: 500, grip: 700, bite: 6, decel: 2400, drag: 10 },
+      green: { bounce: 400, grip: 680, bite: 16, decel: 420 } },
+  },
+  trees: { palms: { spacing: 8, keep: 650, radius: [2.5, 4], height: [10, 18] } },
+  grounds: {
+    woods: { green: [[19, 50], [8, 14], [3.5, 3]] },
+    cliffs: { green: [[18, 50], [7.5, 14], [3.5, 3]] },
+    desert: { fair: [[90, 40], [40, 14], [14, 4]], green: [[24, 50], [9, 14], [4, 3]] },
+    links: { green: [[14, 50], [6, 16], [3, 4]] },
+    frost: { green: [[19, 50], [8, 14], [3.5, 3]] },
+    palms: { green: [[18, 50], [7.5, 14], [3.5, 3]] },
+    park: { fair: [[80, 120], [30, 16]], green: [[22, 50], [9, 14], [4, 3]], terrace: { step: 1500, bank: 300 } },
+    alpine: { green: [[16, 50], [7, 16], [3.5, 4]] },
+    fens: { green: [[22, 50], [9, 12], [4, 3]] },
+  },
+};
+
 export const LIBRARY = {
   rules: {
     // each week deals its seven days from these, shuffled, so every week mixes pars and hazards
@@ -168,40 +204,21 @@ export const LIBRARY = {
       drop: 2,
     },
     ENGINE_2,
+    ENGINE_3,
     {
-      // from Wednesday 16 December 2026: the cup takes a putt by how square and how fast it comes (cupMeet in engine.js:
-      // through the middle up to `speed`, less out to `edge` per 1024 of that at the rim; a touch faster within 1/`heart`
-      // of the middle still rattles in, to `back` per mille), lips the rest out (turned up to `turn` to the side it passes on, keeping
-      // `lip` per mille square on to all at the edge), topples in a ball creeping to within `lean` mm of the hole under
-      // `topple`, and clips a ball grazing the rim out to `rim` mm by `graze`, keeping `brush`. A chip is drawn to the
-      // cup within magnet.r mm of it (up to magnet.pull per tick², `hop` ticks' worth on a bounce); never a putt.
-      // The park is terraced, the palms' ground is hard and bouncy and its jungle thick with palms (`trees` lays over a
-      // place's trees), the desert lies fairly flat, the cliffs are out of bounds past stakes `oob` m into the rough on
-      // the land side with gorse rough between, and every green rolls on a broader wave: `grounds` lays over a place's
-      // ground
-      ...ENGINE_2, id: 3, from: 20803,
-      cup: { r: 80, speed: 42000, edge: 400, heart: 2, back: 1300, lip: 300, dunk: 60000, rim: 115, lean: 30, topple: 11000, turn: 800, graze: 100, brush: 850 },
-      magnet: { r: 500, pull: 280, hop: 6 },
-      envs: {
-        ...ENGINE_2.envs,
-        cliffs: { ...ENGINE_2.envs.cliffs, oob: 8, off: { ...ENGINE_2.envs.cliffs.off, name: "out of bounds", penalty: true },
-          rough: { bounce: 120, grip: 340, bite: 2, spin: [300, 300, 350], decel: 8800, drag: 42, carry: [720, 720, 800] } },
-        palms: { ...ENGINE_2.envs.palms, rough: { ...ENGINE_2.envs.palms.rough, bounce: 300, grip: 520 },
-          fairway: { bounce: 500, grip: 700, bite: 6, decel: 2400, drag: 10 }, tee: { bounce: 500, grip: 700, bite: 6, decel: 2400, drag: 10 },
-          green: { bounce: 400, grip: 680, bite: 16, decel: 420 } },
-      },
-      trees: { palms: { spacing: 8, keep: 650, radius: [2.5, 4], height: [10, 18] } },
-      grounds: {
-        woods: { green: [[19, 50], [8, 14], [3.5, 3]] },
-        cliffs: { green: [[18, 50], [7.5, 14], [3.5, 3]] },
-        desert: { fair: [[90, 40], [40, 14], [14, 4]], green: [[24, 50], [9, 14], [4, 3]] },
-        links: { green: [[14, 50], [6, 16], [3, 4]] },
-        frost: { green: [[19, 50], [8, 14], [3.5, 3]] },
-        palms: { green: [[18, 50], [7.5, 14], [3.5, 3]] },
-        park: { fair: [[80, 120], [30, 16]], green: [[22, 50], [9, 14], [4, 3]], terrace: { step: 1500, bank: 300 } },
-        alpine: { green: [[16, 50], [7, 16], [3.5, 4]] },
-        fens: { green: [[22, 50], [9, 12], [4, 3]] },
-      },
+      // from Thursday 17 December 2026: a shot that is not a putt is played with the flag in, and is helped to the hole
+      // where engine 3 only drew it in over its last half metre (the magnet goes). Within chip.r mm of the cup a ball
+      // whose line passes within `wide` mm of it is bent to it like a putt on a slope (up to `pull` a tick² across its
+      // line), turned to it by up to `kick` 4096ths of a turn as it leaves a bounce, and drifts to it coming down
+      // through the air (`air`, its own r, wide and pull); rolling at the hole on a line within `near` mm it runs on
+      // under `ease` per mille of the green's hold when it would die short and is held by `check` when too fast for the
+      // cup; the cup takes it at chip.cup's speed, the stick stopping it; and in the air under pin.h mm it meets the
+      // stick within pin.r mm: stopped dead to drop in at up to pin.speed, else turned up to pin.turn off it keeping
+      // pin.keep per mille. Never a putt.
+      ...ENGINE_3, id: 4, from: 20804,
+      magnet: null,
+      chip: { r: 5000, wide: 450, pull: 160, kick: 45, near: 200, ease: 700, check: 1500, air: { r: 6000, wide: 140, pull: 600 }, cup: { ...ENGINE_3.cup, speed: 60000, edge: 300 },
+        pin: { r: 50, h: 2000, speed: 110000, turn: 700, keep: 80 } },
     },
   ],
 

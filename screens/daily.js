@@ -120,7 +120,7 @@ export function dailyRow() {
     else if (shots || me.mine?.started) line = n > 1 ? `Under way · hole ${Math.min(n, holesDone + 1)} of ${n}` : `Under way · ${shots} shot${shots === 1 ? "" : "s"} played`;
     else line = ["Not played yet", n > 1 ? `${n} holes` : "", me.streak ? `${me.streak}-day streak` : "", dd].filter(Boolean).join(" · ");
   }
-  return panel("flag", "Dale's Daily", `<div class="rows"><a class="hrow" href="#daily"><span class="t"><b>${esc(title)}</b><span>${esc(line)}</span></span><span class="chev">›</span></a></div>`);
+  return `<h2>${ICONS.flag}Dale's Daily</h2><div class="rows"><a class="hrow" href="#daily"><span class="t"><b>${esc(title)}</b><span>${esc(line)}</span></span><span class="chev">›</span></a></div>`;
 }
 
 // ---------------------------------------------------------------- the screen
