@@ -347,7 +347,7 @@ async function board(day, n) {
   } catch (e) { el.innerHTML = ""; }
 }
 
-const friendMark = p => p.friend ? `<span class="dh-fr" role="img" aria-label="Friend" title="Friend">${ICONS.friend}</span>` : "";
+export const friendMark = p => p.friend ? `<span class="dh-fr" role="img" aria-label="Friend" title="Friend">${ICONS.friend}</span>` : "";
 // a row on one line: place, name (with the friend mark), what goes in the middle, DD, the figure
 const brow = (r, place, tied, mid, value, gap) => `${gap ? `<div class="dh-gap" aria-hidden="true">···</div>` : ""}<div class="hrow dh-brow${r.you ? " me" : ""}${r.dale ? " dale" : ""}"><span class="n">${place === null ? "" : `${tied ? "=" : ""}${place}`}</span><span class="t"><b>${esc(r.you ? "You" : r.name)}</b>${friendMark(r)}</span>${mid}<span class="dd" aria-label="DD">${esc(H.showDH(r.dh))}</span>${value}</div>`;
 

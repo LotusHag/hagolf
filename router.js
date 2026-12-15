@@ -45,7 +45,7 @@ export function route() {
   hideToast();
   arriving();
   const [name, ...args] = location.hash.replace(/^#/, "").split("/");
-  keepAwake(name === "score" || name === "daily" || (name === "arcade" && args[1] !== undefined) || (name === "live" && args[1] === "tv"));
+  keepAwake(name === "score" || name === "daily" || (name === "arcade" && (args[0] === "grind" || args[1] !== undefined)) || (name === "live" && args[1] === "tv"));
   // In any browser there is one screen: how to get Hagolf onto this device. The link screens stay open, since
   // a shared board, a card or an invite is meant to be opened by somebody who has no app yet, and the door
   // keeps its own way through for anyone it cannot actually help. The hash is left alone, so whoever walks

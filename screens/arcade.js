@@ -2,15 +2,17 @@
 // pace, and another nine in the same match as often as you both like. Their score on a hole shows once you have both
 // finished it; the Worker decides what is shown (arcade.js there). The matches are a cached copy of what the Worker
 // says, like friends (social.js), so the tab draws at once and offline. A nine's holes come from Dale's Daily's pool
-// (the Worker draws them on accepting) and are played in the Daily's scene, each shot sent and replayed there.
+// (the Worker draws them on accepting) and are played in the Daily's scene, each shot sent and replayed there. The
+// Grind: holes one after another from the whole pool, alone, for a handicap lowered by playing (bottom).
 import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
 import * as E from "../dales/engine.js";
 import { LIBRARY } from "../dales/library.js";
 import { scoreWord } from "../dales/words.js";
+import { showDH } from "../dales/handicap.js";
 import { page, bind, esc, go, toast, firstName, plural, avatar, sheet, confirmSheet, emptyState, panel, app, ICONS } from "../ui.js";
-import { dailyRow, loadGame, tipsSeen, tipSeen } from "./daily.js";
+import { dailyRow, loadGame, tipsSeen, tipSeen, friendMark } from "./daily.js";
 
 // the Worker's last /arcade answer, kept per account (a shared phone never shows one player's matches to another) and
 // shown only while signed in
@@ -21,6 +23,14 @@ const held = () => {
   try { return { matches: [], rivals: [], ...(JSON.parse(localStorage.getItem(KEY(id))) || {}) }; } catch (e) { return { matches: [], rivals: [] }; }
 };
 const keep = (v, id = A.account()?.id) => { if (id) try { localStorage.setItem(KEY(id), JSON.stringify(v)); } catch (e) { /* full */ } };
+// and the last /arcade/grind answer, the same way
+const GKEY = id => `hagolf-grind:${id}`;
+const grindHeld = () => {
+  const id = A.signedIn() && A.account()?.id;
+  if (!id) return null;
+  try { return JSON.parse(localStorage.getItem(GKEY(id))); } catch (e) { return null; }
+};
+const keepGrind = (g, id = A.account()?.id) => { if (id) try { localStorage.setItem(GKEY(id), JSON.stringify({ ...(grindHeld() || {}), ...g })); } catch (e) { /* full */ } };
 // the in-memory copies below belong to one account: dropped when another signs in (or nobody is)
 let owner = null;
 function ownerIs() {
@@ -37,10 +47,11 @@ async function refresh(redraw, now = false) {
   const who = A.account()?.id;
   try {
     for (const id of Object.keys(shotsHeld())) await sendShots(id).catch(e => { if (!e.status) throw e; });
-    const r = await A.api("/arcade"), was = JSON.stringify(held());
+    const r = await A.api("/arcade"), was = JSON.stringify(held()), g = await A.api("/arcade/grind").catch(() => null), gWas = JSON.stringify(grindHeld());
     if (A.account()?.id !== who) return; // signed out or in as someone else meanwhile: not theirs to keep
     keep(r, who);
-    if (JSON.stringify(r) !== was && location.hash.startsWith("#arcade")) redraw();
+    if (g) keepGrind(g, who);
+    if ((JSON.stringify(r) !== was || (g && JSON.stringify(grindHeld()) !== gWas)) && location.hash.startsWith("#arcade")) redraw();
   } catch (e) { /* offline: the copy stands */ }
 }
 // What the other player does (accepts, plays a hole, gives up) shows on an open Arcade screen without leaving it: a new
@@ -50,7 +61,7 @@ const WATCH = 15_000;
 const here = () => { const m = location.hash.match(/^#arcade(?:\/([\w-]+))?$/); return m ? { id: m[1] || null } : null; };
 function again() {
   const h = here();
-  if (!h) return;
+  if (!h || h.id === "grind") return;
   if (h.id) { fetchedAt.delete(h.id); match(h.id); } else { askedAt = 0; arcade(); }
 }
 let watching = null;
@@ -116,6 +127,7 @@ function cardOf(m) {
 // ---------------------------------------------------------------- the tab
 
 export function arcade(id, k) {
+  if (id === "grind") return grindScreen();
   if (id && k !== undefined) return holeScreen(id, +k);
   ownerIs();
   if (id) return match(id);
@@ -128,12 +140,15 @@ export function arcade(id, k) {
     : `<a class="hrow lead" href="#arcade/${esc(m.id)}">${avatar(m.them.name, "", m.them.look)}<span class="t"><b>${esc(m.them.name)}</b><span>${esc(lineOf(m))}</span></span><span class="chev">›</span></a>`;
   const record = r => `<a class="hrow lead" href="#arcade/${esc(r.last)}">${avatar(r.name, "", r.look)}<span class="t"><b>${esc(r.name)}</b><span class="num">nines: ${r.won} won · ${r.lost} lost${r.halved ? ` · ${r.halved} halved` : ""}</span></span><span class="chev">›</span></a>`;
   const playedRow = m => `<a class="hrow lead" href="#arcade/${esc(m.id)}">${avatar(m.them.name, "", m.them.look)}<span class="t"><b>${esc(m.them.name)}</b><span>${esc(m.match.nines > 1 ? matchWords(m.match, firstName(m.them.name)) : lineOf(m))}</span></span><span class="chev">›</span></a>`;
+  const g = grindHeld();
   page("Arcade", `
     ${dailyRow()}
+    ${signed ? panel("gauge", "The Grind", `${grindStats(g)}<a class="btn primary wide" href="#arcade/grind">${g?.holes ? `Hole ${g.holes + 1}` : "Play"}</a>`) : ""}
     ${signed ? panel("vs", "1v1", `<div class="rows">${open.map(row).join("")}
       <button class="hrow more" data-act="pick" ${friends.length ? "" : "disabled"}><span class="t"><b>Challenge a friend</b><span>${friends.length ? "Nine holes, stroke play, each at your own pace" : "Add a friend under Me, then challenge them here"}</span></span></button></div>`) : ""}
     ${rivals.length ? panel("trophy", "Your record", `<div class="rows">${rivals.map(record).join("")}</div>`) : ""}
     ${done.length ? panel("scorecard", "Played", `<div class="rows">${done.map(playedRow).join("")}</div>`) : ""}
+    ${g?.ladder?.length ? panel("rank", "Handicap ladder", `<div class="dh-bhead" aria-hidden="true"><span>Holes</span><span>Hcp</span></div><div class="rows">${g.ladder.map((r, i) => `${i && r.place - g.ladder[i - 1].place > 1 ? `<div class="dh-gap" aria-hidden="true">···</div>` : ""}<div class="hrow dh-brow${r.you ? " me" : ""}"><span class="n">${g.ladder.some(o => o !== r && o.place === r.place) ? "=" : ""}${r.place}</span><span class="t"><b>${esc(r.you ? "You" : r.name)}</b>${friendMark(r)}</span><span class="dd">${r.holes}</span><span class="v">${esc(showDH(r.handicap))}</span></div>`).join("")}</div>`) : ""}
     ${signed ? "" : emptyState("vs", "Sign in to play", "Dale's Daily and a 1v1 with friends need an account.", `<a class="btn primary" href="#welcome">Sign in</a>`)}`,
     { back: "", tabs: "arcade" });
   bind(onTap(() => arcade()));
@@ -248,7 +263,9 @@ function nextHole(m) {
   return k;
 }
 
-/** A nine's shots kept on this phone go to the Worker in hole order; each finished hole it takes is let go here. */
+// a hole the Worker has taken: the grind's by its count, a nine's by its scores
+const taken = (m, id, k) => id === "grind" ? m.holes > +k : m.mine.length > +k || m.state !== "playing";
+/** A nine's (or the grind's) shots kept on this phone go to the Worker in hole order; each finished hole it takes is let go here. */
 async function sendShots(id) {
   let m = null;
   for (const [k, p] of Object.entries(shotsHeld()[id] || {}).sort((x, y) => x[0] - y[0])) {
@@ -263,9 +280,9 @@ async function sendShots(id) {
     keepShots(t => {
       const q = t[id]?.[k];
       if (!q || q.inputs.length !== p.inputs.length) return;
-      if (m.mine.length > +k || m.state !== "playing") delete t[id][k]; else q.sent = true;
+      if (taken(m, id, k)) delete t[id][k]; else q.sent = true;
     });
-    remember(m);
+    if (id === "grind") keepGrind(m); else remember(m);
   }
   return m;
 }
@@ -325,4 +342,64 @@ async function holeScreen(id, k) {
 function holeBelow(id) {
   const el = app.querySelector("[data-below]"), m = find(id);
   if (el && m) el.innerHTML = panel("vs", `You v ${firstName(m.them.name)}`, cardOf(m));
+}
+
+// ---------------------------------------------------------------- the Grind
+
+// four figures: the handicap (and what it was before the last hole), the streak, the best run, the holes played
+function grindStats(g) {
+  const stat = (label, value, sub = "", cls = "") => `<div class="${cls}"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
+  const h = g?.handicap ?? 36, last = g?.last;
+  return `<div class="dh-stats">${stat("Handicap", esc(showDH(h)), last && last.after === h && last.before !== h ? `was ${esc(showDH(last.before))}` : "", "you")}${stat("Streak", g?.streak || 0)}${stat("Best run", g?.best || 0)}${stat("Holes", g?.holes || 0)}</div>`;
+}
+
+/** #arcade/grind: the next hole of your grind, in the Daily's scene, and the next after it from the same screen. */
+async function grindScreen() {
+  playing?.handle?.destroy();
+  playing = null;
+  const here = "#arcade/grind";
+  page("The Grind", `<div class="dh dh-full"><a class="dh-close" href="#arcade" aria-label="Back to the Arcade">${ICONS.x}</a><div data-game><div class="dh-stage dh-wait"><p>Fetching the hole…</p></div></div></div><div class="dh-below" data-below></div>`, { bare: true });
+  if (!A.signedIn()) return go("#arcade");
+  try { await sendShots("grind"); } catch (e) { if (e.status && e.data?.reason !== "elsewhere") toast(e.message, 5000); }
+  const who = A.account()?.id;
+  let g;
+  try { g = await A.api("/arcade/grind"); if (A.account()?.id !== who) return; keepGrind(g, who); }
+  catch (e) { if (e.status) return sayHole(esc(e.message)); g = grindHeld(); }
+  if (location.hash !== here) return;
+  grindBelow();
+  if (!g?.next) return sayHole("The Grind needs a connection to fetch its next hole.");
+  const n = g.next.n, kept = shotsHeld().grind?.[n];
+  if (kept?.over) return sayHole("Your last hole is kept on this phone until there's a connection.");
+  let G;
+  try { G = await loadGame(); } catch (e) { return sayHole(esc(e.message)); }
+  const root = app.querySelector("[data-game]");
+  if (!root || location.hash !== here) return;
+  if (!G.canDraw()) return sayHole("This phone can't draw 3D (WebGL is off), so the Grind can't be played here.");
+  const entry = LIBRARY.pool.find(p => p.id === g.next.id), hole = entry && E.poolHole(entry, g.next.day, n, g.next.key);
+  if (!hole || (g.next.fp && g.next.fp !== hole.fp)) return sayHole("This app has older holes than the server. Update it to play.");
+  const server = g.next.inputs || [], mine = kept?.inputs || [];
+  playing = { id: "grind", k: n };
+  playing.handle = G.mountGame(root, {
+    hole, dale: null, label: `Hole ${n + 1} · Par ${hole.par}`, tag: "The Grind", inputs: server.length > mine.length ? server : mine,
+    tips: tipsSeen(), onTip: tipSeen,
+    onShot: (ins, st) => {
+      keepShots(t => { (t.grind ||= {})[n] = { inputs: ins, fp: hole.fp, over: st.over }; });
+      sendShots("grind").then(() => { if (playing?.k === n) grindBelow(); }).catch(e => {
+        if (!e.status) return;
+        toast(e.message, 5000);
+        if (e.data?.reason === "elsewhere" && location.hash === here) grindScreen();
+      });
+    },
+    onOver: () => grindBelow(),
+    onNext: () => grindScreen(), nextLabel: "Next hole",
+    overText: st => `Hole ${n + 1}: ${scoreWord(E.scoreOf(st), hole.par)}.`,
+  });
+}
+
+// under the hole: the figures as the Worker last said, and a hole still to send
+function grindBelow() {
+  const el = app.querySelector("[data-below]");
+  if (!el) return;
+  const g = grindHeld(), waiting = Object.values(shotsHeld().grind || {}).some(p => p.over && !p.sent);
+  el.innerHTML = panel("gauge", "The Grind", `${grindStats(g)}${waiting ? `<p class="dh-note">Kept on this phone until there's a connection.</p>` : ""}`);
 }

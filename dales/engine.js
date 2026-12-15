@@ -80,7 +80,7 @@ function dealt(bag, weekKey, salt) {
   return out;
 }
 
-const live = (x, day) => x.from <= day && (x.until === undefined || x.until === null || day <= x.until);
+export const live = (x, day) => x.from <= day && (x.until === undefined || x.until === null || day <= x.until);
 
 // a day is a calendar date, counted in days from 1 Jan 1970 (a Thursday); weeks run Monday to Sunday
 // (integer civil-calendar arithmetic, so it reads the same in every engine and needs no Date)
