@@ -43,6 +43,33 @@ async function refresh(redraw, now = false) {
     if (JSON.stringify(r) !== was && location.hash.startsWith("#arcade")) redraw();
   } catch (e) { /* offline: the copy stands */ }
 }
+// What the other player does (accepts, plays a hole, gives up) shows on an open Arcade screen without leaving it: a new
+// 1v1 notice (a push, or the app's own ask) fetches again at once, and while a nine is waiting on them the screen asks
+// every WATCH ms while the phone shows it. One timer at a time; it stops when the screen is left.
+const WATCH = 15_000;
+const here = () => { const m = location.hash.match(/^#arcade(?:\/([\w-]+))?$/); return m ? { id: m[1] || null } : null; };
+function again() {
+  const h = here();
+  if (!h) return;
+  if (h.id) { fetchedAt.delete(h.id); match(h.id); } else { askedAt = 0; arcade(); }
+}
+let watching = null;
+function watch(hash, waiting, poll) {
+  clearTimeout(watching);
+  if (!waiting) return;
+  watching = setTimeout(function tick() {
+    if (location.hash !== hash) return;
+    if (document.visibilityState === "visible") poll();
+    watching = setTimeout(tick, WATCH);
+  }, WATCH);
+}
+const noticed = () => JSON.stringify(N.held().filter(n => n.kind.startsWith("arcade_")).map(n => [N.keyOf(n), n.created]));
+let notices = noticed();
+N.onChange(() => {
+  const now = noticed();
+  if (now !== notices) { notices = now; again(); }
+});
+
 async function act(path, body, redraw) {
   try { const m = await A.api(path, body); fetchedAt.clear(); await refresh(() => {}, true); N.refresh(); redraw(); return m; }
   catch (e) { toast(e.message, 5000); redraw(); return null; }
@@ -111,6 +138,7 @@ export function arcade(id, k) {
     { back: "", tabs: "arcade" });
   bind(onTap(() => arcade()));
   refresh(() => arcade());
+  watch("#arcade", open.length > 0, () => refresh(() => arcade(), true));
 }
 
 /** Taps shared by the tab and a match. */
@@ -151,21 +179,24 @@ async function challenge(accountId, redraw) {
 // every nine of a match, as the Worker last said, by the id of any nine of it; asked again at most every 30 s per nine
 const nines = new Map(), fetchedAt = new Map();
 
+// asks the Worker for every nine of the match; the screen is drawn again only if the answer differs
+function fetchMatch(id, redraw) {
+  fetchedAt.set(id, Date.now());
+  const asker = owner;
+  A.api(`/arcade/${encodeURIComponent(id)}`).then(r => {
+    ownerIs();
+    if (owner !== asker) return;
+    const was = JSON.stringify(nines.get(id));
+    r.nines.forEach(x => nines.set(x.id, r.nines));
+    if (JSON.stringify(r.nines) !== was && location.hash === `#arcade/${id}`) redraw();
+  }).catch(e => { if (e.status === 404 && location.hash === `#arcade/${id}`) { toast("That match isn't here any more"); go("#arcade"); } });
+}
+
 function match(id) {
   const redraw = () => match(id);
   ownerIs();
   const all = nines.get(id), m = all?.find(x => x.id === id) || held().matches.find(x => x.id === id);
-  if (Date.now() - (fetchedAt.get(id) || 0) > 30_000) {
-    fetchedAt.set(id, Date.now());
-    const asker = owner;
-    A.api(`/arcade/${encodeURIComponent(id)}`).then(r => {
-      ownerIs();
-      if (owner !== asker) return;
-      const was = JSON.stringify(nines.get(id));
-      r.nines.forEach(x => nines.set(x.id, r.nines));
-      if (JSON.stringify(r.nines) !== was && location.hash === `#arcade/${id}`) redraw();
-    }).catch(e => { if (e.status === 404 && location.hash === `#arcade/${id}`) { toast("That match isn't here any more"); go("#arcade"); } });
-  }
+  if (Date.now() - (fetchedAt.get(id) || 0) > 30_000) fetchMatch(id, redraw);
   if (!m) return page("1v1", `<p class="muted center">Fetching the match…</p>`, { back: "#arcade", bell: false });
   const who = firstName(m.them.name), done = m.state === "done", card = cardOf(m);
   const playing = m.state === "playing", next = nextHole(m);
@@ -189,6 +220,7 @@ function match(id) {
     ${others.length ? `<h2>The other nines</h2><div class="rows">${others.map(x => `<a class="hrow" href="#arcade/${esc(x.id)}"><span class="t"><b>Nine ${x.nine}</b><span>${esc(lineOf(x))}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}`,
     { back: "#arcade", bell: false });
   bind(onTap(redraw));
+  watch(`#arcade/${id}`, (all || [m]).some(x => x.state === "asked" || x.state === "playing"), () => fetchMatch(id, redraw));
 }
 
 // ---------------------------------------------------------------- playing a hole
