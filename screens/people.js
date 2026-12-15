@@ -4,17 +4,15 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
-import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName, ordinal, fmtDate, shortDate, avatar, sheet, confirmSheet, shareLink, qrHtml, appBase, ICONS, emptyState, roundClub, roundLoop, safeCompute, subtabs, courseBy, courseTitle } from "../ui.js";
-import { computeLeaving, fmtIndex, fmtToPar, fix, halves, statSummary, isMatchFormat, isTeamFormat, apartRemoved, inSeatOrder } from "../model.js";
+import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName, ordinal, fmtDate, shortDate, avatar, sheet, confirmSheet, shareLink, qrHtml, appBase, ICONS, emptyState, roundClub, roundLoop, safeCompute, subtabs, courseBy, courseTitle, iconBtn, figRow, plainTips } from "../ui.js";
+import { computeLeaving, fmtIndex, fmtToPar, fix, statSummary, isMatchFormat, isTeamFormat, apartRemoved, inSeatOrder } from "../model.js";
 import { statLine, statHolesOf } from "./extras.js";
-import { playerRounds, ninesPlayerBlock, gameOf, gameBody } from "./stats.js";
+import { playerRounds, ninesPlayerBlock, gameOf, gameBody, donut, donutKey, pct, parOrBetter } from "./stats.js";
 import { courseOf } from "./public.js";
 import { buildRound } from "../model.js";
 import { shotsBody } from "./shots.js";
-import { leagueResults, standingsFor, standingValue, MATCH_BASIS, ELO_BASIS, placeOrdinal, REMOVED } from "./formats.js";
-import { myCard } from "./review.js";
+import { leagueResults, standingsFor, standingValue, placeOrdinal, REMOVED } from "./formats.js";
 import { matchFor } from "./mine.js";
-import { nineName } from "./play.js";
 import { parseHI, hiOk } from "../ui.js";
 
 let searchTimer = null;
@@ -224,8 +222,8 @@ export async function sendTheirRounds(p) {
   } catch (e) { toast(e.message, 5000); }
 }
 
-/** A contact on my cards: their rounds, their form, and the place their name and index are edited. */
-export function player(id) {
+/** A contact on my cards: how their holes go, where they stand, every round, and the place their name and index are edited. */
+export function player(id, sub = "") {
   const p = S.state.players.find(x => x.id === id && !x.deleted);
   // a league collapses a claimed contact into the account that claimed it, so an id from a board is as often
   // an account as a contact: send it to the page that knows about it rather than dropping it on the friends tab
@@ -235,57 +233,50 @@ export function player(id) {
   const rs = playerRounds(p.id, sameGolfers(p));
   // a match is won on holes, so its strokes and points stay out of the numbers below
   const golf = rs.filter(o => !isMatchFormat(o.r.format));
-  const pts = golf.map(o => o.x.pts);
-  const grosses = golf.map(o => o.x.gross).filter(g => g !== null);
-  const wins = golf.filter(o => o.x.splace === 1).length;
-  const tile = (big, small) => `<div><b class="num">${big}</b><small>${small}</small></div>`;
-  const stats = golf.length ? `<div class="mecard"><div class="stats">${tile(golf.length, plural(golf.length, "round").split(" ")[1])}${tile(Math.max(...pts), "best pts")}${tile(fix(pts.reduce((a, b) => a + b, 0) / pts.length), "average")}${grosses.length ? tile(Math.min(...grosses), "best gross") : ""}${wins ? tile(wins, plural(wins, "win").split(" ")[1]) : ""}</div></div>` : "";
+  const game = gameOf(golf.map(o => o.M), p.id), G = game.p;
+  const first = firstName(p.name);
+  const shown = p.name === REMOVED ? shownNames([p]).get(p.id) : p.name;
+  const back = `#player/${esc(id)}`;
+  if (sub === "numbers") {
+    const career = statSummary(statHolesOf(golf, p.id));
+    const nines = ninesPlayerBlock(S.roundsOf(p.id), p.id, isMe ? "you" : first);
+    page(`${isMe ? "Your" : `${first}'s`} numbers`, G ? plainTips(`${shotsBody(career, golf.map(o => o.M), p.id, "everyone else on the card")}${nines}${gameBody(game, "holes")}${gameBody(game, "habits")}`)
+      : `<p class="muted center" style="margin:30px 0">No finished rounds yet.</p>`, { back });
+    return;
+  }
   const leagueLines = S.leagues().map(g => {
     const { Ms, members } = leagueResults(g);
     const kind = S.cleanFormats(g.formats)[0];
     const row = standingsFor(g, Ms, members, kind).rows.find(r => r.id === S.identityOf(p.id) || r.id === p.id);
-    return row ? `<a href="#league/${g.id}/p/${esc(row.id)}"><div><div class="name">${esc(g.name)}</div><div class="muted small">${kind in MATCH_BASIS ? plural(row.played, "match") : kind in ELO_BASIS ? plural(row.played, "day") : `${plural(row.played, "round")} counted`}</div></div><span class="pill done">${placeOrdinal(row)} · ${standingValue(kind, row)}</span></a>` : "";
+    return row ? `<a href="#league/${g.id}/p/${esc(row.id)}"><span class="lead">${ICONS.leagues}<div><div class="name">${esc(g.name)}</div><div class="muted small">${placeOrdinal(row)} · ${esc(standingValue(kind, row))}</div></div></span><span class="chev">›</span></a>` : "";
   }).filter(Boolean).join("");
+  const ring = G ? `<div class="card statcard"><div class="dwrap">${donut(G.counts, `${pct(parOrBetter(G), G.holes)}%`, "par or better")}${donutKey(G.counts, G.played, "round")}</div>
+    <p class="muted small statfoot">${plural(G.holes, "hole")} · ${fix(G.avgPts)} pts a round${G.played > 1 ? ` · best ${G.bestPts}` : ""}</p></div>` : "";
   const list = rs.map(({ r, M, x, seat }) => {
+    const where = [roundClub(r), roundLoop(r)].filter(Boolean).join(", ");
     // playerRounds has the golfer's seat answer to the golfer's id on M
     const won = matchFor(M, { ...seat, playerId: x.id }, r);
-    if (won) return `<div class="rround card"><a href="#review/${r.id}" style="display:block"><div class="d">${esc(fmtDate(r.date))}</div><div class="name">${esc(roundClub(r))}</div>
-        ${roundLoop(r) ? `<div class="loop">${esc(roundLoop(r))}</div>` : ""}
-        <div class="res"><span class="big num">${esc(won.margin)}<small>${won.word.toLowerCase()}</small></span><span class="muted">${esc([won.against, "match play"].join(" · "))}</span></div></a></div>`;
-    const H = halves(M, x);
-    const split = H && H.length > 1 ? `<div class="nines">${H.map(h => `<span><b>${esc(nineName(h.slug))}</b> ${h.gross === null ? "–" : `${h.gross} ${fmtToPar(h.topar)}`} · ${h.pts} pts</span>`).join("")}</div>` : "";
-    return `<div class="rround card"><a href="#review/${r.id}" style="display:block"><div class="d">${esc(fmtDate(r.date))}</div><div class="name">${esc(roundClub(r))}</div>
-        ${roundLoop(r) ? `<div class="loop">${esc(roundLoop(r))}</div>` : ""}
-        <div class="res"><span class="big num">${x.pts}<small>pts</small></span><span class="muted">${x.stied ? "T" : ""}${ordinal(x.splace)} of ${M.field}${x.gross !== null ? ` · gross ${x.gross} ${fmtToPar(x.topar)}` : " · no return"}</span></div>${split}
-        ${x.statline.any ? `<div class="muted small">${esc(statLine(x.statline))}</div>` : ""}</a>
-      <button class="btn small" data-act="my-card" data-rid="${r.id}" data-pid="${esc(seat.playerId)}">Send card</button></div>`;
+    if (won) return figRow(`#review/${r.id}`, fmtDate(r.date), esc(won.margin), won.word.toLowerCase(), `${where} · ${won.against} · match play`);
+    return figRow(`#review/${r.id}`, fmtDate(r.date), x.pts, "pts", `${where} · ${x.stied ? "T" : ""}${ordinal(x.splace)} of ${M.field}${x.gross !== null ? ` · gross ${x.gross} ${fmtToPar(x.topar)}` : " · no return"}${x.statline.any ? ` · ${statLine(x.statline)}` : ""}`);
   }).join("");
-  const career = statSummary(statHolesOf(golf, p.id));
-  const nines = ninesPlayerBlock(S.roundsOf(p.id), p.id, isMe ? "you" : firstName(p.name));
   const linkedTo = p.linkedAccount && !isMe ? F.friendById(p.linkedAccount) : null;
   const ownName = !isMe && A.signedIn() && p.owner === S.myAccount();
-  const first = firstName(p.name);
-  const shown = p.name === REMOVED ? shownNames([p]).get(p.id) : p.name;
-  page(isMe ? "My rounds" : shown, `
-    <div class="person">${avatar(p.name, "big", isMe ? F.lookOf(S.myAccount()) : linkedTo && linkedTo.look)}<div class="who"><div class="name">${esc(shown)}</div><div class="handle">${p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))} · ` : ""}${p.gender === "f" ? "women's rating" : "men's rating"} · ${plural(rs.length, "round")}${linkedTo ? ` · <a href="#person/${esc(p.linkedAccount)}">friend</a>` : ""}</div></div></div>
-    ${ownName && sendable(p) ? `<div class="btnrow"><button class="btn primary" data-act="send-rounds">${ICONS.share} Send ${esc(first)} their rounds</button></div>` : ""}
-    ${ownName && p.linkedAccount ? `<div class="btnrow"><button class="btn small" data-act="not-them">Not ${esc(first)}?</button></div>` : ""}
-    ${stats}
-    ${leagueLines ? `<h2>Societies</h2><div class="list">${leagueLines}</div>` : ""}
-    ${shotsBody(career, golf.map(o => o.M), p.id, "everyone else on the card")}
-    ${nines}
-    <h2>Rounds</h2>
-    ${list || `<p class="muted center">No finished rounds yet.</p>`}
-    ${isMe ? "" : `<details class="card"><summary class="small">Name, index and rating</summary>
+  page(isMe ? "My rounds" : firstName(shown), `
+    <div class="person">${avatar(p.name, "big", isMe ? F.lookOf(S.myAccount()) : linkedTo && linkedTo.look)}<div class="who"><div class="name">${esc(shown)}</div><div class="handle">${p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))} · ` : ""}${plural(rs.length, "round")}${linkedTo ? ` · <a href="#person/${esc(p.linkedAccount)}">friend</a>` : ""}</div></div></div>
+    ${ring}
+    ${leagueLines || G ? `<div class="list">${leagueLines}${G ? `<a href="${back}/numbers"><span class="lead">${ICONS.chart}<div><div class="name">Numbers</div><div class="muted small">shots, nines, holes by par, habits</div></div></span><span class="chev">›</span></a>` : ""}</div>` : ""}
+    <h2>${ICONS.card}Rounds</h2>
+    ${list ? `<div class="rows">${list}</div>` : `<p class="muted center">No finished rounds yet.</p>`}
+    ${ownName && p.linkedAccount ? `<div class="rows foot"><button class="hrow" data-act="not-them"><span class="t"><b>Not ${esc(first)}?</b><span>Unlink the account these rounds went to</span></span><span class="chev">›</span></button></div>` : ""}
+    ${isMe ? "" : `<details class="card fold" style="margin-top:18px"><summary>Name, index and rating</summary>
       <form class="form open" id="pform"><label>Name<input name="name" maxlength="80" value="${esc(p.name)}" autocapitalize="words" required></label>
         <div class="two"><label>Handicap index<input name="hi" inputmode="decimal" value="${p.hi !== null && p.hi !== undefined ? fmtIndex(Number(p.hi)) : ""}"></label>
         <label>Rating<select name="gender"><option value="m" ${p.gender !== "f" ? "selected" : ""}>Men's</option><option value="f" ${p.gender === "f" ? "selected" : ""}>Women's</option></select></label></div>
         <div class="two"><button class="btn primary" type="submit">Save</button>${rs.length ? "" : `<button class="btn danger" type="button" data-act="del-player">Delete</button>`}</div></form></details>`}`,
-    { back: isMe ? "#me" : "#people" });
+    { back: isMe ? "#me" : "#people", actions: ownName && sendable(p) ? iconBtn("send-rounds", "share", `Send ${first} their rounds`) : "" });
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
-    if (b.dataset.act === "my-card") return myCard(b.dataset.rid, b.dataset.pid);
     if (b.dataset.act === "send-rounds") return sendTheirRounds(p);
     if (b.dataset.act === "not-them") {
       if (!await confirmSheet(`Not ${first}?`, `The account you linked stops being ${first} on your cards: those rounds go back to the name, and you stop being friends.`, { label: "Unlink", danger: true })) return;

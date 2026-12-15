@@ -6,7 +6,8 @@ import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
-import { page, bind, esc, go, toast, plural, courseBy, noCourse, ui, sheet, confirmSheet, shareLink, avatar, firstName, fmtDate, iconBtn, ICONS , roundName, roundPlace} from "../ui.js";
+import { page, bind, esc, go, toast, plural, courseBy, noCourse, ui, sheet, confirmSheet, shareLink, avatar, firstName, fmtDate, iconBtn, ICONS, roundName, roundPlace } from "../ui.js";
+import { holeGrid } from "./score.js";
 import { computeLeaving, halves, fmtToPar, fmtHcp, NO_SCORE, holesWithoutPar, roundRanking, isMatchFormat, onPoints, matchWith, cardTwins, inSeatOrder } from "../model.js";
 import { runsCard, writesSeat, setsSeat, fixtureCard, lockedCard } from "./event.js";
 import { leftLine, placeText, isMajors } from "./formats.js";
@@ -227,20 +228,20 @@ export function review(rid, keep = false) {
   // a match card counts holes; its strokes and points are not a round anyone played for
   const match = isMatchFormat(fmt) && R.matches.length > 0;
   const holesWon = p => { const e = byId(p.id), k = e && e.side, m = matchWith(R.matches, p.id); return k && m ? m.holes.filter(h => h.counted && h.winner === k).length : "–"; };
+  // every player a row: the name, the handicap and tee, gross, net and points; open, their holes to correct underneath
   const detail = p => {
     const e = byId(p.id);
     if (!e) return "";
+    const open = ui.expanded === e.playerId;
+    const num = v => v === null ? "NR" : v;
     // a golfer the board leaves out still has a card to open and correct: gross only, or only the holes when even that cannot be read
-    if (p.bare) return `<div class="card pl ${ui.expanded === e.playerId ? "open" : ""}">
-      <button class="row plain" data-act="expand" data-pid="${e.playerId}"><div class="who"><div><div class="name">${esc(nm(p))}</div><div class="muted small">${esc(p.why)}</div></div></div></button>
-      ${ui.expanded === e.playerId ? `<div class="chips">${chips(e)}</div>${editor(e)}${oldPens(e)}` : ""}</div>`;
-    return `<div class="card pl ${ui.expanded === e.playerId ? "open" : ""}">
-      <button class="row plain" data-act="expand" data-pid="${e.playerId}">
-        <div class="who"><div><div class="name">${esc(nm(p))}${p.penalty_total ? ` <span class="pen">pen +${p.penalty_total}</span>` : ""}</div>
-          <div class="muted small">${match || p.grossOnly ? "no handicap" : `hcp ${fmtHcp(p.ph)}`}${c.unlisted ? "" : ` · ${esc(p.tee)}`}${p.skipped.some(Boolean) ? ` · from hole ${c.first_hole + p.from_hole - 1}` : ""}${p.filled.some(Boolean) && !match ? ` · ${plural(p.filled.filter(Boolean).length, "hole")} counted ${NO_SCORE}` : ""}</div>${match || p.grossOnly ? "" : nineLine(M, p)}${p.statline.any ? `<div class="muted small">${esc(statLine(p.statline))}</div>` : ""}</div></div>
-        <div class="nums">${match ? `<span><b class="num">${holesWon(p)}</b><small>holes won</small></span>` : p.grossOnly ? `<span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross only</small></span>` : `<span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross${p.topar !== null ? " " + fmtToPar(p.topar) : ""}</small></span>
-          <span><b class="num">${p.net === null ? "NR" : p.net}</b><small>net</small></span><span class="${onPoints(fmt) ? "acc" : ""}"><b class="num">${p.pts}</b><small>${p.pts === 1 ? "pt" : "pts"}</small></span>`}</div></button>
-      ${ui.expanded === e.playerId ? `<div class="chips">${chips(e)}</div>${editor(e)}${oldPens(e)}` : ""}</div>`;
+    const sub = p.bare ? p.why : [match || p.grossOnly ? "no handicap" : `hcp ${fmtHcp(p.ph)}`, c.unlisted ? "" : p.tee, p.skipped.some(Boolean) ? `from hole ${c.first_hole + p.from_hole - 1}` : "",
+      p.filled.some(Boolean) && !match ? `${plural(p.filled.filter(Boolean).length, "hole")} counted ${NO_SCORE}` : "", p.statline && p.statline.any ? statLine(p.statline) : ""].filter(Boolean).join(" · ");
+    const nums = p.bare ? "" : `<span class="trio">${match ? `<span class="v"><b class="num">${holesWon(p)}</b><small>holes won</small></span>`
+      : p.grossOnly ? `<span class="v"><b class="num">${num(p.gross)}</b><small>gross only</small></span>`
+      : `<span class="v"><b class="num">${num(p.gross)}</b><small>gross${p.topar !== null ? " " + fmtToPar(p.topar) : ""}</small></span><span class="v"><b class="num">${num(p.net)}</b><small>net</small></span><span class="v${onPoints(fmt) ? " acc" : ""}"><b class="num">${p.pts}</b><small>${p.pts === 1 ? "pt" : "pts"}</small></span>`}</span>`;
+    return `<button type="button" class="hrow lead cardrow${open ? " open" : ""}" data-act="expand" data-pid="${e.playerId}" aria-expanded="${open}"><span class="t"><b>${esc(nm(p))}${p.penalty_total ? ` <span class="pen">pen +${p.penalty_total}</span>` : ""}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${nums}<span class="chev">›</span></button>
+      ${open ? `<div class="card pl open">${p.bare || match || p.grossOnly ? "" : nineLine(M, p)}<div class="chips">${chips(e)}</div>${editor(e)}${oldPens(e)}</div>` : ""}`;
   };
   // the board in the round's own format, then every card underneath it to open and correct
   // a stroke card ranks on net; a golfer with no handicap has no net, but their strokes stand, as on the live board and the society's gross tables
@@ -256,9 +257,10 @@ export function review(rid, keep = false) {
     return `<div class="card row warnrow"><div><div class="name">${esc(nm({ id: e.playerId, name: e.name }))}</div><div class="muted small">missing hole${holes.length === 1 ? "" : "s"} ${holes.join(", ")}</div></div>
       ${edits(e) ? `<a class="btn small" href="#score/${rid}/${holes[0] - c.first_hole}">Enter</a>` : ""}</div>`;
   }).join("");
-  // on a finished card I do not run, only my own card is mine to correct
-  const mineOnly = order.some(p => byId(p.id) && !edits(byId(p.id)));
-  const hint = !order.some(p => byId(p.id) && edits(byId(p.id))) ? "" : mineOnly && lockedCard(r) ? "Tap your card, then a hole, to change your score." : "Tap a player, then a hole, to change a score.";
+  // the whole round as one table: every player a line, every hole a score, the total at the right
+  const seatOf = p => byId(p.id);
+  const gridRows = order.filter(p => seatOf(p) && !p.bare).map(p => { const row = R.rows.find(x => x.id === p.id); return { id: p.id, name: nm(p), twin: null, place: row ? placeText(row) : "", holes: p.gross !== null || p.pts > 0, gross: p.gross, pts: p.pts, main: row ? row.main : "" }; });
+  const grid = gridRows.length ? holeGrid(r, c, gridRows, fmt === "stroke", match || !onPoints(fmt)).replace('class="hgrid"', 'class="hgrid flat"') : "";
   const noPar = holesWithoutPar(c);
   const conflicts = scorer && !done ? (ui.conflicts && ui.conflicts[rid]) || [] : [];
   const body = `
@@ -269,9 +271,10 @@ export function review(rid, keep = false) {
       ${scorer ? `<a class="btn small" href="#score/${rid}/${noPar[0]}">Fill in</a>` : ""}</div>` : ""}
     ${missing ? `<h2>Not finished</h2>${missing}` : ""}
     ${leftLine(M.left.map(x => twins.has(x.id) ? { ...x, twin: twins.get(x.id) } : x), scorer ? ` <a href="#players/${rid}">Fix the players</a>` : "")}
-    ${done && door ? `<div class="sendhead"><h2>${esc(formatLabel(fmt))}</h2><button class="sendlink" data-act="send-img">${esc(door)}</button></div>` : `<h2>${esc(formatLabel(fmt))}${done ? "" : " · as it stands"}</h2>`}
-    ${ranking ? `<div class="ranking">${ranking}</div>` : `<p class="muted center">No complete scorecards yet.</p>`}
-    ${order.length ? `<h2>Cards</h2>${hint ? `<p class="muted small" style="margin:-4px 4px 8px">${hint}</p>` : ""}${order.map(detail).join("")}` : ""}
+    <p class="subline">${esc([fmtDate(r.date), roundPlace(r, c), `${formatLabel(fmt)}${done ? "" : " · as it stands"}`].filter(Boolean).join(" · "))}</p>
+    ${match && ranking ? `<div class="ranking">${ranking}</div>` : ""}
+    ${grid || (ranking && !match ? `<div class="ranking">${ranking}</div>` : `<p class="muted center">No complete scorecards yet.</p>`)}
+    ${order.length ? `<h2>${ICONS.card}Cards</h2><div class="rows cards">${order.map(detail).join("")}</div>` : ""}
     ${partnerRow(rid) ? `<div class="list" style="margin-top:16px">${partnerRow(rid)}</div>` : ""}
     ${c.unlisted && done && A.signedIn() ? `<div class="list" style="margin-top:16px"><button data-act="ask-club"><span class="lead">${ICONS.flag}<div><div class="name">Ask us to add this club</div><div class="muted small">Then the next round here has its pars, tees and rating</div></div></span><span class="chev">›</span></button></div>` : ""}`;
   const canSave = M.field && !noPar.length && !conflicts.length;
@@ -281,7 +284,7 @@ export function review(rid, keep = false) {
     : runsCard(r) && !fixtureCard(r) ? `<button class="btn primary" data-act="close-day">Close the day</button>`
     : `<button class="btn" disabled>Waiting for ${plural(new Set(r.entries.filter(x => !x.signed).map(S.groupOf)).size, "group")}</button>`;
   const bar = done ? (fresh ? `<button class="btn primary" data-act="send-img">${esc(door)}</button>` : "") : scorer ? `<a class="btn" href="#score/${rid}/${c.n - 1}">‹ Scoring</a>${handIn}` : "";
-  page(done ? "Card" : "Check the card", body, { back: done ? "#stats/rounds" : `#score/${rid}/${S.holeOf(r)}`, bar, sub: [fmtDate(r.date), roundName(r), roundPlace(r, c)].filter(Boolean).join(" · "), keepScroll: keep, bell: false,
+  page(done ? roundName(r) : "Check the card", body, { back: done ? "#stats/rounds" : `#score/${rid}/${S.holeOf(r)}`, bar, keepScroll: keep, bell: false,
     actions: `${iconBtn("share", "share", "Share")}${iconBtn("menu", "more", "More")}` });
   if (scorer && !done && Y.enabled() && !(ui.conflictsChecked || {})[rid]) checkConflicts(r).then(n => { if (n && location.hash.startsWith(`#review/${rid}`)) review(rid, true); });
   bind(async ev => {

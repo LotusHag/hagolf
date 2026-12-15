@@ -2,37 +2,49 @@
 // and which extras I keep. The stats are one row of tabs over the same numbers.
 import * as S from "../store.js";
 import * as A from "../auth.js";
-import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, emptyState, ordinal, sheet, formSheet, confirmSheet, subtabs } from "../ui.js";
+import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, emptyState, ordinal, sheet, formSheet, confirmSheet, figRow, plainTips } from "../ui.js";
 import { condWords, unitsSwitch, freshSession } from "./range.js";
 import { computeLeaving, fix, STAT_SWITCHES, matchWith } from "../model.js";
-import { myGame, gameBody } from "./stats.js";
+import { myGame, gameBody, donut, donutKey, pct, parOrBetter, ninesPlayed } from "./stats.js";
+import { nineName } from "./play.js";
 import { dayBlock, nowCard, formatLabel } from "./home.js";
 import { sendMine } from "../images.js";
 import { meHead } from "./me.js";
 
-const TOPICS = [
-  ["scoring", "Scoring"],
-  ["shots", "Shots"],
-  ["trends", "Trends"],
-  ["nines", "Nines"],
-  ["rounds", "Rounds"],
-];
-// putts and strokes gained were tabs of their own before they became Shots; an old link still lands there.
-// Head to head lives inside a society now, so its old link lands on Scoring.
+// Every topic of my game is a page of its own, one tap from a row on Me. Putts and strokes gained were tabs of their
+// own before they became Shots, and head to head lives inside a society now: an old link still lands somewhere sensible.
+const PAGES = { trends: "Index and trends", holes: "Holes by par", hardest: "Hardest holes", nines: "Nines", shots: "Shots",
+  habits: "Habits", match: "Match play", records: "Records", scoring: "Scoring" };
 const FORMER = { extras: "shots", sg: "shots", h2h: "scoring" };
 
-/** One row of tabs for all the stats: each topic is a view of the same numbers, not a page of its own. */
-function tabRow(on) {
-  return subtabs(TOPICS
-    .map(([k, label]) => `<button data-act="stab" data-t="${k}" class="${k === on ? "on" : ""}">${esc(label)}</button>`).join(""));
+/** How my holes go: the ring, its key, and one line of figures under it. */
+function ring(p) {
+  return `<div class="card statcard"><div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts, p.played, "round")}</div>
+    <p class="muted small statfoot">${plural(p.holes, "hole")} · ${plural(p.played, "round")} · ${fix(p.avgPts)} pts a round</p></div>`;
 }
 
-/** The headline numbers. */
-function tiles(p) {
+/** One row a topic, each with a figure of its own, opening that topic's page. */
+function numberRows(p, rounds) {
   const a = A.account();
-  const hi = a && a.hi !== null && a.hi !== undefined ? a.hi : null;
-  const tile = (big, small) => `<div><b class="num">${big}</b><small>${small}</small></div>`;
-  return `<div class="mecard"><div class="stats">${hi !== null ? tile(fix(hi), "index") : ""}${tile(fix(p.avgPts), "avg pts")}${tile(p.bestPts, "best")}${tile(p.played, plural(p.played, "round").split(" ")[1])}</div></div>`;
+  const hi = a && a.hi !== null && a.hi !== undefined ? Number(a.hi) : null;
+  const pars = Object.entries(p.byPar).filter(([, x]) => x && x.holes >= 6).sort((x, y) => x[1].pts - y[1].pts);
+  const hard = p.bands && p.bands[0] && p.bands[0].holes >= 6 ? p.bands[0] : null;
+  const nines = ninesPlayed(rounds, p.id).filter(n => n.bestPts !== null).sort((x, y) => y.bestPts - x.bestPts);
+  const x = p.statline, kept = x && x.any;
+  const last = rounds.map(r => r.date).filter(Boolean).sort().pop();
+  const row = (k, title, fig, unit = "", sub = "") => figRow(`#stats/t/${k}`, title, fig, unit, sub);
+  return `<div class="rows">
+    ${hi !== null ? row("trends", "Index", fix(hi), "", "how your game has moved") : ""}
+    ${pars.length ? row("holes", "Holes by par", fix(pars[0][1].pts, 2), "pts", `a hole on par ${pars[0][0]}s, your weakest`) : ""}
+    ${hard ? row("hardest", "Hardest holes", fix(hard.pts, 2), "pts", "a hole on the hardest third") : ""}
+    ${nines.length ? row("nines", "Nines", nines[0].bestPts, "pts", `best, ${nineName(nines[0].slug)}`) : ""}
+    ${kept ? row("shots", "Shots", x.putts ? fix(x.putts.per18, 1) : x.gir ? `${Math.round(x.gir.pct * 100)}%` : `${Math.round(x.fairway.pct * 100)}%`, "", x.putts ? "putts a round" : x.gir ? "greens in regulation" : "fairways hit")
+      : figRow("#me/keep", "Shots", "", "", "keep putts and fairways on your card")}
+    ${row("habits", "Habits", p.bounce === null ? `±${fix(p.consistency)}` : `${Math.round(p.bounce * 100)}%`, "", p.bounce === null ? "points either side of your average" : "bounce back after a bad hole")}
+    ${p.match ? row("match", "Match play", `${p.match.won}–${p.match.halved}–${p.match.lost}`, "", "won, halved, lost") : ""}
+    ${figRow("#stats/rounds", "Rounds", p.played, "", last ? `last ${shortDate(last)}` : "")}
+    ${p.bestRound ? row("records", "Records", p.bestRound.pts, "pts", "your best round") : ""}
+  </div>`;
 }
 
 /** The rounds of mine these numbers leave out, and why: a round played with no index is not silently missing. `none`: nothing is counted yet. */
@@ -50,30 +62,29 @@ function missedLine({ Ms, meId }, none = false) {
 
 export function stats(view, topic) {
   const t = FORMER[topic] || topic;
-  const on = view === "rounds" ? "rounds" : view === "t" && TOPICS.some(([k]) => k === t) ? t : "scoring";
-  if (on === "rounds") return roundsList();
+  if (view === "rounds") return roundsList();
+  if (view === "t" && PAGES[t]) return topicPage(t);
   const game = myGame(), { p } = game;
-  const anyExtras = p && p.statline.any;
   page("Me", `
     ${meHead()}
-    ${tabRow(on)}
-    ${p ? `${on === "scoring" ? tiles(p) : ""}${gameBody(game, on)}
-        ${on === "scoring" ? `<div class="sendrow"><button class="sendlink" data-act="send-mine">Send your season</button></div>` : ""}
-        ${on === "shots" && !anyExtras ? `<p class="muted small center">Keep putts and fairways on your card and greens, the spread off the tee and your putting appear here. <a href="#me/keep">Choose what you keep ›</a></p>` : ""}`
+    ${p ? `<h2>${ICONS.habits}How your holes go</h2>${ring(p)}
+      <h2>${ICONS.chart}Your numbers</h2>${numberRows(p, game.rounds)}
+      <div class="rows foot"><button class="hrow" data-act="send-mine"><span class="t"><b>Send your season</b><span>One image: your form, your best, how your holes go</span></span><span class="chev">›</span></button></div>`
       : missedLine(game, true) ? emptyState("chart", "No numbers yet") : emptyState("chart", "No numbers yet", "Play a round, or scan an old card, and they start here.")}
     ${missedLine(game, !p)}`,
-    { back: "", tabs: "me", keepScroll: ui.statsTab === on });
-  ui.statsTab = on;
-  bindTabs();
+    { back: "", tabs: "me" });
+  bind(ev => { if (ev.target.closest("[data-act=send-mine]")) { const { St, p } = myGame(); return p && sendMine(St, p); } });
 }
 
-function bindTabs() {
-  bind(ev => {
-    if (ev.target.closest("[data-act=send-mine]")) { const { St, p } = myGame(); return p && sendMine(St, p); }
-    const b = ev.target.closest("[data-act=stab]");
-    if (!b) return;
-    go(b.dataset.t === "rounds" ? "#stats/rounds" : b.dataset.t === "scoring" ? "#me" : `#stats/t/${b.dataset.t}`);
-  });
+/** One topic of my game on a page of its own: its charts, and how they are worked out in one row at the foot. */
+function topicPage(t) {
+  const game = myGame(), { p } = game;
+  // the hardest holes are the stroke-index cut of the same page as holes by par
+  if (t === "holes" || t === "hardest") ui.pane.holes = t === "hardest" ? "index" : "par";
+  const topic = t === "hardest" ? "holes" : t;
+  page(PAGES[t], `${plainTips(gameBody(game, topic))}
+    ${topic === "shots" && !(p && p.statline.any) ? `<p class="muted small center">Keep putts and fairways on your card and greens, the spread off the tee and your putting appear here. <a href="#me/keep">Choose what you keep ›</a></p>` : ""}
+    ${missedLine(game, !p)}`, { back: "#me" });
 }
 
 // ---------------------------------------------------------------- every round I can see
@@ -119,16 +130,14 @@ function roundsList() {
   const list = shown.filter(hit);
   // a round of an event that was called off went with the event: it is not this phone's to bring back
   const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
-  page("Me", `
-    ${meHead()}
-    ${tabRow("rounds")}
+  page("Rounds", `
     ${open.length ? `<h2>Playing now</h2>${open.map(nowCard).join("")}` : ""}
     <div class="filter mini"><button data-act="rf" data-v="all" class="${f === "all" ? "on" : ""}">All</button><button data-act="rf" data-v="mine" class="${f === "mine" ? "on" : ""}">Mine</button><button data-act="rf" data-v="shared" class="${f === "shared" ? "on" : ""}">Shared</button></div>
     ${finished.length > 6 ? `<input id="q" class="search" placeholder="Search by date, course or player" value="${esc(ui.search || "")}" autocomplete="off">` : ""}
     ${list.length ? `<div class="rows rlist">${list.map(row).join("")}</div>` : (finished.length ? `<p class="muted center small">Nothing here.</p>` : emptyState("golf", "No rounds yet", "Press Play, or scan an old paper card."))}
     ${gone.length ? `<h2>Recently deleted</h2>
     <div class="list">${gone.map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="restore" data-rid="${r.id}">Restore</button></div>`).join("")}</div>` : ""}`,
-    { back: "", tabs: "me", actions: `<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>` });
+    { back: "#me", actions: `<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>` });
   const qEl = document.getElementById("q");
   if (qEl) qEl.addEventListener("input", () => { ui.search = qEl.value; const y = scrollPos(); roundsList(); scrollAt(y); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   bind(ev => {
@@ -136,8 +145,6 @@ function roundsList() {
     if (b) { ui.roundsFilter = b.dataset.v; return roundsList(); }
     const rs = ev.target.closest("[data-act=restore]");
     if (rs) { S.restoreRound(rs.dataset.rid); toast("Restored on every phone"); return roundsList(); }
-    const t = ev.target.closest("[data-act=stab]");
-    if (t) go(t.dataset.t === "rounds" ? "#stats/rounds" : t.dataset.t === "scoring" ? "#me" : `#stats/t/${t.dataset.t}`);
   });
 }
 

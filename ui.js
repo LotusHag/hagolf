@@ -170,7 +170,7 @@ const SEGS = ["days", "stats", "vs", "members"];
 function placeOf(h) {
   const [n, a, b] = h.slice(1).split("/");
   if (n === "score" || n === "review") return `card/${a}`;
-  if (n === "stats" || (n === "me" && !a)) return "stats";   // Me itself is the stats' first tab
+  if ((n === "stats" || n === "me") && !a) return "stats";   // #stats is Me; a number's page and the rounds are screens of their own under it
   if (n === "league" && b === "table") return `league/${a}/table`;
   if (n === "league" && a && (!b || SEGS.includes(b))) return `league/${a}`;
   return null;
@@ -296,7 +296,7 @@ export const hiOk = hi => hi >= -10 && hi <= 54;
 
 /** Screen state that survives a redraw but not a reload. Keyed per screen where a screen has several instances. */
 export const ui = { season: {}, expanded: null, selHole: null, blobs: [], groupFilter: {}, roundsFilter: "all", nineTab: {}, boardOf: {}, basis: {}, statsWho: {},
-  numWho: {}, formBy: "pts", pane: {}, boardFmt: null, authMethods: ["google"], search: "", courseQ: "", unlisted: null, found: null };
+  numWho: {}, formBy: "pts", pane: {}, graphOn: {}, climbPick: {}, boardFmt: null, authMethods: ["google"], search: "", courseQ: "", unlisted: null, found: null };
 
 // ---------------------------------------------------------------- icons
 const I = (d, extra = "") => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}${extra}</svg>`;
@@ -419,7 +419,7 @@ export const TROPHIES = {
   bunker: I(`<path d="M4.5 10h10l-1.5 11.5H6z"/><path d="M6 10a3.5 3.5 0 0 1 7 0"/><path d="M19 2.5v11"/><path d="M17 13.5h4l-.6 4.5a1.4 1.4 0 0 1-2.8 0z"/>`),
   blowups:I(`<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="m12.6 4-1.4 2.4 1.8 1.4-1.3 2.4"/><path d="M8 6H5a3 3 0 0 0 3 4"/><path d="M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4"/><path d="M8 21h8"/><path d="M9 17h6v4"/>`),
 };
-export const TABS = [["home", "#home", "Play", "golf"], ["me", "#me", "Me", "me"], ["leagues", "#leagues", "Societies", "leagues"], ["arcade", "#arcade", "Arcade", "arcade"]];
+export const TABS = [["home", "#home", "Play", "golf"], ["leagues", "#leagues", "Societies", "leagues"], ["arcade", "#arcade", "Arcade", "arcade"], ["me", "#me", "Me", "me"]];
 
 // ---------------------------------------------------------------- the page shell
 let toastTimer = null;
@@ -753,20 +753,43 @@ export const sect = (label, end = "") => `<div class="sect"><span class="caps">$
 export const sectRaw = (labelHtml, end = "") => `<div class="sect">${labelHtml}<span class="fill"></span>${end}</div>`;
 /** A part of a screen in a box of its own, headed by an icon, so one part never runs into the next. */
 export const panel = (icon, label, inner, end = "", cls = "") => `<section class="panel ${cls}"><div class="ph">${ICONS[icon] || ""}<span class="caps">${esc(label)}</span>${end}</div>${inner}</section>`;
+/** A row with one figure on it: the title, a line under it, the number with its unit, and a chevron. A link, or a button with `act`. */
+export const figRow = (href, title, fig, unit = "", sub = "", act = "") => {
+  const v = fig === null || fig === undefined || fig === "" ? "" : `<span class="v num">${fig}${unit ? `<small class="u">${esc(unit)}</small>` : ""}</span>`;
+  const inner = `<span class="t"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${v}<span class="chev">›</span>`;
+  return href ? `<a class="hrow lead" href="${href}">${inner}</a>` : `<button type="button" class="hrow lead" data-act="${esc(act)}">${inner}</button>`;
+};
+/**
+ * A screen without its (i) buttons: every one is taken off the headings it sat on and gathered into one row at the
+ * foot, "How this is worked out", that opens them all in one sheet. The charts stay where they are.
+ */
+export function plainTips(html, label = "How this is worked out") {
+  const tips = [];
+  const out = html.replace(/<button type="button" class="ibtn[^"]*" data-tip="([^"]*)"[^>]*><i aria-hidden="true">i<\/i><\/button><template>([\s\S]*?)<\/template>/g, (m, title, text) => { tips.push([title, text]); return ""; })
+    .replace(/<div class="tiphead solo"><span>[^<]*<\/span><\/div>/g, "");
+  if (!tips.length) return out;
+  const body = tips.map(([t, x]) => `<h4>${t}</h4>${/^\s*<p[\s>]/.test(x) ? x : `<p>${x}</p>`}`).join("");
+  return `${out}<div class="rows foot explain"><button type="button" class="hrow" data-tip="${esc(label)}"><span class="t"><b>${esc(label)}</b></span><span class="chev">›</span></button><template>${body}</template></div>`;
+}
 document.addEventListener("click", ev => {
   const b = ev.target.closest("[data-tip]");
   const t = b && b.nextElementSibling;
   if (!t || t.tagName !== "TEMPLATE") return;
   ev.preventDefault();   // an i inside a <summary> would otherwise toggle the fold behind the sheet
   const html = t.innerHTML.trim();
-  sheet({ title: b.dataset.tip, body: `<div class="tipbody">${/^<p[\s>]/.test(html) ? html : `<p>${html}</p>`}</div>` });
+  sheet({ title: b.dataset.tip, body: `<div class="tipbody">${/^<(p|h4)[\s>]/.test(html) ? html : `<p>${html}</p>`}</div>` });
 });
 export const subtabs = (buttons, small = false) => `<div class="tabrow"><div class="subtabs${small ? " small" : ""}">${buttons}</div></div>`;
 export function cueTabs() {
   document.querySelectorAll(".tabrow").forEach(w => {
     const s = w.querySelector(".subtabs");
     const mark = () => { w.classList.toggle("more-l", s.scrollLeft > 2); w.classList.toggle("more-r", s.scrollLeft + s.clientWidth < s.scrollWidth - 2); };
-    if (!w.dataset.cued) { w.dataset.cued = "1"; s.addEventListener("scroll", mark, { passive: true }); requestAnimationFrame(mark); }
+    if (!w.dataset.cued) {
+      w.dataset.cued = "1"; s.addEventListener("scroll", mark, { passive: true }); requestAnimationFrame(mark);
+      // a strip wider than the phone opens with the tab that is on in view, not scrolled back to its first tab
+      const on = s.querySelector(".on");
+      if (on && on.offsetLeft + on.offsetWidth > s.clientWidth) s.scrollLeft = on.offsetLeft - (s.clientWidth - on.offsetWidth) / 2;
+    }
     mark();
   });
 }

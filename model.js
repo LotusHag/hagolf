@@ -547,12 +547,14 @@ export const PLAY_GROUPS = [
   { key: "team", label: "Team", blurb: "one ball a team", kinds: [
     { key: "scramble", label: "Scramble", blurb: "every team for itself, play the best ball" },
     { key: "scramblematch", label: "Scramble match", blurb: "two teams, hole by hole, no handicap" }] },
-  { key: "games", label: "Games", blurb: "a different way to win", kinds: [] },
+  // behind the sheet's fifth tile, on a sheet of its own: this list can grow without crowding the four above it
+  { key: "more", label: "More ways to play", blurb: "games and every other format", kinds: [
+    { key: "groupmatch", label: "Match play in groups", blurb: "everyone against everyone in their group, net" }] },
 ];
 export const PLAY_KINDS = PLAY_GROUPS.flatMap(g => g.kinds);
 export const kindOf = f => {
   const k = String(f || "stableford");
-  return k.startsWith("scramblematch") ? "scramblematch" : k.startsWith("scramble") ? "scramble" : k.startsWith("match") ? "match" : "stableford";
+  return k.startsWith("scramblematch") ? "scramblematch" : k.startsWith("scramble") ? "scramble" : k === "groupmatch" ? "groupmatch" : k.startsWith("match") ? "match" : "stableford";
 };
 export const isMatchFormat = f => f === "match" || f === "matchpts" || f === "scramblematch" || f === "scramblematchpts";
 export const isTeamFormat = f => String(f || "").startsWith("scramble");

@@ -1,6 +1,6 @@
 // What a pile of rounds says: the field, one player, their rivals, and the nines they walked.
 import * as S from "../store.js";
-import { esc, plural, firstName, ordinal, fmtDate, shortDate, courseBy, h2tip as tipHead, infoBtn, safeCompute, ui, switched, ICONS, TROPHIES } from "../ui.js";
+import { esc, plural, firstName, ordinal, fmtDate, shortDate, courseBy, h2tip as tipHead, infoBtn, safeCompute, ui, switched, ICONS, TROPHIES, figRow } from "../ui.js";
 import { computeLeaving, computeNine, leagueStats, achievements, rivals, SCORE_BUCKETS, fmtToPar, fmtSigned, fix, strokesGained, leagueCards, statReadings, statSummary, fmtPct, RATE_MIN, NO_SCORE, isTeamFormat, isMatchFormat, TABLE_KEYS, majorsStandings, scoreBucket } from "../model.js";
 import { sgWords } from "./extras.js";
 import { H2H_BASES, basisUnit, basisWord, seasonRounds, shownSeason, ELO_BASIS, standingsFor, rankedDay, dayWhere, placeOrdinal, majorName } from "./formats.js";
@@ -40,7 +40,7 @@ export function donut(counts, big, small) {
     <g transform="rotate(-90 70 70)">${total ? arcs : `<circle class="dseg none" cx="70" cy="70" r="${R}" stroke-width="${W}"></circle>`}</g>
     <text class="dbig" x="70" y="70">${esc(big)}</text><text class="dsmall" x="70" y="89">${esc(small)}</text></svg>`;
 }
-function donutKey(counts, per = 0, unit = "round") {
+export function donutKey(counts, per = 0, unit = "round") {
   const total = sumc(counts);
   return `<ul class="dkey">${SCORE_BUCKETS.map((b, k) => `<li class="${counts[k] ? "" : "off"}"><i class="${b.key}"></i><span>${b.label}</span><b class="num">${counts[k]}</b>
     <small>${counts[k] ? `${pct(counts[k], total)}%${per ? ` · ${fix(counts[k] / per)} a ${unit}` : ""}` : "&mdash;"}</small></li>`).join("")}</ul>`;
@@ -162,12 +162,12 @@ function formTable(St) {
       <p><b>Last 3</b> is the average of their last three rounds, which is form rather than record, and <b>trend</b> compares the first half of their rounds with the second half: ${strokes ? "minus means the second half took fewer strokes" : "plus means the second half was better"}.</p>
       <p>Each figure needs rounds behind it: a spread needs ${FORM_MIN}, so a player with one round waits in grey; last 3 needs ${LAST3_MIN} and trend ${TREND_MIN}, and shows a dash until then. Gains needs only one round, so everyone is in it.</p>
       <p>Switch between points, strokes, gains${St.field.statline.any ? " and shots" : ""} above the table. <b>Gains</b> names, for each player, the part of their game where they lose the most to the rest of the field: a skill where the cards keep putts, greens and the like, otherwise a kind of hole. Strokes count only rounds with every hole holed out, so the number of rounds can be smaller, and they are not evened out for the course: a par 70 and a par 72 count as they were played.</p>
-      ${mixed ? `<p>This society plays both nines and eighteens, so every round is put on an eighteen-hole footing first: a nine counts double.${strokes ? "" : " 36 is an eighteen played to the handicap."}</p>` : ""}`)}
+      ${mixed ? `<p>This society plays both nines and eighteens, so every round is put on an eighteen-hole footing first: a nine counts double.${strokes ? "" : " 36 is an eighteen played to the handicap."}</p>` : ""}
+      <p>${mixed ? `${strokes ? "Strokes" : "Points"} per 18 holes. A nine counts double. ` : ""}A player joins from round ${FORM_MIN}; last 3 shows from round ${LAST3_MIN}, trend from round ${TREND_MIN}.</p>`)}
     ${picks}
     <table class="stand xtab"><thead><tr><th>Rounds</th><th>${mixed ? "Avg /18" : "Avg"}</th><th>Spread</th><th>Last 3</th><th>Trend</th></tr></thead>
       ${rows.map(p => { const x = v(p); return xbody(p.name, 5, `<td>${played(p)}</td><td class="acc">${dash(x.avg, fix)}</td>
-        <td>${dash(x.spread, fix)}</td><td>${dash(x.form, fix)}</td><td>${dash(x.trend, fmtSigned)}</td>`); }).join("")}${waiting.map(waitRow).join("")}</table>
-    <p class="muted small" style="margin:6px 4px 0">${mixed ? `${strokes ? "Strokes" : "Points"} per 18 holes. A nine counts double. ` : ""}A player joins from round ${FORM_MIN}; last 3 shows from round ${LAST3_MIN}, trend from round ${TREND_MIN}.</p>`;
+        <td>${dash(x.spread, fix)}</td><td>${dash(x.form, fix)}</td><td>${dash(x.trend, fmtSigned)}</td>`); }).join("")}${waiting.map(waitRow).join("")}</table>`;
 }
 
 // holes of one kind needed on both sides before they are compared, as the Against the field tapes ask
@@ -380,15 +380,16 @@ function playerStats(St, p, nines = "", gid = "", cards = [], only = null, named
       <div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts, p.played, "round")}</div>
       <p class="muted small" style="margin:10px 0 0">${plural(p.holes, "hole")} · ${fmtSigned(p.vspar, 2)} a hole against par</p></div>
     ${one || !society ? "" : `${h2tip("Round by round", `One bar a round, oldest on the left: ${society ? `${esc(first)}'s` : "your"} points ${mixed ? "a hole, because the rounds mix nines and eighteens" : "in each round"}.${society ? " The grey column behind a bar is what everyone else in the society scored that day." : ""} Tap a bar for that card.`)}${formChart(p.rounds)}`}
-    ${form}
-    ${headToHead(fieldBody, fieldTip, want("rivals") ? rivalsBlock(St, p, gid, cards) : null)}` : ""}
-    ${want("core") && p.match ? `${h2tip("Match play", MATCH_TIP)}<div class="card">
+` : ""}
+    ${want("core") || want("habits") ? form : ""}
+    ${want("core") ? headToHead(fieldBody, fieldTip, want("rivals") ? rivalsBlock(St, p, gid, cards) : null) : ""}
+    ${(want("core") || want("match")) && p.match ? `${h2tip("Match play", MATCH_TIP)}<div class="card">
       ${line("Matches", `${p.match.won} won, ${p.match.halved} halved, ${p.match.lost} lost`)}
       ${line("Holes", `${p.match.holesWon} won, ${p.match.holesHalved} halved, ${p.match.holesLost} lost`)}</div>` : ""}
     ${want("sg") ? shotsBody(p.statline, cards, p.id, society ? "the rest of this society" : "everyone you played with", { perRound: !society, bunkers: society }) : ""}
-    ${want("core") ? holeKinds(p, who, society ? null : gainsSelf(St, p, who, mixed)) : ""}
+    ${want("core") || want("holes") ? holeKinds(p, who, society ? null : gainsSelf(St, p, who, mixed)) : ""}
     ${want("nines") ? nines : ""}
-    ${want("core") ? `${h2(society ? `${first} in this society` : "Records", "trophy")}
+    ${want("core") || want("records") ? `${h2(society ? `${first} in this society` : "Records", "trophy")}
     <div class="card"><div class="sleads grid">
       ${p.bestRound ? recFig(p.bestRound, p.bestRound.pts, "points, best round", recSub(p.bestRound)) : ""}
       ${one ? "" : lead(p.worstPts, "points, worst round", `${fix(p.avgPts)} on average`)}
@@ -416,7 +417,8 @@ export function gameBody({ rounds, Ms, St, p }, topic, them = null) {
   if (!p) return `<p class="muted center" style="margin:30px 0">${them ? `${esc(them)} has no finished rounds yet.` : "Finish a round and your numbers start here."}</p>`;
   if (topic === "shots") return `<div class="statsbody">${shotsBody(p.statline, leagueCards(Ms), p.id, "everyone you played with")}</div>`;
   if (topic === "trends") return `<div class="statsbody">${trendsBody(p, St.holes, leagueCards(Ms), them || "you")}</div>`;
-  const parts = { scoring: ["core", "notiles"], nines: ["nines"] }[topic] || ["core", "notiles"];
+  // my own game is also read a part at a time, each part a page of its own under Me
+  const parts = { scoring: ["core", "notiles"], nines: ["nines"], holes: ["holes"], habits: ["habits"], match: ["match"], records: ["records"] }[topic] || ["core", "notiles"];
   const nines = topic === "nines" ? ninesPlayerBlock(rounds, p.id, "You") || `<p class="muted center">No loop walked yet.</p>` : "";
   const body = playerStats(St, p, nines, "", leagueCards(Ms), parts, !!them);
   return `<div class="statsbody">${body.trim() || `<p class="muted center" style="margin:30px 0">Nothing here yet.</p>`}</div>`;
@@ -685,8 +687,46 @@ function honoursOf(g, Ms, members, St = leagueStats(Ms, members)) {
 function honoursDoor(g, Ms, members, St) {
   const recs = honoursOf(g, Ms, members, St);
   const set = good => recs.filter(r => r.booby !== good && r.value !== null).length, of = good => recs.filter(r => r.booby !== good).length;
-  return `<div class="list"><a href="#league/${esc(g.id)}/honours"><span class="lead">${ICONS.trophy}<div><div class="name">Honours board</div>
-    <div class="muted small">${set(true) + set(false) ? `${set(true)} of ${of(true)} honours set, ${set(false)} of ${of(false)} booby prizes handed out` : "Every record still to set"}</div></div></span><span class="chev">›</span></a></div>`;
+  // the trophies on the card are the ones won; a society with none yet shows the first four there are to win
+  const won = recs.filter(r => !r.booby && r.value !== null), shown = (won.length ? won : recs.filter(r => !r.booby)).slice(0, 4);
+  return `<a class="card honrow" href="#league/${esc(g.id)}/honours"><span class="tros">${shown.map(r => TROPHIES[r.key]).join("")}</span><span class="t"><b>Honours board</b>
+    <span>${set(true) + set(false) ? `${set(true)} of ${of(true)} won · ${set(false)} ${set(false) === 1 ? "booby prize" : "booby prizes"} handed out` : "Every record still to win"}</span></span><span class="chev">›</span></a>`;
+}
+
+/** A society's numbers: the ring, the honours, form, who scores what; the rest each on a page of its own (`part`). */
+export function societyNumbers(g, Ms, members, part = "") {
+  const St = leagueStats(Ms, members);
+  if (!St.rounds.length) return `<p class="muted center" style="margin:30px 0">No finished rounds in this society yet.</p>`;
+  const F = St.field, gid = esc(g.id);
+  const recSub = r => `${firstName(r.player)} · ${shortDate(r.date)}`;
+  const who = "everyone in this society together";
+  if (part === "holes" || part === "hardest") { ui.pane.holes = part === "hardest" ? "index" : "par"; return `<div class="statsbody">${holeKinds(F, who)}</div>`; }
+  if (part === "shots") return `<div class="statsbody">${F.statline.any ? shotsBody(F.statline, [], null, "", { perRound: false, bunkers: true }) : `<p class="muted center" style="margin:30px 0">Nobody keeps putts or fairways on this society's cards yet.</p>`}</div>`;
+  if (part === "nines") return `<div class="statsbody">${ninesFieldBlock(g.id, leagueRounds(g.id)) || `<p class="muted center" style="margin:30px 0">No loop walked yet.</p>`}</div>`;
+  if (part === "records") return `<div class="statsbody">${h2("Records", "trophy")}
+    <div class="card"><div class="sleads grid">
+      ${F.bestRound ? recFig(F.bestRound, F.bestRound.pts, "points, best round", recSub(F.bestRound)) : ""}
+      ${F.lowRound ? recFig(F.lowRound, F.lowRound.gross, `best against par, ${fmtToPar(F.lowRound.topar)}`, recSub(F.lowRound)) : ""}
+      ${F.mostBirdies && F.mostBirdies.birdies > 1 ? recFig(F.mostBirdies, F.mostBirdies.birdies, "most birdies in a round", recSub(F.mostBirdies)) : ""}
+      ${F.bounce === null ? "" : lead(`${Math.round(F.bounce * 100)}%`, "bounce back", "par or better after a bogey or worse")}
+    </div></div>${matchTable(St)}</div>`;
+  const over = `${plural(F.holes, "hole")} over ${plural(F.rounds, "round")} on ${plural(F.cards, "day")}`;
+  const pars = Object.entries(F.byPar).filter(([, x]) => x && x.holes >= 6).sort((x, y) => x[1].pts - y[1].pts);
+  const hard = F.bands && F.bands[0] && F.bands[0].holes >= 6 ? F.bands[0] : null;
+  const nines = ninesPlayed(leagueRounds(g.id)).length;
+  return `<div class="statsbody">
+    ${fieldRing(St, `Every hole this society has played: ${over}.`)}
+    ${honoursDoor(g, Ms, members, St)}
+    ${formTable(St)}
+    ${whoScoresWhat(St)}
+    ${h2("More", "chart")}
+    <div class="rows">
+      ${pars.length ? figRow(`#league/${gid}/stats/holes`, "Holes by par", fix(pars[0][1].pts, 2), "pts", `a hole on par ${pars[0][0]}s, the weakest`) : ""}
+      ${hard ? figRow(`#league/${gid}/stats/hardest`, "Hardest holes", fix(hard.pts, 2), "pts", "a hole on the hardest third") : ""}
+      ${F.statline.any ? figRow(`#league/${gid}/stats/shots`, "Shots", "", "", "putts, fairways, greens and the rest") : ""}
+      ${nines ? figRow(`#league/${gid}/stats/nines`, "Nines", nines, "", "every loop walked") : ""}
+      ${figRow(`#league/${gid}/stats/records`, "Records", F.bestRound ? F.bestRound.pts : "", "pts", F.bestRound ? `${firstName(F.bestRound.player)}, best round` : "")}
+    </div></div>`;
 }
 
 /**
@@ -695,17 +735,31 @@ function honoursDoor(g, Ms, members, St) {
  */
 export function honoursPage(g, Ms, members) {
   const tile = rec => {
-    const [title] = HONOURS[rec.key];
+    const [title, , takes] = HONOURS[rec.key];
     const open = rec.value === null;
-    const who = open ? "Not set yet" : rec.also.length === 1 ? `${firstName(rec.name)} & ${firstName(rec.also[0])}`
+    const who = open ? takes : rec.also.length === 1 ? `${firstName(rec.name)} & ${firstName(rec.also[0])}`
       : `${firstName(rec.name)}${rec.also.length ? ` and ${plural(rec.also.length, "other")}` : ""}`;
     return `<button class="htile${open ? " open" : ""}${rec.booby ? " booby" : ""}" data-act="honour" data-k="${rec.key}"><span class="tro">${TROPHIES[rec.key]}</span>
       <b class="num">${open ? "&#8211;" : honourValue(rec.key, rec)}</b><span class="ht">${esc(title)}</span>
       <span class="hw">${esc(who)}${rec.ongoing ? ` <em class="going">going</em>` : ""}</span></button>`;
   };
   const recs = honoursOf(g, Ms, members);
-  const half = booby => `<div class="hboard">${recs.filter(r => r.booby === booby).map(tile).join("")}</div>`;
-  return `${h2tip("Honours", HONOURS_TIP)}${half(false)}${h2tip("Booby prizes", BOOBY_TIP)}${half(true)}`;
+  // what has been won comes first, in rows of three; the next ones to win fill the last row, and the rest wait behind one row
+  const half = booby => {
+    const all = recs.filter(r => r.booby === booby), won = all.filter(r => r.value !== null), open = all.filter(r => r.value === null);
+    const fill = won.length ? (3 - won.length % 3) % 3 : 3;
+    const shown = [...won, ...open.slice(0, fill)], rest = open.slice(fill);
+    return `<div class="hboard">${shown.map(tile).join("")}</div>
+      ${rest.length ? `<div class="rows"><button type="button" class="hrow" data-act="more-honours" data-booby="${booby ? 1 : 0}"><span class="t"><b>${rest.length} more to ${booby ? "dodge" : "win"}</b><span>${esc(rest.map(r => HONOURS[r.key][0].toLowerCase()).join(", "))}</span></span><span class="chev">›</span></button></div>` : ""}`;
+  };
+  return `${h2tip("Honours", HONOURS_TIP, "trophy")}${half(false)}${h2tip("Booby prizes", BOOBY_TIP, "spoon")}${half(true)}`;
+}
+
+/** The records still open, for a sheet: each with what it takes, and its own sheet a tap away. */
+export function honoursRest(g, Ms, members, booby) {
+  const rest = honoursOf(g, Ms, members).filter(r => r.booby === booby && r.value === null);
+  return { title: booby ? "Still to dodge" : "Still to win", body: `<div class="rows sheetrows">${rest.map(r => `<button class="hrow lead" data-sheet="${r.key}"><span class="ricon">${TROPHIES[r.key]}</span>
+    <span class="t"><b>${esc(HONOURS[r.key][0])}</b><span>${esc(HONOURS[r.key][2])}</span></span><span class="chev">›</span></button>`).join("")}</div>`, actions: [{ label: "Close", value: "no" }] };
 }
 
 /**
@@ -740,24 +794,6 @@ export function honourSheet(g, Ms, members, key) {
  * The society's numbers for whoever is picked: everyone, nobody, or any handful taken together, every reading
  * worked out over their holes alone. `chosen` is null for everyone, otherwise a list of player ids.
  */
-export function leagueStatsBody(g, Ms, members, chosen = null) {
-  const St = leagueStats(Ms, members);
-  if (!St.rounds.length) return `<p class="muted center" style="margin:30px 0">No finished rounds in this society yet.</p>`;
-  const ids = chosen ? St.players.map(p => p.id).filter(id => chosen.includes(id)) : St.players.map(p => p.id);
-  const all = ids.length === St.players.length;
-  const chip = (id, label, on) => `<button class="pchip${on ? " on" : ""}" data-act="numwho" data-id="${esc(id)}" aria-pressed="${on}"><span>${esc(label)}</span></button>`;
-  const picks = `<div class="chips-wrap scroll whochips">${chip("", "Everyone", all)}${[...St.players].sort((a, b) => a.name.localeCompare(b.name))
-    .map(p => chip(p.id, p.name, !all && ids.includes(p.id))).join("")}</div>`;
-  // the honours board is always the whole society, whoever is picked, so its door sits above the picker
-  const board = honoursDoor(g, Ms, members, St);
-  if (!ids.length) return `${board}${picks}<p class="muted center" style="margin:30px 0">Tap Everyone, or the players you want to see.</p>`;
-  if (all) return `${board}${picks}<div class="statsbody">${fieldStats(St, ninesFieldBlock(g.id, leagueRounds(g.id)))}</div>`;
-  const names = St.players.filter(p => ids.includes(p.id)).map(p => p.name);
-  const who = names.length > 3 ? `these ${names.length} players` : namesList(names);
-  const said = names.length > 4 ? `${names.length} players, taken together` : names.length > 1 ? `${namesList(names.map(firstName))}, taken together` : "";
-  return `${board}${picks}${said ? `<p class="muted small whosaid">${said}</p>` : ""}
-    <div class="statsbody">${fieldStats(leagueStats(Ms, ids), ninesFieldBlock(g.id, leagueRounds(g.id), new Set(ids)), who)}</div>`;
-}
 
 // ---------------------------------------------------------------- a society of majors
 // A handful of days a year and a field that changes every time: the numbers are the majors themselves, who has won

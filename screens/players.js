@@ -7,7 +7,7 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
 import * as Mo from "../model.js";
-import { page, bind, esc, go, ui, toast, plural, firstName, courseBy, noCourse, parseHI, hiOk, confirmSheet, promptSheet, sheet, teeColor, shareLink, qrHtml, fmtDate, avatar, roundName, roundWhere } from "../ui.js";
+import { page, bind, esc, go, ui, toast, plural, firstName, courseBy, noCourse, parseHI, hiOk, confirmSheet, promptSheet, sheet, teeColor, shareLink, qrHtml, fmtDate, avatar, roundName, roundWhere, iconBtn, ICONS } from "../ui.js";
 import { handicapFor, scratchFor, fmtHcp, fmtIndex } from "../model.js";
 import { brandField } from "./partner.js";
 import { formatLabel } from "./home.js";
@@ -16,15 +16,6 @@ import { runsIt } from "./league.js";
 import { runsCard, runsEventCard, fixtureCard, lockedCard } from "./event.js";
 import { teeFor } from "../flights.js";
 
-/**
- * Giving up on a round: it is thrown away everywhere, so only whoever runs the card is offered it. A golfer on
- * somebody else's card hands a wrong seat back instead.
- */
-export function dropBtn(r) {
-  // a card kept when its event was called off stays: the server refuses its delete
-  if (!runsCard(r) || fixtureCard(r) || r.keptFrom) return "";
-  return `<p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop-round" data-rid="${r.id}">${r.status === "done" ? "Delete this round" : "Discard this round"}</button></p>`;
-}
 
 // no question first: Undo is right there, and Recently deleted at the foot of Stats › Rounds brings it back for 30 days after that
 export function dropRound(rid) {
@@ -211,16 +202,17 @@ export function players(rid, only = 0, keep = false) {
     : people.length > 0;
   const bar = !people.length ? `<button class="btn" disabled>Add players to start</button>`
     : r.status === "done" ? `<a class="btn primary" href="#review/${rid}">Back to the card ›</a>`
-    : `<button class="btn primary big" data-act="tee-off" ${ready ? "" : "disabled"}>${r.status === "setup" ? "Tee off" : "Back to scoring ›"}</button>`;
+    : `<button class="btn primary" data-act="tee-off" ${ready ? "" : "disabled"}>${r.status === "setup" ? "Tee off" : "Back to scoring ›"}</button>`;
+  // giving the round up lives under the menu, not on the page
+  const drops = runsCard(r) && !fixtureCard(r) && !r.keptFrom;
   page(g ? `Group ${g}` : "Who's playing?", g ? `
     <p class="muted small">${guest ? "Check everyone is here, then tee off." : "Check everyone's index and tee, then tee off."}</p>
     ${rows || `<p class="muted center small">Nobody in this group.</p>`}`
     : `
     <div class="optbox">${where}${fixtureCard(r) ? `<p>${esc(opts)}</p>` : `<button data-act="options"><span>${esc(opts)}</span><span class="chev">›</span></button>`}</div>
     ${rows || `<p class="muted center small">Nobody yet.</p>`}
-    ${(r.eventId && !runsEventCard(r)) || fixtureCard(r) ? "" : `<div class="btnrow"><button class="btn" data-act="add">+ Add player</button>${runsEventCard(r) ? `<button class="btn" data-act="invite">Invite to this card</button>` : ""}</div>`}
-    ${dropBtn(r)}`,
-  { back: r.status === "done" ? `#review/${rid}` : r.event ? `#event/${rid}` : "#home", bar, keepScroll: keep, bell: false });
+    ${(r.eventId && !runsEventCard(r)) || fixtureCard(r) ? "" : `<div class="btnrow stack"><button class="btn" data-act="add">+ Add player</button>${runsEventCard(r) ? `<button class="btn" data-act="invite">${ICONS.friend} Invite to this card</button>` : ""}</div>`}`,
+  { back: r.status === "done" ? `#review/${rid}` : r.event ? `#event/${rid}` : "#home", bar, keepScroll: keep, bell: false, actions: drops && !g ? iconBtn("menu", "more", "More") : "" });
 
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
@@ -235,6 +227,11 @@ export function players(rid, only = 0, keep = false) {
       return go(`#score/${r.id}/${S.holeOf(r)}`);
     }
     if (act === "drop-round") return dropRound(rid);
+    if (act === "menu") {
+      const v = await sheet({ title: roundName(r), body: `<div class="list"><button data-sheet="drop"><span class="lead">${ICONS.x}<div><div class="name">${r.status === "done" ? "Delete this round" : "Discard this round"}</div><div class="muted small">Everywhere · Undo is there for a moment</div></div></span></button></div>`, actions: [{ label: "Cancel", value: "no" }] });
+      if (v === "drop") dropRound(rid);
+      return;
+    }
     if (act === "course") return go(`#new/swap/${rid}`);
     // a society fixture's format, name and day are the fixture's, set on the society's site
     if (act === "options") { if (!fixtureCard(r)) await optionsSheet(r, c); return players(rid, only, true); }

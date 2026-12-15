@@ -152,7 +152,7 @@ async function boardSheet(r, c) {
 }
 
 /** Every player a row, every hole a box, the total at the far right; rows in the order of the board. */
-function holeGrid(r, c, list, onStrokes, hidePts = false) {
+export function holeGrid(r, c, list, onStrokes, hidePts = false) {
   const seats = new Map(S.scoringSeats(r).map(e => [e.playerId, e]));
   const holes = c.par.map((_, h) => h);
   const head = `<tr class="hghead"><th class="hgname">Hole</th>${holes.map(h => `<th>${c.first_hole + h}</th>`).join("")}<th class="hgtot">Tot</th></tr>

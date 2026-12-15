@@ -306,11 +306,24 @@ export function home() {
  */
 export async function formatSheet() {
   const on = kindOf(offeredFormat(S.state.settings.lastFormat));
-  const v = await sheet({ title: "How are you playing?", body: `${PLAY_GROUPS.filter(g => g.kinds.length).map(g => `<p class="pickline">${esc(g.label)}</p>
+  const more = PLAY_GROUPS.find(g => g.key === "more");
+  const v = await sheet({ title: "How are you playing?", body: `${PLAY_GROUPS.filter(g => g.kinds.length && g !== more).map(g => `<p class="pickline">${esc(g.label)}</p>
     <div class="fmtgrid">${g.kinds.map(k => `<button class="fmttile ${k.key === on ? "on" : ""}" data-sheet="${k.key}"><b>${esc(k.label)}</b><small>${esc(k.blurb)}</small></button>`).join("")}</div>`).join("")}
+    <div class="fmtgrid rows"><button class="fmttile ${more.kinds.some(k => k.key === on) ? "on" : ""}" data-sheet="more"><b>More</b><small>${esc(more.blurb)}</small></button></div>
     <p class="center"><a class="linkish" href="#scan" data-sheet="scan">Scan a paper card instead ›</a></p>` });
   if (!v) return;
   if (v === "scan") return go("#scan");
+  if (v === "more") return moreSheet();
+  S.setSetting("lastFormat", v);
+  ui.eventFor = null;
+  go(`#new`);
+}
+
+/** The fifth tile: every other way of playing, one tile a row, as many as the list holds. */
+async function moreSheet() {
+  const on = kindOf(offeredFormat(S.state.settings.lastFormat)), more = PLAY_GROUPS.find(g => g.key === "more");
+  const v = await sheet({ title: more.label, body: `<div class="fmtgrid rows">${more.kinds.map(k => `<button class="fmttile ${k.key === on ? "on" : ""}" data-sheet="${k.key}"><b>${esc(k.label)}</b><small>${esc(k.blurb)}</small></button>`).join("")}</div>` });
+  if (!v) return;
   S.setSetting("lastFormat", v);
   ui.eventFor = null;
   go(`#new`);
