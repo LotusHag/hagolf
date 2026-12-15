@@ -5,7 +5,7 @@ import * as A from "../auth.js";
 import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, emptyState, ordinal, sheet, formSheet, confirmSheet, figRow, plainTips } from "../ui.js";
 import { condWords, unitsSwitch, freshSession } from "./range.js";
 import { computeLeaving, fix, STAT_SWITCHES, matchWith } from "../model.js";
-import { myGame, gameBody, donut, donutKey, pct, parOrBetter, ninesPlayed } from "./stats.js";
+import { myGame, gameBody, playerRing, numberRows } from "./stats.js";
 import { nineName } from "./play.js";
 import { dayBlock, nowCard, formatLabel } from "./home.js";
 import { sendMine } from "../images.js";
@@ -18,33 +18,12 @@ const PAGES = { trends: "Index and trends", holes: "Holes by par", hardest: "Har
 const FORMER = { extras: "shots", sg: "shots", h2h: "scoring" };
 
 /** How my holes go: the ring, its key, and one line of figures under it. */
-function ring(p) {
-  return `<div class="card statcard"><div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts, p.played, "round")}</div>
-    <p class="muted small statfoot">${plural(p.holes, "hole")} · ${plural(p.played, "round")} · ${fix(p.avgPts)} pts a round</p></div>`;
-}
-
-/** One row a topic, each with a figure of its own, opening that topic's page. */
-function numberRows(p, rounds) {
+/** My numbers as rows, each a page under Me: with my index on top, my rounds, and where to keep putts and fairways. */
+function myRows(p, rounds) {
   const a = A.account();
   const hi = a && a.hi !== null && a.hi !== undefined ? Number(a.hi) : null;
-  const pars = Object.entries(p.byPar).filter(([, x]) => x && x.holes >= 6).sort((x, y) => x[1].pts - y[1].pts);
-  const hard = p.bands && p.bands[0] && p.bands[0].holes >= 6 ? p.bands[0] : null;
-  const nines = ninesPlayed(rounds, p.id).filter(n => n.bestPts !== null).sort((x, y) => y.bestPts - x.bestPts);
-  const x = p.statline, kept = x && x.any;
   const last = rounds.map(r => r.date).filter(Boolean).sort().pop();
-  const row = (k, title, fig, unit = "", sub = "") => figRow(`#stats/t/${k}`, title, fig, unit, sub);
-  return `<div class="rows">
-    ${hi !== null ? row("trends", "Index", fix(hi), "", "how your game has moved") : ""}
-    ${pars.length ? row("holes", "Holes by par", fix(pars[0][1].pts, 2), "pts", `a hole on par ${pars[0][0]}s, your weakest`) : ""}
-    ${hard ? row("hardest", "Hardest holes", fix(hard.pts, 2), "pts", "a hole on the hardest third") : ""}
-    ${nines.length ? row("nines", "Nines", nines[0].bestPts, "pts", `best, ${nineName(nines[0].slug)}`) : ""}
-    ${kept ? row("shots", "Shots", x.putts ? fix(x.putts.per18, 1) : x.gir ? `${Math.round(x.gir.pct * 100)}%` : `${Math.round(x.fairway.pct * 100)}%`, "", x.putts ? "putts a round" : x.gir ? "greens in regulation" : "fairways hit")
-      : figRow("#me/keep", "Shots", "", "", "keep putts and fairways on your card")}
-    ${row("habits", "Habits", p.bounce === null ? `±${fix(p.consistency)}` : `${Math.round(p.bounce * 100)}%`, "", p.bounce === null ? "points either side of your average" : "bounce back after a bad hole")}
-    ${p.match ? row("match", "Match play", `${p.match.won}–${p.match.halved}–${p.match.lost}`, "", "won, halved, lost") : ""}
-    ${figRow("#stats/rounds", "Rounds", p.played, "", last ? `last ${shortDate(last)}` : "")}
-    ${p.bestRound ? row("records", "Records", p.bestRound.pts, "pts", "your best round") : ""}
-  </div>`;
+  return numberRows(p, rounds, k => `#stats/t/${k}`, { index: hi, roundsRow: ["#stats/rounds", "Rounds", last ? `last ${shortDate(last)}` : ""], keep: "#me/keep" });
 }
 
 /** The rounds of mine these numbers leave out, and why: a round played with no index is not silently missing. `none`: nothing is counted yet. */
@@ -67,8 +46,8 @@ export function stats(view, topic) {
   const game = myGame(), { p } = game;
   page("Me", `
     ${meHead()}
-    ${p ? `<h2>${ICONS.habits}How your holes go</h2>${ring(p)}
-      <h2>${ICONS.chart}Your numbers</h2>${numberRows(p, game.rounds)}
+    ${p ? `<h2>${ICONS.habits}How your holes go</h2>${playerRing(p)}
+      <h2>${ICONS.chart}Your numbers</h2>${myRows(p, game.rounds)}
       <div class="rows foot"><button class="hrow" data-act="send-mine"><span class="t"><b>Send your season</b><span>One image: your form, your best, how your holes go</span></span><span class="chev">›</span></button></div>`
       : missedLine(game, true) ? emptyState("chart", "No numbers yet") : emptyState("chart", "No numbers yet", "Play a round, or scan an old card, and they start here.")}
     ${missedLine(game, !p)}`,

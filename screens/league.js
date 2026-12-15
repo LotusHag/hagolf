@@ -980,7 +980,7 @@ function vsView(C, a, b, part = "") {
 }
 
 // ---------------------------------------------------------------- the field's numbers
-const NUMBER_PAGES = { holes: "Holes by par", hardest: "Hardest holes", shots: "Shots", nines: "Nines", records: "Records" };
+const NUMBER_PAGES = { holes: "Holes by par", hardest: "Hardest holes", shots: "Shots", nines: "Nines", habits: "Habits", match: "Match play", records: "Records" };
 function statsView(C, keep = false, part = "") {
   ui.statsWho[C.gid] = "";
   const majors = isMajors(C.g);
@@ -988,7 +988,7 @@ function statsView(C, keep = false, part = "") {
   if (!NUMBER_PAGES[part]) part = "";
   const filter = majors || part ? "" : `<div class="filter"><button data-act="numall" class="${who ? "" : "on"}" aria-pressed="${!who}">Everyone</button><button data-act="numone" class="${who ? "on" : ""}" aria-pressed="${!!who}">${who ? esc(firstName(saidIn(C, who))) : "One player"}</button></div>`;
   const body = majors ? majorsStatsBody(C.g, C.Ms, C.members)
-    : who ? leaguePlayerBody(C.g, C.Ms, C.members, who) || `<p class="muted small center" style="margin:30px 0">No handicap index on these cards, so ${esc(firstName(saidIn(C, who)))} counts only in the tables played without a handicap.</p>`
+    : who ? `${part ? `<p class="subline">${esc(saidIn(C, who))} · ${esc(C.g.name)}</p>` : ""}${leaguePlayerBody(C.g, C.Ms, C.members, who, part) || `<p class="muted small center" style="margin:30px 0">No handicap index on these cards, so ${esc(firstName(saidIn(C, who)))} counts only in the tables played without a handicap.</p>`}`
     : societyNumbers(C.g, C.Ms, C.members, part);
   shell(C.g, part ? NUMBER_PAGES[part] : C.g.name, `${filter}${plainTips(body)}`, { back: part ? `#league/${C.gid}/stats` : "#leagues", runs: C.runs, keepScroll: keep, seg: part ? null : "stats" });
   bind(async ev => {

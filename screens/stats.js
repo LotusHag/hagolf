@@ -1024,9 +1024,53 @@ export function h2hParts(Ms, H, a, b, A_, B_, basis) {
 }
 
 /** One player's season in this league, for their own screen. */
-export function leaguePlayerBody(g, Ms, members, pid) {
+/** A golfer's donut with its key, and the holes, rounds and points a round under it. */
+export function playerRing(p) {
+  return `<div class="card statcard"><div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts, p.played, "round")}</div>
+    <p class="muted small statfoot">${plural(p.holes, "hole")} · ${plural(p.played, "round")} · ${fix(p.avgPts)} pts a round</p></div>`;
+}
+
+/**
+ * One row a topic of a golfer's game, each with a figure of its own, opening that topic's page at `link(topic)`.
+ * `index` adds the Index row (mine, under Me); `rounds` is [href, title, sub] for the row of their rounds; `keep`
+ * is where to go to keep putts and fairways, offered on my own game only.
+ */
+export function numberRows(p, rounds, link, { index = null, roundsRow = null, keep = null } = {}) {
+  const pars = Object.entries(p.byPar).filter(([, x]) => x && x.holes >= 6).sort((x, y) => x[1].pts - y[1].pts);
+  const hard = p.bands && p.bands[0] && p.bands[0].holes >= 6 ? p.bands[0] : null;
+  const nines = ninesPlayed(rounds, p.id).filter(n => n.bestPts !== null).sort((x, y) => y.bestPts - x.bestPts);
+  const x = p.statline, kept = x && x.any;
+  const row = (k, title, fig, unit = "", sub = "") => figRow(link(k), title, fig, unit, sub);
+  return `<div class="rows">
+    ${index !== null ? row("trends", "Index", fix(index), "", "how your game has moved") : ""}
+    ${pars.length ? row("holes", "Holes by par", fix(pars[0][1].pts, 2), "pts", `a hole on par ${pars[0][0]}s, the weakest`) : ""}
+    ${hard ? row("hardest", "Hardest holes", fix(hard.pts, 2), "pts", "a hole on the hardest third") : ""}
+    ${nines.length ? row("nines", "Nines", nines[0].bestPts, "pts", `best, ${nineName(nines[0].slug)}`) : ""}
+    ${kept ? row("shots", "Shots", x.putts ? fix(x.putts.per18, 1) : x.gir ? `${Math.round(x.gir.pct * 100)}%` : `${Math.round(x.fairway.pct * 100)}%`, "", x.putts ? "putts a round" : x.gir ? "greens in regulation" : "fairways hit")
+      : keep ? figRow(keep, "Shots", "", "", "keep putts and fairways on your card") : ""}
+    ${row("habits", "Habits", p.bounce === null ? `±${fix(p.consistency)}` : `${Math.round(p.bounce * 100)}%`, "", p.bounce === null ? "points either side of the average" : "bounce back after a bad hole")}
+    ${p.match ? row("match", "Match play", `${p.match.won}–${p.match.halved}–${p.match.lost}`, "", "won, halved, lost") : ""}
+    ${roundsRow ? figRow(roundsRow[0], roundsRow[1], p.played, "", roundsRow[2]) : ""}
+    ${p.bestRound ? row("records", "Records", p.bestRound.pts, "pts", "best round") : ""}
+  </div>`;
+}
+
+/**
+ * One member's numbers in a society, on the same pattern as everyone's: the donut, then More rows into a page a
+ * topic (`part`: holes, hardest, nines, shots, habits, match, records), each read off this society's cards alone.
+ */
+export function leaguePlayerBody(g, Ms, members, pid, part = "") {
   const St = leagueStats(Ms, members);
   const p = St.players.find(x => x.id === pid);
   if (!p) return "";
-  return `<div class="statsbody">${playerStats(St, p, ninesPlayerBlock(leagueRounds(g.id), p.id, firstName(p.name)), g.id, leagueCards(Ms))}</div>`;
+  const gid = esc(g.id), first = firstName(p.name), rounds = leagueRounds(g.id), cards = leagueCards(Ms);
+  const empty = `<p class="muted center" style="margin:30px 0">Nothing here yet.</p>`;
+  if (part === "holes" || part === "hardest") { ui.pane.holes = part === "hardest" ? "index" : "par"; return `<div class="statsbody">${playerStats(St, p, "", g.id, cards, ["holes"], true).trim() || empty}</div>`; }
+  if (part === "shots") return `<div class="statsbody">${p.statline.any ? shotsBody(p.statline, cards, p.id, "everyone in this society") : empty}</div>`;
+  if (part === "nines") return `<div class="statsbody">${ninesPlayerBlock(rounds, p.id, first) || `<p class="muted center" style="margin:30px 0">No loop walked yet.</p>`}</div>`;
+  if (part) return `<div class="statsbody">${playerStats(St, p, "", g.id, cards, [part], true).trim() || empty}</div>`;
+  return `<div class="statsbody">
+    ${playerRing(p)}
+    ${h2("More", "chart")}
+    ${numberRows(p, rounds, k => `#league/${gid}/stats/${k}`, { roundsRow: [`#league/${gid}/p/${esc(p.id)}`, "Days", "in this society"] })}</div>`;
 }
