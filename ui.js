@@ -168,11 +168,13 @@ const ONCE = /^#(add|join|you|j|signin|redeem|newevent)\//;
 const SEGS = ["days", "stats", "vs", "members"];
 /** Screens that are one place seen different ways: the holes and check of a card, the stats tabs, a society's parts. */
 function placeOf(h) {
-  const [n, a, b] = h.slice(1).split("/");
+  const [n, a, b, c, , e] = h.slice(1).split("/");
   if (n === "score" || n === "review") return `card/${a}`;
   if ((n === "stats" || n === "me") && !a) return "stats";   // #stats is Me; a number's page and the rounds are screens of their own under it
   if (n === "league" && b === "table") return `league/${a}/table`;
-  if (n === "league" && a && (!b || SEGS.includes(b))) return `league/${a}`;
+  // a society's tabs are one place: the board, a tab, or a head-to-head pair; a page under a tab (Numbers' holes
+  // by par, a pair's records) is a screen of its own, so back from it lands on the tab
+  if (n === "league" && a && (!b || (SEGS.includes(b) && !c) || (b === "vs" && !e))) return `league/${a}`;
   return null;
 }
 // A screen that sends you on before it has drawn anything is not a place: it gives its entry to where it sends you,
