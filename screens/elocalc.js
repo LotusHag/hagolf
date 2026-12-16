@@ -72,13 +72,14 @@ function slides(W, me, nameOf) {
       <div class="es-pair"><span>${me} ${sl(rS, "", rt(o.c.rating))}</span><span>${them} ${sl(rS, "", rt(o.rating))}</span></div>
       <div class="eln">E = 1 ÷ (1 + 10<sup>(${sl(eS, "theirs", rt(o.rating))} − ${sl(eS, "yours", rt(o.c.rating))}) ÷ ${ELO.scale}</sup>) = ${sl(eS, "E", o.E.toFixed(2), " sl-ans")}</div>
       <div class="es-big">${sl(pS, "", fav ? `${fav} was expected to win, ${p}%` : "An even game, 50%", " es-txt")}</div>
-      <div class="eln">${sl(wS, "", `A win was worth 1 − ${o.E.toFixed(2)} = <b>${sgn(1 - o.E, 2)}</b> for ${me}, a loss ${sgn(-o.E, 2)}`, " es-txt")}</div>`;
+      <div class="eln">${sl(wS, "", `A win was worth 1 − ${o.E.toFixed(2)} = <b>${sgn(1 - o.E, 2)}</b> for ${me}, a loss −${o.E.toFixed(2)} × ${frac(ELO.loss)} = ${sgn(-o.E * ELO.loss, 2)}`, " es-txt")}</div>`;
   });
 
   for (const g of o.games) {
     slide(NAMES[g.b] || g.b, () => {
       const leans = g.d !== null && Math.abs(g.f - 1) > 0.005;
-      const rS = step(), mS = step(), lS = leans ? step() : 0, wS = g.w !== 1 ? step() : 0, fS = step(), vS = step();
+      const cost = g.L !== undefined && g.L !== 1;
+      const rS = step(), mS = step(), lS = leans ? step() : 0, wS = g.w !== 1 ? step() : 0, cS = cost ? step() : 0, fS = step(), vS = step();
       const d = g.d === null ? null : Math.abs(g.d), raw = d === null ? 1 : Math.log(1 + 3 * d / g.t) / Math.log(4);
       const unit = UNITS[g.b] || "";
       return `<p class="es-lead">${verdict(g, me, them)}</p>
@@ -89,8 +90,9 @@ function slides(W, me, nameOf) {
           ${leans ? `<div>× ${sl(lS, "", frac(g.f))} = <b>${sl(lS, "", frac(g.M))}</b> <small>${g.f < 1 ? "the favourite won, so it counts a little less" : "the underdog won, so it counts a little more"}</small></div>` : ""}
           ${wS ? `<div><b>w</b> = ${sl(wS, "w", frac(g.w))} <small>its share of the game</small></div>` : ""}
           <div><b>E</b> = ${o.E.toFixed(2)} <small>from the slide before</small></div>
+          ${cS ? `<div><b>L</b> = ${sl(cS, "L", frac(g.L))} <small>it cost ${me} points, so ${frac(g.L)} of it counts</small></div>` : ""}
         </div>
-        <p class="elof">${g.w !== 1 ? `${sl(fS, "w", frac(g.w))} × ` : ""}${sl(fS, "M", frac(g.M))} × (${sl(fS, "R", R(g.s))} − ${sl(fS, "E", o.E.toFixed(2))}) = ${sl(vS, "", sgn(g.v, 3), " sl-ans")}</p>`;
+        <p class="elof">${g.w !== 1 ? `${sl(fS, "w", frac(g.w))} × ` : ""}${sl(fS, "M", frac(g.M))} × ${cS ? `${sl(fS, "L", frac(g.L))} × ` : ""}(${sl(fS, "R", R(g.s))} − ${sl(fS, "E", o.E.toFixed(2))}) = ${sl(vS, "", sgn(g.v, 3), " sl-ans")}</p>`;
     });
   }
 
