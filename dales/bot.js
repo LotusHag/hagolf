@@ -30,12 +30,16 @@ function gauss(rng, sd) {
   return idiv(s * sd, 1155);
 }
 
-const LIE_COST = [800, 250, 0, 0, 0, 450, 1000];
+// by surface code; every code needs one, or a ranking compares NaN and each JS engine sorts it its own way. A cart path
+// (engine 6) costs a little more than the rough it drops into: where its kick leaves the ball is anyone's guess
+const LIE_COST = [800, 250, 0, 0, 0, 450, 1000, 1000, 0, 300];
 
 // strokes still to play from a lie and a distance, in thousandths: only for ranking one plan against another
 function expect(lie, dmm, perM = 5) {
   const d = idiv(dmm, M);
   if (lie === E.GREEN) return d < 1 ? 1050 : d < 3 ? 1350 : d < 8 ? 1750 : d < 15 ? 1950 : 2150;
+  // from engine 6 the fringe: a putt that has to run through a little slower grass first
+  if (lie === E.FRINGE) return 100 + expect(E.GREEN, dmm);
   return 2300 + d * perM + LIE_COST[lie];
 }
 
@@ -117,7 +121,9 @@ function puttOn(seen, st) {
   const want = [pin[0] + idiv((pin[0] - ball[0]) * 400, d), pin[1] + idiv((pin[1] - ball[1]) * 400, d)];
   let aimPt = want, shot = null;
   for (let i = 0; i < PUTT_TRIES; i++) {
-    shot = [E.PUTTER, angleOf(aimPt[0] - ball[0], aimPt[1] - ball[1]), Math.max(1, Math.min(1000, idiv(dist(ball, aimPt) * 1000, range))), 0];
+    // off the green (engine 6) the length the green would make of it
+    const len = st.lie === E.GREEN ? dist(ball, aimPt) : E.puttLength(seen, st.x, st.y, aimPt[0] * M, aimPt[1] * M);
+    shot = [E.PUTTER, angleOf(aimPt[0] - ball[0], aimPt[1] - ball[1]), Math.max(1, Math.min(1000, idiv(len * 1000, range))), 0];
     const next = E.step(seen, st, shot), ex = want[0] - idiv(next.x, M), ey = want[1] - idiv(next.y, M);
     if (next.holed || ex * ex + ey * ey < 150 * 150) break;
     aimPt = [aimPt[0] + ex, aimPt[1] + ey];
@@ -163,7 +169,7 @@ function spread(seen, st, [club, aim, power, spin], center, bound) {
 
 // the shot this player means to hit, before their own error
 function plan(seen, pts, st) {
-  if (st.lie === E.GREEN) return puttAt(seen, st);
+  if (st.lie === E.GREEN || st.lie === E.FRINGE) return puttAt(seen, st);
   const ball = mmOf([st.x, st.y]), pin = mmOf(seen.pin), toPin = dist(ball, pin), cands = [], clubs = E.clubsFor(seen, st).filter(c => c !== E.PUTTER);
   for (const club of clubs) {
     const full = E.carryOf(seen, st, club, 1000), short = seen.lays && club !== clubs.at(-1) ? idiv(full * LAY_MIN, 1000) : 3000;

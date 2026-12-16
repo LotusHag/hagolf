@@ -8,8 +8,11 @@ import * as F from "./feel.js";
 import { haptic, hapticSuccess } from "../native.js";
 
 const THREE = window.THREE;
-const SURF = ["off", "rough", "fairway", "tee", "green", "sand", "water", "sea"];
-const LIE = { rough: "Rough", fairway: "Fairway", tee: "Tee", green: "Green", sand: "Bunker", water: "Water", sea: "The sea" };
+const SURF = ["off", "rough", "fairway", "tee", "green", "sand", "water", "sea", "fringe", "path"];
+const LIE = { rough: "Rough", fairway: "Fairway", tee: "Tee", green: "Green", sand: "Bunker", water: "Water", sea: "The sea", fringe: "Fringe", path: "Cart path" };
+// a cart path's surface by place (engine 6): pale concrete in the sun, tarmac in the park
+const PATH_LOOK = { desert: "#d8cdb5", palms: "#cdc6b2", park: "#8e8b84" };
+const pathColour = h => PATH_LOOK[h.env.id] || "#a9a497";
 const OFF_NAME = { floor: "Woods floor", heather: "Heather", hardpan: "Hardpan", marram: "Marram", snow: "Snow", jungle: "Jungle", mulch: "Mulch", scree: "Scree", reeds: "Reeds", "out of bounds": "Out of bounds" };
 const lieName = s => s === E.OFF ? OFF_NAME[hole.lies[E.OFF].name] || "Rough" : s === E.SAND && dressOf(hole).sand || LIE[SURF[s]] || "Rough";
 const CLUB = ["Driver", "Iron", "Wedge", "Putter"];
@@ -239,15 +242,17 @@ function paintGround(g, h, hts = null) {
     lobes(1.3, D.pools[3]); lobes(1, D.pools[1]); lobes(0.5, "rgba(36,46,20,.2)");
   }
 
+  const fringed = h.layers.some(l => l.s === E.FRINGE);
   for (const l of [...h.layers].reverse()) {
     const nm = SURF[l.s];
     // the water is painted softer below, from waterLook
     if (nm === "water") continue;
-    if (nm === "green" || nm === "tee") { g.strokeStyle = c.fairway; g.lineWidth = 2600; g.lineJoin = "round"; poly(l.pts); g.stroke(); }
+    // from engine 6 the fringe is a layer of its own, painted in place of this collar
+    if ((nm === "green" && !fringed) || nm === "tee") { g.strokeStyle = c.fairway; g.lineWidth = 2600; g.lineJoin = "round"; poly(l.pts); g.stroke(); }
     // under the sea the ground drops away as a cliff: rock, with a band of it along the top
     if (nm === "sea") { g.fillStyle = g.strokeStyle = c.rock; g.lineWidth = 4500; g.lineJoin = "round"; poly(l.pts); g.fill(); g.stroke(); continue; }
     // a tee is mown between the fairway and the green, its corners rounded off
-    g.fillStyle = nm === "tee" ? mixCss(c.fairway, c.green, 0.35) : c[nm] || c.fairway;
+    g.fillStyle = nm === "tee" ? mixCss(c.fairway, c.green, 0.35) : nm === "fringe" ? mixCss(c.fairway, c.green, 0.55) : nm === "path" ? pathColour(h) : c[nm] || c.fairway;
     if (nm === "tee") roundedOn(g, l.pts, 2200); else poly(l.pts);
     g.fill();
     g.save(); poly(l.pts); g.clip();
@@ -266,6 +271,7 @@ function paintGround(g, h, hts = null) {
     }
     g.restore();
     if (nm === "sand") { g.strokeStyle = "rgba(90,70,30,.35)"; g.lineWidth = 450; poly(l.pts); g.stroke(); }
+    if (nm === "path") { g.strokeStyle = "rgba(60,55,45,.3)"; g.lineWidth = 180; poly(l.pts); g.stroke(); }
   }
   paintWater(g, c, D);
   // past the sea's last rows the coast runs on to the hole's edge: rock, banded along its top like the sea's own
@@ -1484,14 +1490,17 @@ function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!hole) return;
   const putView = aiming() && putting(), drifting = !!(flow && putView && mode === "play" && !st.holed);
-  if (!(now < awake || flight || fly || goal || swing || ripple.visible || drifting || fieldMoving())) { drewAt = 0; return; }
+  if (!(now < awake || flight || fly || goal || swing || ringsLive() || drifting || fieldMoving())) { drewAt = 0; return; }
   clock += dt;
   if (fly) stepFly(now);
   if (flight) stepFlight(now, dt);
-  stepRipple(now);
-  if (swing) stepSwing(now);
+  stepRings(now);
+  if (swing) { if (swing.prev) swing.vsync = Math.min(swing.vsync, Math.max(4, now - swing.prev)); swing.prev = now; stepSwing(now); }
   if (mode === "field") stepField(now);
-  stepPuffs(now); stepTrail(now);
+  stepBursts(now); stepTrail(now); stepFlash(now);
+  // a full swing on a still hole: only the meter moves, so the 3D frame is left as it was and the needle keeps the
+  // screen's own pace, however slowly this phone draws the hole
+  if (swing && !swing.putt && sceneStill()) { shown(swing); return; }
   if (goal) {
     const k = reduce ? 1 : 1 - Math.exp(-dt * goal.rate);
     camPos.lerp(goal.pos, k); camLook.lerp(goal.look, k);
@@ -1513,6 +1522,7 @@ function loop(now) {
     camera.position.copy(camPos);
     const ko = kickOffset(now); if (ko) camera.position.add(ko);
     camera.lookAt(camLook);
+    stepPunch(now);
     const f = flight ? ballAt : camLook;
     shadowOver((camera.position.x + f.x) / 2, (camera.position.z + f.z) / 2, putView ? 40 : 120);
   }
@@ -1541,6 +1551,7 @@ function loop(now) {
   if (ballShade.visible) { ballShade.position.set(ballAt.x, ballAt.y + under + onDrawn(ballAt.x, -ballAt.z), ballAt.z); ballShade.scale.setScalar(R * 3 * s); }
   hudWind(); if (mapOn) drawMini();
   renderer.render(scene, camera);
+  if (swing) shown(swing);
   if (probe) timeFrame(now);
 }
 
@@ -1556,9 +1567,10 @@ function stepFlight(now, dt) {
   const f = flight, i = clamp(Math.floor((now - f.t0) / 1000 * 75), 0, f.n - 1), a = f.arr, end = i >= f.n - 1;
   ballAt.set(a[i * 3], a[i * 3 + 1] + (f.hop[i] || 0), a[i * 3 + 2]);
   if (trail) trail.mesh.geometry.setDrawRange(0, Math.min(trail.segs, Math.floor(i / trail.step)) * 6);
+  stepStreak(f, i);
   while (f.bounce < f.bounces.length && i >= f.bounces[f.bounce][0]) {
     const [j, g, ev] = f.bounces[f.bounce++];
-    if (ev === 2) { F.knock(g); haptic("LIGHT"); } else if (ev === 4) { F.rim(g); haptic("LIGHT"); } else touchDown(f, j, g, now);
+    if (ev === 2) { F.knock(g); haptic("LIGHT"); shakeTree(ballAt, g); } else if (ev === 4) { F.rim(g); haptic("LIGHT"); } else touchDown(f, j, g, now);
   }
   // after it comes down, a long run is followed: the view closes in behind it, never under the ground
   if (f.cut && !f.putt && !reduce) {
@@ -1567,8 +1579,9 @@ function stepFlight(now, dt) {
   }
   if (end && !f.endAt) {
     f.endAt = now;
-    if (f.holed) { cupRipple(now); F.cup(); hapticSuccess(); }
-    if (f.sea) { splash(now, ballAt, 12, new THREE.Color(0xffffff)); F.land("sea"); haptic("MEDIUM"); puff(ballAt, new THREE.Color(0xffffff), { n: 28, up: 6, spread: 2, size: 0.12, life: 900 }); }
+    streak.visible = false;
+    if (f.holed) { cupRipple(now); F.cup(); hapticSuccess(); celebrate(now, f.cup); }
+    if (f.sea) { F.land("sea"); haptic("MEDIUM"); landFx("sea", ballAt, E.SEA, 1.2, null, now, true); }
   }
   if (end && f.holed) {
     const t = now - f.endAt, u = clamp(t / 230, 0, 1), m = 1 - (1 - clamp(t / 300, 0, 1)) ** 2, b = clamp((t - 230) / 260, 0, 1);
@@ -1585,93 +1598,261 @@ function stepFlight(now, dt) {
   if (end && now - f.endAt > (f.holed ? 1900 : 650)) { flight = null; f.done(); }
 }
 
-// a ring that spreads from the cup when a ball drops
-const ripple = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: YOU_L, transparent: true, depthWrite: false }));
-ripple.renderOrder = 4; ripple.visible = false; scene.add(ripple);
-let rippleT0 = 0, rippleSize = 1;
-function splash(now, at, size = 1, colour = YOU_L) { rippleT0 = now; rippleSize = size; ripple.material.color.copy(colour); ripple.position.copy(at).setY(at.y + 0.03); ripple.visible = !reduce; }
-const cupRipple = now => splash(now, flag.position);
-function stepRipple(now) {
-  if (!ripple.visible) return;
-  const u = (now - rippleT0) / 1100;
-  if (u >= 1) { ripple.visible = false; return; }
-  ripple.scale.setScalar((0.08 + u * 0.5) * rippleSize); ripple.material.opacity = 1 - u;
-}
 // ------------------------------------------------------------ the feel of a shot
-// a puff of what the ball sat on or came down on: a few bits thrown up that fall back and fade; three in turn, so a
-// strike's puff can still be falling when the landing's starts
-const PUFF_N = 28, puffs = [0, 1, 2].map(() => {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(PUFF_N * 3), 3));
-  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(PUFF_N * 3), 3));
-  const p = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.06, map: dotTex, vertexColors: true, transparent: true, depthWrite: false, alphaTest: 0.2 }));
-  p.visible = false; p.frustumCulled = false; p.renderOrder = 3; scene.add(p);
-  return { p, t0: 0, n: 0, life: 700, v: new Float32Array(PUFF_N * 3), o: new Float32Array(PUFF_N * 3) };
+// Everything here is for the eye only, never the engine's, and none of it is drawn under reduced motion. Sizes are in
+// metres, grown with the camera's distance (far) so a burst 50 m off still reads, the way the ball itself is grown.
+const far = at => Math.max(1, (camera.position.distanceTo(at) / 12) ** 0.7);
+const WHITE = new THREE.Color(0xffffff);
+
+// rings that spread over the ground: from the cup when a ball drops, on water where it goes in, a shock round the ball
+// struck hard; four in turn, each able to wait a moment before it starts
+const ringGeo = new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2);
+const rings = [0, 1, 2, 3].map(() => {
+  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: YOU_L, transparent: true, depthWrite: false }));
+  m.renderOrder = 4; m.visible = false; scene.add(m);
+  return { m, t0: 0, size: 1, dur: 1100, peak: 1, fast: false };
 });
-let puffNext = 0;
-function puff(at, colour, { n = 16, dir = null, up = 2.2, spread = 1.2, size = 0.06, life = 700 } = {}) {
+let ringNext = 0;
+function splash(now, at, size = 1, colour = YOU_L, { dur = 1100, peak = 1, delay = 0, fast = false, glow = false } = {}) {
   if (reduce) return;
-  const P = puffs[puffNext++ % puffs.length], pos = P.p.geometry.attributes.position, col = P.p.geometry.attributes.color, c = new THREE.Color();
-  P.n = Math.min(n, PUFF_N);
-  for (let i = 0; i < P.n; i++) {
-    const a = Math.random() * TAU, r = Math.random() * spread;
-    P.o[i * 3] = at.x; P.o[i * 3 + 1] = at.y + 0.02; P.o[i * 3 + 2] = at.z;
-    P.v[i * 3] = Math.cos(a) * r + (dir ? dir.x * spread : 0); P.v[i * 3 + 1] = up * (0.5 + Math.random() * 0.7); P.v[i * 3 + 2] = Math.sin(a) * r + (dir ? dir.z * spread : 0);
-    c.copy(colour).offsetHSL(0, 0, (Math.random() - 0.5) * 0.12); col.setXYZ(i, c.r, c.g, c.b);
-  }
-  pos.needsUpdate = col.needsUpdate = true; P.p.geometry.setDrawRange(0, P.n);
-  P.p.material.size = size * Math.max(1, camera.position.distanceTo(at) / 12);
-  P.t0 = performance.now(); P.life = life; P.p.visible = true; stepPuffs(P.t0); wake(life);
+  const g = rings[ringNext++ % rings.length], mat = g.m.material;
+  Object.assign(g, { t0: now + delay, size, dur, peak, fast });
+  mat.color.copy(colour); mat.blending = glow ? THREE.AdditiveBlending : THREE.NormalBlending; mat.opacity = 0;
+  g.m.position.copy(at).setY(at.y + 0.03); g.m.scale.setScalar(0.01); g.m.visible = true; wake(delay + dur);
 }
-function stepPuffs(now) {
-  for (const P of puffs) {
+const cupRipple = now => splash(now, flag.position);
+const ringsLive = () => rings.some(g => g.m.visible);
+function stepRings(now) {
+  for (const g of rings) {
+    if (!g.m.visible) continue;
+    const u = (now - g.t0) / g.dur;
+    if (u >= 1) { g.m.visible = false; continue; }
+    if (u < 0) continue;
+    // a shock races out and slows; a splash spreads steadily
+    g.m.scale.setScalar((g.fast ? 0.1 + 0.9 * (1 - (1 - u) ** 3) : 0.08 + u * 0.5) * g.size);
+    g.m.material.opacity = g.peak * (g.fast ? (1 - u) ** 2 : 1 - u);
+  }
+}
+
+// bursts: bits of the ground thrown up that fall back and lie (bits), spray or dust that hangs and spreads (cloud), and
+// sparks of light (glow). Twelve in turn, so a strike's can still be in the air when the landing's starts; each is one
+// Points, drawn only while it lives. Stepped by the frame's time with drag, so leaves and dust can drift
+const BURST_N = 64;
+const burstMat = (map, glow) => new THREE.PointsMaterial({ size: 0.06, map, vertexColors: true, transparent: true, depthWrite: false, alphaTest: glow === null ? 0.2 : 0, blending: glow ? THREE.AdditiveBlending : THREE.NormalBlending });
+const bursts = Array.from({ length: 12 }, () => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(BURST_N * 3), 3));
+  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(BURST_N * 3), 3));
+  const mats = { bits: burstMat(dotTex, null), cloud: burstMat(fleckTex, false), glow: burstMat(fleckTex, true) };
+  const p = new THREE.Points(g, mats.bits);
+  p.visible = false; p.frustumCulled = false; p.renderOrder = 3; scene.add(p);
+  return { p, mats, look: "bits", t0: 0, last: 0, n: 0, life: 700, grav: 9.8, drag: 0, floor: 0, alpha: 1, size: 0.06, grow: 0, v: new Float32Array(BURST_N * 3) };
+});
+let burstNext = 0;
+function burst(at, colour, { n = 16, dir = null, up = 2.2, spread = 1.2, size = 0.06, life = 700, grav = 9.8, drag = 0, look = "bits", alpha = 1, grow = 0, jitter = 0.12, mix = null, delay = 0, scale = 1, floor = at.y + 0.02 } = {}) {
+  n = Math.min(Math.round(n), BURST_N);
+  if (reduce || n < 1) return;
+  const P = bursts[burstNext++ % bursts.length], pos = P.p.geometry.attributes.position, col = P.p.geometry.attributes.color, c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, r = Math.random() * spread * scale;
+    pos.setXYZ(i, at.x, at.y + 0.02, at.z);
+    P.v[i * 3] = Math.cos(a) * r + (dir ? dir.x * spread * scale : 0); P.v[i * 3 + 1] = up * scale * (0.5 + Math.random() * 0.7); P.v[i * 3 + 2] = Math.sin(a) * r + (dir ? dir.z * spread * scale : 0);
+    c.copy(mix && Math.random() < 0.5 ? mix[Math.floor(Math.random() * mix.length)] : colour).offsetHSL(0, 0, (Math.random() - 0.5) * jitter); col.setXYZ(i, c.r, c.g, c.b);
+  }
+  pos.needsUpdate = col.needsUpdate = true; P.p.geometry.setDrawRange(0, n);
+  P.p.material = P.mats[look];
+  Object.assign(P, { look, n, life, grav, drag, alpha, grow, floor, t0: performance.now() + delay, size: size * Math.max(1, camera.position.distanceTo(at) / 12) });
+  P.last = P.t0; P.p.material.size = P.size; P.p.material.opacity = delay ? 0 : alpha; P.p.visible = true; wake(delay + life);
+}
+function stepBursts(now) {
+  for (const P of bursts) {
     if (!P.p.visible) continue;
-    const t = Math.max(0, now - P.t0) / 1000, u = t * 1000 / P.life, pos = P.p.geometry.attributes.position;
+    const u = (now - P.t0) / P.life;
     if (u >= 1) { P.p.visible = false; continue; }
-    for (let i = 0; i < P.n; i++) {
-      // each bit flies until it is back down where it started, then lies there
-      const vy = P.v[i * 3 + 1], tt = Math.min(t, 2 * vy / 9.8);
-      pos.setXYZ(i, P.o[i * 3] + P.v[i * 3] * tt, P.o[i * 3 + 1] + vy * tt - 4.9 * tt * tt, P.o[i * 3 + 2] + P.v[i * 3 + 2] * tt);
+    if (u < 0) continue;
+    const dt = Math.min(0.05, Math.max(0, now - P.last) / 1000), k = Math.exp(-P.drag * dt), pos = P.p.geometry.attributes.position, a = pos.array, v = P.v;
+    P.last = now;
+    for (let i = 0; i < P.n * 3; i += 3) {
+      if (!v[i] && !v[i + 1] && !v[i + 2]) continue;
+      v[i] *= k; v[i + 2] *= k; v[i + 1] = v[i + 1] * k - P.grav * dt;
+      a[i] += v[i] * dt; a[i + 1] += v[i + 1] * dt; a[i + 2] += v[i + 2] * dt;
+      // a bit that falls is back down where it started and lies there; a cloud (grav under nought) rises
+      if (P.grav > 0 && a[i + 1] < P.floor) { a[i + 1] = P.floor; v[i] = v[i + 1] = v[i + 2] = 0; }
     }
-    pos.needsUpdate = true; P.p.material.opacity = 1 - u * u;
+    pos.needsUpdate = true;
+    P.p.material.opacity = P.alpha * (P.look === "bits" ? 1 - u * u : (1 - u) ** 1.5);
+    if (P.grow) P.p.material.size = P.size * (1 + P.grow * u);
   }
 }
+// the new shaders made when a hole opens, not on the first strike, so that strike never stalls a frame
+let warmed = false;
+function warmFx() {
+  if (warmed || reduce) return;
+  warmed = true;
+  const looks = ["bits", "cloud", "glow"];
+  looks.forEach((k, i) => { const P = bursts[i]; P.p.material = P.mats[k]; P.p.geometry.setDrawRange(0, 0); P.p.visible = true; });
+  flashS.visible = streak.visible = true;
+  try { renderer.compile(scene, camera); } catch (e) { /* drawn on first use instead */ }
+  looks.forEach((k, i) => { bursts[i].p.visible = false; }); flashS.visible = streak.visible = false;
+}
+const stopFx = () => { bursts.forEach(P => { P.p.visible = false; }); rings.forEach(g => { g.m.visible = false; }); flashS.visible = streak.visible = false; flashFx = null; endPunch(); };
+
+// the strike's light: a flash at the ball as big as the ball was struck hard and clean, gone in a sixth of a second
+const flashS = new THREE.Sprite(new THREE.SpriteMaterial({ map: fleckTex, color: 0xfff1d0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false }));
+flashS.renderOrder = 6; flashS.visible = false; scene.add(flashS);
+let flashFx = null;
+function flash(at, k) {
+  if (reduce) return;
+  flashFx = { t0: performance.now(), k, ball: 2 * R * Math.max(1, camera.position.distanceTo(at) / 12) };
+  flashS.position.copy(at).setY(at.y + flashFx.ball / 2); flashS.visible = true; stepFlash(flashFx.t0);
+}
+function stepFlash(now) {
+  if (!flashFx) return;
+  const u = (now - flashFx.t0) / 170;
+  if (u >= 1) { flashS.visible = false; flashFx = null; return; }
+  const s = flashFx.ball * (4 + 10 * flashFx.k) * (0.7 + 0.6 * u);
+  flashS.scale.set(s, s, 1); flashS.material.opacity = (1 - u) ** 2 * (0.45 + 0.55 * flashFx.k);
+}
+// and the view punched in on the ball for a moment, a few degrees narrower, easing back
+const FOV = camera.fov;
+let punch = null;
+const endPunch = () => { if (!punch) return; punch = null; camera.fov = FOV; camera.updateProjectionMatrix(); };
+function stepPunch(now) {
+  if (!punch) return;
+  const t = now - punch.t0;
+  if (t > 900) { endPunch(); return; }
+  camera.fov = FOV - punch.amt * (t < 0 ? 0 : t < 50 ? t / 50 : Math.exp(-(t - 50) / 170)); camera.updateProjectionMatrix();
+}
+
+// the ball's streak: the last twelfth of a second of its path drawn bright behind it, so a ball struck hard looks quick
+// and a soft one leaves next to none; it shortens as the ball slows and is gone once it is down and running
+const STREAK = 6, streakGeo = fatGeometry(new Float32Array(STREAK * 6)), streakMat = fatMaterial("#fff4d8", 6, 0);
+streakMat.blending = THREE.AdditiveBlending;
+const streak = new THREE.Mesh(streakGeo, streakMat);
+streak.frustumCulled = false; streak.renderOrder = 6; streak.visible = false; scene.add(streak);
+function stepStreak(f, i) {
+  if (reduce || f.putt || i < 2 || i > f.landIdx + 3) { streak.visible = false; return; }
+  const a = f.arr, lift = R * Math.max(1, camera.position.distanceTo(ballAt) / 12), P = streakGeo.attributes.position.array, Q = streakGeo.attributes.pb.array;
+  const at = k => { const j = Math.max(0, i - k); return [a[j * 3], a[j * 3 + 1] + (f.hop[j] || 0) + lift, a[j * 3 + 2]]; };
+  for (let s = 0; s < STREAK; s++) { const p = at(s), q = at(s + 1); for (let v = 0; v < 4; v++) { P.set(p, (s * 4 + v) * 3); Q.set(q, (s * 4 + v) * 3); } }
+  streakGeo.attributes.position.needsUpdate = streakGeo.attributes.pb.needsUpdate = true;
+  const v = Math.hypot(a[i * 3] - a[i * 3 - 3], a[i * 3 + 1] - a[i * 3 - 2], a[i * 3 + 2] - a[i * 3 - 1]) * 75, k = clamp((v - 10) / 50, 0, 1);
+  streakMat.uniforms.width.value = 2 + 5 * k; streakMat.uniforms.opacity.value = 0.7 * k; streak.visible = k > 0.02;
+}
+
+// the strike: the ground the ball sat on thrown forward, as much as it was hit hard. A clean one (q from a push up)
+// flashes and throws sparks, bigger the cleaner and harder (c); a mishit only thuds. Hard and clean (k = power times
+// how clean) also sends a shock along the ground and punches the view in
+function strikeFx(at, fwd, lie, power, q, now) {
+  const k = power * q, c = q * (0.25 + 0.75 * power), sc = far(at), deep = ["sand", "snow"].includes(landKind(lie)), ground = groundColour(lie);
+  burst(at, ground, { dir: fwd, n: (deep ? 34 : lie === E.TEE ? 10 : 16) * (0.6 + 0.6 * power), up: (deep ? 3.4 : 2) * (0.7 + 0.5 * power), spread: deep ? 1.6 : 1.1, scale: sc });
+  if (deep) burst(at, ground, { dir: fwd, look: "cloud", n: 10, up: 1, spread: 1, size: 0.45, grow: 1.6, grav: -0.3, drag: 2.5, life: 1200, alpha: 0.5, scale: sc });
+  if (q < 0.5) return;
+  flash(at, c);
+  burst(at, YOU_L, { look: "glow", dir: fwd, n: 6 + 40 * c, up: 1.5 + 5 * c, spread: 0.8 + 2.4 * c, size: 0.04 + 0.06 * c, life: 260 + 320 * c, grav: 5, drag: 3, mix: [WHITE], jitter: 0.2, scale: sc });
+  if (k > 0.45) splash(now, at, (1.5 + 4.5 * k) * sc, WHITE, { dur: 420, peak: 0.6 * k, fast: true, glow: true });
+  if (k > 0.3) punch = { t0: now, amt: 1.5 + 4.5 * k };
+}
+
 const surfAt = (xm, ym) => E.surfaceIn(hole.layers, hole.bounds, Math.round(xm * 1000), Math.round(ym * 1000));
 function groundColour(s) {
   const c = hole.env.colours;
-  return lin(s === E.SAND ? c.sand : s === E.GREEN ? c.green : s === E.FAIRWAY || s === E.TEE ? c.fairway : s === E.ROUGH ? c.rough : s === E.WATER || s === E.SEA ? "#ffffff" : c.off);
+  return lin(s === E.SAND ? c.sand : s === E.GREEN ? c.green : s === E.FRINGE ? mixCss(c.fairway, c.green, 0.55) : s === E.PATH ? pathColour(hole)
+    : s === E.FAIRWAY || s === E.TEE ? c.fairway : s === E.ROUGH ? c.rough : s === E.WATER || s === E.SEA ? "#ffffff" : c.off);
 }
-const landKind = s => s === E.SAND ? "sand" : s === E.GREEN ? "green" : s === E.WATER ? "water" : s === E.SEA ? "sea" : dressOf(hole).land?.[SURF[s]] || "grass";
-// what a landing throws up, by its kind; snow and sand most, a green hardly at all
-const PUFF = { sand: { n: 26, up: 3, spread: 1.4 }, snow: { n: 26, up: 2.4, spread: 1.6 }, water: { n: 22, up: 3.2, spread: 0.8, life: 800 }, green: { n: 6, up: 1.2, spread: 0.6 }, reeds: { n: 8, up: 1.4, spread: 0.6 } };
-// the ball touching down (gain 1) or bouncing (less): its sound, and a puff and a knock where it first comes down
+const landKind = s => s === E.SAND ? "sand" : s === E.GREEN || s === E.FRINGE ? "green" : s === E.PATH ? "hard" : s === E.WATER ? "water" : s === E.SEA ? "sea" : dressOf(hole).land?.[SURF[s]] || "grass";
+const SPRAY = lin("#d6eef4");
+// what a landing throws up, by its kind, as hard as the ball came down (k, about 1 for a full shot's). first: the first
+// time down, which also rings water. Sand sprays and leaves a cloud; water throws a column and mist; snow a powder cloud;
+// hardpan and scree dust and chips; the jungle leaves that drift down; the fens' reeds mud and drops; a green hardly
+// anything, a few bright drops of dew
+function landFx(kind, at, s, k, fwd, now, first) {
+  const sc = far(at), o = { dir: fwd, scale: sc }, ground = groundColour(s);
+  if (kind === "water" || kind === "sea") {
+    const big = kind === "sea" ? 2.2 : 1;
+    if (first) { splash(now, at, 4 * big * sc, WHITE); splash(now, at, 2 * big * sc, WHITE, { delay: 180, peak: 0.7 }); }
+    burst(at, SPRAY, { scale: sc, n: 30 * k * big, up: 5 * k * Math.sqrt(big), spread: 0.6 * big, size: 0.07 * big, life: 1000, mix: [WHITE] });
+    burst(at, WHITE, { scale: sc, look: "cloud", n: 8 * big, up: 1, spread: 1.2 * big, size: 0.5 * big, grow: 1.5, grav: -0.25, drag: 2, life: 1000, alpha: 0.45 });
+    return;
+  }
+  if (kind === "sand") {
+    burst(at, ground, { ...o, n: 40 * k, up: 3.4 * k, spread: 1.5, size: 0.055 });
+    burst(at, ground, { ...o, look: "cloud", n: 10, up: 0.9, spread: 1.1, size: 0.5, grow: 1.8, grav: -0.25, drag: 2.5, life: 1400, alpha: 0.5 * Math.min(1, k) });
+    return;
+  }
+  if (kind === "snow") {
+    burst(at, WHITE, { ...o, n: 26 * k, up: 2.4 * k, spread: 1.6, jitter: 0.04 });
+    burst(at, WHITE, { ...o, look: "cloud", n: 14, up: 1.1, spread: 1.4, size: 0.6, grow: 2.2, grav: -0.15, drag: 2, life: 1600, alpha: 0.7 * Math.min(1, k) });
+    return;
+  }
+  if (kind === "hard") {
+    burst(at, ground, { ...o, n: 12 * k, up: 2.8 * k, spread: 1.2, size: 0.05, jitter: 0.3 });
+    burst(at, ground, { ...o, look: "cloud", n: 10, up: 0.8, spread: 1.2, size: 0.5, grow: 2.4, grav: -0.2, drag: 2.2, life: 1300, alpha: 0.45 * Math.min(1, k) });
+    return;
+  }
+  if (kind === "leaves") {
+    burst(at, lin(dressOf(hole).bushes[1]), { ...o, n: 26 * k, up: 3 * k, spread: 1.4, size: 0.08, grav: 2.2, drag: 3, life: 1800, jitter: 0.3 });
+    return;
+  }
+  if (kind === "reeds") {
+    if (first) splash(now, at, 1.5 * sc, WHITE);
+    burst(at, ground, { ...o, n: 12 * k, up: 1.6 * k, spread: 0.7, jitter: 0.25, mix: [SPRAY] });
+    return;
+  }
+  if (kind === "green") {
+    burst(at, WHITE, { scale: sc, look: "glow", n: 6 * k, up: 1.1 * k, spread: 0.5, size: 0.035, life: 450, grav: 6, alpha: 0.8 });
+    burst(at, ground, { ...o, n: 5 * k, up: 1 * k, spread: 0.5 });
+    return;
+  }
+  // grass: cut bits of it, more out of the rough and higher, and a little dust
+  const rough = s === E.ROUGH || s === E.OFF;
+  burst(at, ground, { ...o, n: (rough ? 24 : 14) * k, up: (rough ? 2.6 : 2) * k, spread: rough ? 1.4 : 1.1, size: rough ? 0.07 : 0.06, jitter: rough ? 0.22 : 0.14 });
+  if (k > 0.6) burst(at, ground.clone().lerp(WHITE, 0.35), { ...o, look: "cloud", n: 6, up: 0.6, spread: 0.9, size: 0.4, grow: 1.4, grav: -0.15, drag: 2.5, life: 800, alpha: 0.3 });
+}
+// the ball touching down (gain 1) or bouncing (less): its sound, and what it throws up, as hard as it came in. A bounce
+// throws up less, and a soft one nothing
 function touchDown(f, j, gain, now) {
   const a = f.arr, at = new THREE.Vector3(a[j * 3], a[j * 3 + 1], a[j * 3 + 2]), s = surfAt(at.x, -at.z), kind = landKind(s);
   F.land(kind, gain);
-  if (gain < 1) return;
-  haptic("LIGHT");
-  if (kind === "water" || kind === "reeds") splash(now, at, kind === "water" ? 4 : 1.5, new THREE.Color(0xffffff));
-  puff(at, groundColour(s), PUFF[kind] || { n: 14 });
+  if (gain >= 1) haptic("LIGHT");
+  else if (gain < 0.3 || kind === "green") return;
+  const p = j > 0 ? [a[j * 3 - 3], a[j * 3 - 2], a[j * 3 - 1]] : [at.x, at.y, at.z], v = Math.hypot(at.x - p[0], at.y - p[1], at.z - p[2]) * 75;
+  const fwd = new THREE.Vector3(at.x - p[0], 0, at.z - p[2]), L = fwd.length();
+  landFx(kind, at, s, clamp(v / 30, 0.35, 1.4) * Math.min(1, gain), L > 1e-6 ? fwd.divideScalar(L).multiplyScalar(0.5) : null, now, gain >= 1);
+}
+// a ball into a tree shakes some of it down: leaves, or in the frost snow, that drift to the ground
+function shakeTree(at, g) {
+  burst(at, lin(dressOf(hole).bushes[1]), { n: 6 + 18 * g, up: 1, spread: 1.4, size: 0.08, grav: 1.6, drag: 2.2, life: 1900, jitter: 0.25, scale: far(at), floor: G(at.x, -at.z) + 0.02 });
+}
+// in the hole: light thrown up out of the cup, more and higher the better the score; from a birdie in the field's
+// colours and in waves, from an eagle (or an ace) three. A bogey or worse only drops, and the chime says which
+function celebrate(now, at) {
+  const d = st.strokes - hole.par, lvl = st.strokes === 1 || d <= -2 ? 3 : d === -1 ? 2 : d === 0 ? 1 : 0;
+  F.cheer(lvl);
+  if (!lvl) return;
+  const sc = far(at), mix = lvl > 1 ? [WHITE, lin(FRIEND), lin(DALE)] : [WHITE];
+  for (let w = 0; w < lvl; w++) burst(at, YOU_L, { look: "glow", n: [0, 22, 44, 60][lvl], up: [0, 2.6, 3.8, 5][lvl], spread: 0.4 + 0.25 * lvl, size: 0.04 + 0.015 * lvl, life: 900 + 250 * lvl, grav: 5, drag: 0.8, mix, jitter: 0.2, scale: sc, delay: 260 + w * 280 });
+  for (let w = 1; w < lvl; w++) splash(now, at, (0.8 + 0.7 * w) * sc, YOU_L, { delay: 260 + w * 280, dur: 700, peak: 0.9, fast: true, glow: true });
 }
 
 // your ball's line through the air, drawn behind it as it goes and faded out once it has stopped
 let trail = null;
 const trailMat = fatMaterial(YOU, 3, 0.85);
 function dropTrail() { if (!trail) return; trail.mesh.geometry.dispose(); scene.remove(trail.mesh); trail = null; }
-function makeTrail(arr, n) {
+function makeTrail(arr, n, p = 1) {
   dropTrail();
   const step = 2, pts = [];
   for (let i = 0; i < n; i += step) pts.push(new THREE.Vector3(arr[i * 3], arr[i * 3 + 1] + 0.03, arr[i * 3 + 2]));
   if (pts.length < 2) return;
   const mesh = fatLine(polySegs(pts), trailMat);
   mesh.geometry.setDrawRange(0, 0); scene.add(mesh);
-  trail = { mesh, step, segs: pts.length - 1, fade: 0 };
-  trailMat.uniforms.opacity.value = 0.85;
+  trail = { mesh, step, segs: pts.length - 1, fade: 0, alpha: 0.5 + 0.4 * p };
+  trailMat.uniforms.opacity.value = trail.alpha; trailMat.uniforms.width.value = 2 + 2.5 * p;
 }
 function stepTrail(now) {
   if (!trail?.fade) return;
   const u = (now - trail.fade) / 1200;
-  if (u >= 1) dropTrail(); else trailMat.uniforms.opacity.value = 0.85 * (1 - u);
+  if (u >= 1) dropTrail(); else trailMat.uniforms.opacity.value = trail.alpha * (1 - u);
 }
 
 // the camera knocked back a little as the club strikes, and settling
@@ -1695,21 +1876,25 @@ function seaFall(arr) {
 }
 
 // ------------------------------------------------------------ the swing meter and the shot's shape
-// full shots: Swing, tap on the white mark for power on the way up, tap in the band on the way back for a straight one;
+// full shots: Swing, tap on the white mark for power, then tap in the middle of the five bands for a straight one;
 // putts: Putt, one tap at the mark for distance. Before it, the ball can be shaped: drawn or faded (sidespin, from the
 // second engine) and hit high or low (where the engine takes a height); the aim turns so the shaped shot, in still air,
 // still comes down on the target
 
 const riseTo = () => { const [bx, by] = ballM(); return G(bx + Math.sin(aimRad) * tgt, by + Math.cos(aimRad) * tgt) - G(bx, by); };
-const playsAs = () => putting() ? tgt : E.playsLike(hole, club, Math.round(tgt * 1000), Math.round(riseTo() * 1000), heightOf()) / 1000;
+// a putt off the green (engine 6) is marked as long as the green it would make, the slower ground counted
+const puttPlays = () => st.lie === E.GREEN || !hole.engine.fringe ? tgt
+  : E.puttLength(hole, st.x, st.y, st.x + Math.round(Math.sin(aimRad) * tgt * 1e6), st.y + Math.round(Math.cos(aimRad) * tgt * 1e6)) / 1000;
+const playsAs = () => putting() ? puttPlays() : E.playsLike(hole, club, Math.round(tgt * 1000), Math.round(riseTo() * 1000), heightOf()) / 1000;
 const wantPower = () => clamp(Math.round(playsAs() / (putting() ? E.putterRange(hole, st) / 1000 : maxCarry()) * 1000), 1, 1000);
 const ZONE = 0.12;
 const powerAt = x => Math.round(clamp((x - ZONE) / (1 - ZONE), 0, 1) * 1000);
 const xOfPower = p => ZONE + p / 1000 * (1 - ZONE);
 const bounce = u => { const k = ((u % 2) + 2) % 2; return k <= 1 ? k : 2 - k; };
-// how fast the needle comes back through the band, in bars a second: the driver hurries, the wedge gives time
+// how fast the old meter's needle came back through its band, in bars a second, which sets the bands' pace: the driver
+// hurries, the wedge gives time
 const BACK = [0.75, 0.65, 0.55];
-// right of the band is early, a push right; left of it is late, a pull left; the club decides how far a miss strays
+// right of the middle a push right, left of it a pull left; the club decides how far a miss strays
 const SPREAD = [6, 4.5, 3.5, 0];
 
 // the shape: sidespin in steps, draw (curving left) to fade (curving right), and the height
@@ -1751,45 +1936,79 @@ function setShape(ds, dh) {
 function startSwing() {
   if (!aiming() || swing || drag) return;
   F.unlock();   // a tap: the one moment a browser lets sound start
-  hideCallout();
+  hideCallout(); replay($("swingbtn"), "dh-press");
   const putt = putting(), want = wantPower(), mark = putt ? want / 1000 : xOfPower(want);
   // a longer shot takes longer to reach its mark, so short ones move slowly
   const reach = putt ? clamp(0.8 + tgt * 0.06, 0.8, 2.2) : 0.65 + 0.75 * want / 1000;
-  swing = { putt, phase: "up", t0: performance.now(), x: 0, speed: Math.max(0.1, mark / reach), power: 0, want, aim: aimFor(want) };
-  shapeOpen = false; hideMeter(); $("meter").hidden = false; $("mzone").hidden = putt;
-  $("mmark").style.left = `${mark * 100}%`;
-  $("msay").textContent = putt ? "Tap on the mark" : "Tap on the mark for power";
+  swing = { putt, phase: "up", t0: performance.now(), x: 0, speed: Math.max(0.1, mark / reach), power: 0, want, aim: aimFor(want), log: [], vsync: 17, prev: 0, v: null };
+  shapeOpen = false; hideMeter(); $("meter").hidden = false;
+  // the mark, and round it the glow that is Pure: within 3% of it on a full shot, 2.5% on a putt
+  const tol = putt ? 25 : 30;
+  $("mmark").style.left = `${want / 10}%`;
+  $("msweet").style.left = `${Math.max(0, want - tol) / 10}%`; $("msweet").style.width = `${(Math.min(1000, want + tol) - Math.max(0, want - tol)) / 10}%`;
+  $("msay").textContent = "Tap on the mark";
   stepSwing(performance.now()); hud(); wake();
 }
-// where the needle is at a moment, as a share of the bar
-function needleAt(s, now) {
-  const t = (now - s.t0) / 1000;
-  if (s.phase === "up") return bounce(t * s.speed);
-  const span = s.from + 0.05; return s.from - span * bounce(t * BACK[club] / span);
-}
+// the power needle's place as a share of the bar: the bar is power, 0 to 100%. A full shot's needle starts a little
+// before nought (the old meter's band, where it sat), so it holds at the left a moment before it climbs
+const barOf = (s, x) => clamp(s.putt ? x : (x - ZONE) / (1 - ZONE), 0, 1);
+const needleAt = (s, now) => bounce((now - s.t0) / 1000 * s.speed);
+// the second tap: a needle runs across five bands, way left, left, the middle, right and way right. It waits at the
+// right a beat (WAIT ms) while the bands drop in, then sweeps back and forth, crossing each band as fast as the old
+// meter's needle came back through its band (the same milliseconds for each, by the club), so a shot is no easier or
+// harder to strike than it was. err is how far off the middle, in the old band's halves: within 0.35 straight, out to
+// 1 a push or pull, out to EDGE big
+const EDGE = 2.5, WAIT = 220;
+const aimSpeed = () => BACK[club] / (ZONE / 2);
+const aimErr = (s, now) => EDGE - 2 * EDGE * bounce(Math.max(0, now - s.t0 - WAIT) / 1000 * aimSpeed() / (2 * EDGE));
+const bandOf = e => e < -1 ? 0 : e <= -0.35 ? 1 : e < 0.35 ? 2 : e <= 1 ? 3 : 4;
+const pinAt = e => (e + EDGE) / (2 * EDGE);
 function stepSwing(now) {
-  const s = swing; s.x = needleAt(s, now);
-  $("mneedle").style.left = `${clamp(s.x, 0, 1) * 100}%`;
-  $("mfill").style.width = `${clamp(s.phase === "back" ? xOfPower(s.power) : s.x, 0, 1) * 100}%`;
+  const s = swing;
+  if (s.phase === "up") { s.v = s.x = needleAt(s, now); showPower(barOf(s, s.x)); return; }
+  s.v = s.e = aimErr(s, now); $("mpin").style.transform = `translateX(${pinAt(s.e) * 100}%)`;
 }
-// a tap's own time, when the browser gives one on the page's clock; the needle is read there, not where the last frame
-// drew it, so the touch's lag never reads as a late tap (a pull)
+// what the meter showed this phase, frame by frame: when each frame was done and where its needle stood (the last 40)
+function shown(s) {
+  if (s.v === null) return;
+  s.log.push(performance.now(), s.v); s.v = null;
+  if (s.log.length > 80) s.log.splice(0, 2);
+}
+// the needle as it was on screen when the finger came down. A frame is up about a refresh after it is done, so it is the
+// last one done a refresh or more before the tap: what the eye saw, however fast or slowly this phone draws. Before a
+// frame of this phase is up, the needle is where the phase starts it
+function seenAt(s, at) {
+  const L = s.log, vs = clamp(s.vsync, 4, 17);
+  for (let i = L.length - 2; i >= 0; i -= 2) if (L[i] + vs <= at) return L[i + 1];
+  return s.phase === "up" ? needleAt(s, s.t0) : aimErr(s, s.t0);
+}
+const sceneStill = () => mode === "play" && !goal && !fly && !flight && !ringsLive() && !bursts.some(P => P.p.visible) && !flashFx && !punch && !trail?.fade;
+function showPower(v) { $("mneedle").style.transform = `translateX(${v * 100}%)`; $("mfill").style.transform = `translateX(${v * 100}%)`; }
+// a class taken off and put back, so its animation runs again from the start
+const replay = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+function flashAt(el, v) { el.style.left = `${v * 100}%`; replay(el, "dh-lit"); }
+// a tap's own time, when the browser gives one on the page's clock, so a handler kept waiting behind a slow frame never
+// reads as a late tap
 const when = e => { const t = e?.timeStamp, now = performance.now(); return t > 0 && now - t >= 0 && now - t < 1000 ? t : now; };
-// the needle on screen trails the real one by about this much: the frame it was drawn in and the display's own lag; a
-// tap reads the needle where the eye saw it
-const SEEN = 30;
 function tapSwing(at = performance.now()) {
   const s = swing; if (!s) return;
-  const x = needleAt(s, at - SEEN);
-  if (s.putt) return release(0, Math.round(clamp(x, 0, 1) * 1000));
+  replay($("swingbtn"), "dh-press");
   if (s.phase === "up") {
+    const x = seenAt(s, at);
+    if (s.putt) return release(0, Math.round(clamp(x, 0, 1) * 1000));
     s.power = Math.max(1, powerAt(x));
-    Object.assign(s, { phase: "back", from: x, t0: at });
-    F.tick(); haptic();
-    $("msay").textContent = "Now tap in the band"; return;
+    const onMark = Math.abs(s.power - s.want) <= 30;
+    Object.assign(s, { phase: "back", t0: at, e: EDGE, log: [], v: null });
+    F.tick(onMark); haptic();
+    // the power sets where it was read: a flash there, the bar settles, and the bands drop in under it
+    showPower(s.power / 1000); flashAt($("mflash"), s.power / 1000);
+    $("mbar").classList.add("dh-set"); $("mbar").classList.toggle("dh-onmark", onMark);
+    $("maim").hidden = false; replay($("maim"), "dh-in");
+    $("msay").textContent = "Tap in the middle";
+    stepSwing(performance.now()); return;
   }
-  const err = (x - ZONE / 2) / (ZONE / 2);
-  release(Math.abs(err) < 0.35 ? 0 : clamp(err, -3, 3));
+  const e = seenAt(s, at);
+  release(Math.abs(e) < 0.35 ? 0 : e, 0, e);
 }
 // a word for the strike, stamped on the meter as it is struck, and how clean it was for the sound (1 pure)
 function strikeWord(s, power, err) {
@@ -1798,22 +2017,33 @@ function strikeWord(s, power, err) {
   const big = Math.abs(err) > 1, way = err > 0 ? "push" : "pull";
   return big ? { w: `Big ${way}`, q: 0.2 } : { w: way[0].toUpperCase() + way.slice(1), q: 0.55 };
 }
-// the meter holds, frozen where it was struck, with the word, then goes
+// the meter holds, frozen where it was struck, with the word and the band it was struck in lit, then goes
 let meterT = 0;
-function hideMeter() { clearTimeout(meterT); const m = els.meter; if (!m) return; m.hidden = true; m.classList.remove("dh-struck", "dh-pure"); }
-function release(err, puttPower) {
+function hideMeter() {
+  clearTimeout(meterT); const m = els.meter; if (!m) return;
+  m.hidden = true; m.classList.remove("dh-struck", "dh-pure");
+  els.mbar.classList.remove("dh-set", "dh-onmark"); els.maim.hidden = true; els.maim.classList.remove("dh-done");
+  for (const b of els.maim.querySelectorAll(".dh-hit")) b.classList.remove("dh-hit");
+}
+// err: what the strike counts (0 straight); seen: where the needle was read on the bands
+function release(err, puttPower, seen = 0) {
   const s = swing; swing = null;
   const power = s.putt ? Math.max(1, puttPower) : s.power, deg = err * SPREAD[club];
   const word = strikeWord(s, power, err), m = $("meter");
   $("msay").textContent = word.w; m.classList.add("dh-struck"); m.classList.toggle("dh-pure", word.q >= 1);
-  clearTimeout(meterT); meterT = setTimeout(hideMeter, 700);
+  if (s.putt) { showPower(power / 1000); flashAt($("mflash"), power / 1000); $("mbar").classList.toggle("dh-onmark", word.q >= 1); }
+  else {
+    $("mpin").style.transform = `translateX(${pinAt(seen) * 100}%)`; flashAt($("mflash2"), pinAt(seen));
+    replay($("maim").querySelectorAll(".dh-b")[bandOf(seen)], "dh-hit"); $("maim").classList.add("dh-done");
+  }
+  clearTimeout(meterT); meterT = setTimeout(hideMeter, 800);
   F.strike(club, power / 1000, word.q);
   haptic(s.putt ? (word.q >= 1 ? "MEDIUM" : "LIGHT") : word.q >= 1 ? "HEAVY" : "MEDIUM");
-  const how = err === 0 ? "dead straight" : `${Math.abs(deg).toFixed(1)}° ${err > 0 ? "right, early" : "left, late"}${Math.abs(err) > 1 ? ", outside the band" : ""}`;
+  const how = err === 0 ? "dead straight" : `${Math.abs(deg).toFixed(1)}° ${Math.abs(err) > 1 ? "way " : ""}${err > 0 ? "right" : "left"}`;
   const note = s.putt ? `Struck at ${Math.round(power / 10)}%, the mark was ${Math.round(s.want / 10)}%.` : `Power ${Math.round(power / 10)}%, the mark was ${Math.round(s.want / 10)}%; ${how}${shapes() ? `, ${shapeWords().toLowerCase()}` : ""}.`;
   const input = shotInput(power, (s.putt ? aimRad : s.aim) + deg * Math.PI / 180);
   resetShape();
-  hit(input, note);
+  hit(input, note, word.q);
 }
 
 // ------------------------------------------------------------ playing
@@ -1876,29 +2106,31 @@ const PENALTY = {
   jungle: ["Lost in the jungle: one shot penalty, dropped where it went in.", "Lost in the jungle", "Dropped where it went in"],
   "out of bounds": ["Out of bounds: one shot penalty, dropped where it went out.", "Out of bounds", "Dropped where it went out"],
 };
-function hit(input, note) {
+// q: how cleanly it was struck, 1 pure (from the meter's word)
+function hit(input, note, q = 0.85) {
   tipKey = null;
   const shot = shotFrames(input, true), before = shot.before, s = st.shots.at(-1), pen = s.penalty && (PENALTY[penaltyOf(s)] || PENALTY.water), sea = pen === PENALTY.sea || !!(pen && s.rest[0] !== null && seaAt(s.rest[0] / 1e6, s.rest[1] / 1e6));
   const arr = sea ? seaFall(shot.arr) : shot.arr, n = arr.length / 3;
   opts.onShot?.(inputs.slice(), st);
   const done = () => {
     if (trail) { trail.fade = performance.now(); wake(1300); }
-    const what = pen ? pen[0] : st.holed ? "In the hole." : `${CLUB[input[0]]}: ${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m, now ${lieName(st.lie)}.`;
+    const what = pen ? pen[0] : st.holed ? "In the hole." : `${CLUB[input[0]]}: ${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m${s.relief ? ", on the cart path, dropped off it free" : ""}, now ${lieName(st.lie)}.`;
     $("note").textContent = `${what} ${note || ""}`;
     const left = m1(E.distMM(s.rest[0], s.rest[1], hole.pin[0], hole.pin[1]));
-    if (st.holed) callout(scoreWord(st.strokes, hole.par), `${st.strokes} shot${st.strokes > 1 ? "s" : ""}`);
+    if (st.holed) callout(scoreWord(st.strokes, hole.par), `${st.strokes} shot${st.strokes > 1 ? "s" : ""}`, st.strokes < hole.par || st.strokes === 1);
     // the penalty stroke is said in the note and counted on the card: the callout says where it went and the drop
     else if (pen) callout(pen[1], pen[2]);
     // a ball the cup turned away says so; otherwise on the green the putt's line is the picture, and the cards already
     // say where the ball is
     else if (s.met) callout(s.met === "lip" ? "Lipped out" : s.met === "pin" ? "Off the pin" : "Off the rim", `${left} m`);
+    else if (s.relief) callout("Free drop", "Off the cart path");
     else if (st.lie !== E.GREEN) callout(`${m1(E.distMM(before.x, before.y, s.rest[0], s.rest[1]))} m`, lieName(st.lie));
     if (!st.over) { club = E.suggestClub(hole, st); firstLine(); goal = addressGoal(); goal.rate = 3; }
     placeBall(); hud(); wake();
     if (st.over) opts.onOver?.(st, inputs.slice());
   };
   if (reduce || n < 2) {
-    if (s.holed) { F.cup(); hapticSuccess(); }
+    if (s.holed) { F.cup(); hapticSuccess(); celebrate(performance.now(), U3(s.rest[0], s.rest[1])); }
     else if (input[0] !== E.PUTTER) F.land(sea ? "sea" : landKind(st.lie));
     done(); snapAddress(); return;
   }
@@ -1909,28 +2141,29 @@ function hit(input, note) {
   const sx = s.start[0] / 1e6, sy = s.start[1] / 1e6, lx = s.land[0] / 1e6, ly = s.land[1] / 1e6, D = Math.hypot(lx - sx, ly - sy) || 1;
   const dx = (lx - sx) / D, dy = (ly - sy) / D;
   // the first engine's ball rolls flat once down, so its hops are drawn for the eye; the second's bounce for real
-  const hp = v2 ? { y: new Float32Array(n), contacts: [] } : hops(arr, landIdx, n, putt || sea), now = performance.now();
+  const hp = v2 ? { y: new Float32Array(n), contacts: [] } : hops(arr, landIdx, n, putt || sea), now = performance.now(), p = input[2] / 1000, k = p * q;
   const bounces = sea || (putt && !v2) ? [] : v2 ? contactGains(arr, shot.contacts, putt) : [[Math.min(landIdx, n - 1), 1], ...hp.contacts];
   // the ball hops a touch as it meets the cup's rim
   for (const [j, , ev] of bounces) if (ev === 4) for (let k = 0; k < 6 && j + k < n; k++) hp.y[j + k] = Math.max(hp.y[j + k], 0.018 * Math.sin(Math.PI * k / 6));
   flight = {
-    // the ball waits a moment as it is struck, so the strike lands before it goes
-    arr, n, done, sea, t0: now + (putt ? 40 : 80), endAt: 0, cut: false, hop: hp.y,
+    // the ball waits a moment as it is struck, so the strike lands before it goes: longer the harder and cleaner it was
+    arr, n, done, sea, t0: now + (putt ? 40 : Math.round(55 + 55 * k)), endAt: 0, cut: false, hop: hp.y, landIdx,
     bounce: 0, bounces,
     chase: input[0] !== E.PUTTER && D > 60, cutAt: Math.floor(landIdx * 0.42), landCam: landingCam(lx, ly, dx, dy),
     putt, holed: s.holed, before,
+    // where a holed ball sinks and the view settles: any club, a chip or a holed approach as well as a putt
+    cup: s.holed || putt ? U3(s.rest[0], s.rest[1]) : null,
   };
   if (!putt) {
-    // a puff of what it sat on, thrown forward; the camera knocked back off the ball as hard as it was hit; its line
+    // the strike thrown up off the ball; the camera knocked back off it as hard and clean as it was hit; its line
     const at = U3(before.x, before.y), fwd = new THREE.Vector3(dx, 0, -dy), back = camPos.clone().sub(at).setY(0);
-    const deep = ["sand", "snow"].includes(landKind(before.lie)), p = input[2] / 1000;
-    puff(at, groundColour(before.lie), { dir: fwd, n: deep ? 28 : before.lie === E.TEE ? 8 : 14, up: deep ? 3.4 : 2, spread: deep ? 1.6 : 1.1 });
-    if (back.lengthSq() > 1e-6) kick = { t0: now, v: back.normalize().multiplyScalar(0.08 + 0.3 * p).setY(0.03 + 0.05 * p) };
-    makeTrail(arr, n);
+    strikeFx(at, fwd, before.lie, p, q, now);
+    if (back.lengthSq() > 1e-6) kick = { t0: now, v: back.normalize().multiplyScalar(0.06 + 0.34 * p * Math.sqrt(q)).setY(0.03 + 0.06 * k) };
+    makeTrail(arr, n, p);
   }
   if (flight.putt) {
     const rx = s.rest[0] / 1e6 - sx, ry = s.rest[1] / 1e6 - sy, R2 = Math.hypot(rx, ry) || 1, dir = new THREE.Vector3(rx / R2, 0, -ry / R2);
-    flight.dir = dir; flight.cup = U3(s.rest[0], s.rest[1]);
+    flight.dir = dir;
     flight.cupCam = flight.cup.clone().addScaledVector(dir, -1.1).add(new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.35)).setY(flight.cup.y + 1.0);
   }
   hud();
@@ -2076,9 +2309,9 @@ function hud() {
 // what the shot did, said big over the hole for a moment once the ball has stopped
 let calloutT = 0;
 function hideCallout() { clearTimeout(calloutT); if (els.callout) els.callout.hidden = true; }
-function callout(big, sub) {
+function callout(big, sub, gold = false) {
   $("callbig").textContent = big; $("callsub").textContent = sub;
-  const c = $("callout"); c.hidden = false; c.classList.remove("dh-in"); void c.offsetWidth; c.classList.add("dh-in");
+  const c = $("callout"); c.hidden = false; c.classList.toggle("dh-gold", gold); replay(c, "dh-in");
   clearTimeout(calloutT); calloutT = setTimeout(hideCallout, 1600);
 }
 
@@ -2215,7 +2448,7 @@ const TIPS = {
   sea: "The sea costs a shot. You drop by where it went over.",
   sand: "Out of sand the ball comes up short. The wedge loses least.",
   water: "Water or lost costs a shot. You drop where it went in.",
-  aim: "Tap to aim. Swing, then tap on the mark and in the band.",
+  aim: "Tap to aim. Swing, then tap on the mark and in the middle.",
   curve: "Shape it on the ball: Draw or Fade bends it, High or Low sets how high it flies.",
   "out of bounds": "White stakes stand close by the fairway here: past them is out of bounds.",
   putt: "Tap to aim. Putt, then tap on the mark.",
@@ -2391,7 +2624,8 @@ const MARKUP = `<div class="dh-stage" data-el="stage">
   <div class="dh-intro" data-el="intro" hidden><b class="dh-no" data-el="introno"></b><em data-el="introtag"></em><b data-el="introtitle"></b><span data-el="introsub"></span><button type="button" data-el="introplay">Play</button></div>
   <div class="dh-meter" data-el="meter" hidden>
     <p class="dh-msay" data-el="msay"></p>
-    <div class="dh-bar"><i class="dh-fill" data-el="mfill"></i><i class="dh-zone" data-el="mzone"></i><i class="dh-mark" data-el="mmark"></i><i class="dh-needle" data-el="mneedle"></i></div>
+    <div class="dh-bar" data-el="mbar"><span class="dh-track"><i class="dh-fill" data-el="mfill"></i></span><i class="dh-sweet" data-el="msweet"></i><i class="dh-mark" data-el="mmark"></i><i class="dh-needle" data-el="mneedle"></i><i class="dh-flash" data-el="mflash"></i></div>
+    <div class="dh-aim" data-el="maim" hidden><i class="dh-b dh-way"></i><i class="dh-b dh-near"></i><i class="dh-b dh-mid"></i><i class="dh-b dh-near dh-r"></i><i class="dh-b dh-way dh-r"></i><i class="dh-needle dh-pin" data-el="mpin"></i><i class="dh-flash" data-el="mflash2"></i></div>
   </div>
   <div class="dh-hud dh-bottom">
     <div class="dh-shotcard" data-el="shotcard">
@@ -2426,7 +2660,7 @@ function unmount() {
   removeEventListener("keydown", onKey);
   sized.disconnect();
   swing = null; flight = null; fly = null; drag = null; touches.clear();
-  hideMeter(); clearTimeout(calloutT); dropTrail(); kick = null; puffs.forEach(P => { P.p.visible = false; }); F.rest();
+  hideMeter(); clearTimeout(calloutT); dropTrail(); kick = null; stopFx(); F.rest();
 }
 
 /**
@@ -2493,7 +2727,7 @@ export function mountGame(root, o) {
   hole = o.hole; st = E.start(hole); inputs = []; resetShape(); hideCallout(); dale = o.dale; lines = []; friends = []; stepK = 1;
   tipKey = null;
   flight = null; fly = null; goal = null; drag = null; swing = null; aimKey = ""; mode = "play";
-  line = centreline(); buildWorld(hole);
+  line = centreline(); buildWorld(hole); warmFx();
   while (fieldG.children.length) dispose(fieldG.children[0]);
   fieldG.visible = false;
   const keep = o.inputs && o.inputs.length ? o.inputs : null;
@@ -2514,7 +2748,7 @@ export function mountGame(root, o) {
     setMode(md) {
       if (!mounted) return;
       if (flight) { flight.t0 = -1e9; stepFlight(performance.now(), 1); }
-      swing = null; hideMeter(); hideCallout(); dropTrail(); kick = null; puffs.forEach(P => { P.p.visible = false; });
+      swing = null; hideMeter(); hideCallout(); dropTrail(); kick = null; stopFx();
       fly = null; mode = md; showIntro(false);
       fieldG.visible = md === "field";
       if (md === "field") {

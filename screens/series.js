@@ -217,6 +217,8 @@ export function seriesCourse(slug) {
 // ---------------------------------------------------------------- a major's stages, stacked
 const holesOf = slug => { const c = courseBy(slug); return c ? (c.par || []).length : 0; };
 const nineOf = c => (c.nines || []).length === 1;
+/** The nines at the club a course is at, for a stage of 9 holes to play any of. */
+const clubNines = c => S.courses().filter(x => x.name === c.name && (x.where || {}).town === (c.where || {}).town && holesOf(x.slug) === 9);
 /**
  * The course a new stage most likely plays, from the one before it: the same 18 again; the first nine of an 18; on the
  * same day after a nine, the club's next nine, as the club pairs them; after a nine, the club's own 18 with it in it, the
@@ -243,10 +245,10 @@ const keepOf = P => ({ teams: P.teams, squads: P.squads, through: P.through, ...
  * .stagesheet). Once there is more than one stage, the major's overview heads the sheet, this stage in it as it is set
  * now, so the whole is seen before it is saved.
  */
+const radio = (name, val, [b, sub], on, off = "") => `<label class="radiorow"><input type="radio" name="${name}" value="${val}" ${on ? "checked" : ""}${off}><span><b>${esc(b)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></label>`;
 async function stageSheet(e, P, at = null) {
   const stages = stacked(P) || [], days = Fl.daysOf(P), i = at === null ? stages.length : at, was = stages[i] || null;
   const prev = stages[i - 1], next = stages[i + 1], prevF = prev && Fl.flightById(P, prev.flight);
-  const radio = (name, val, [b, sub], on, off = "") => `<label class="radiorow"><input type="radio" name="${name}" value="${val}" ${on ? "checked" : ""}${off}><span><b>${esc(b)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></label>`;
   // a stage is on the day of the one before it or later, and not after the one it sends players on to
   const day = was ? was.date : prev ? prev.date : days[0].date, open = days.map((d, k) => ({ ...d, k })).filter(d => (!prev || d.date >= prev.date) && (!next || d.date <= next.date));
   const links = prevF ? Fl.linksAfter(prevF) : [];
@@ -727,7 +729,10 @@ async function roundSheet(e, P, rd) {
   const date = busy ? `<label>Date<input name="date" type="date" value="${esc(rd.date)}" disabled></label><p class="muted small">Its card has scores, so its date stays.</p>`
     : pick ? `<label>Day<select name="date">${days.map((d, i) => `<option value="${d.date}" ${d.date === rd.date ? "selected" : ""}>Day ${i + 1} · ${esc(fmtDate(d.date))}</option>`).join("")}</select></label>`
     : P.fixture ? `<input type="hidden" name="date" value="${esc(rd.date)}">` : `<label>Date<input name="date" type="date" value="${esc(rd.date)}"></label>`;
-  const [v, fd] = await formSheet({ title: `${cap(w)} ${k}`, lead: courseName(rd.course), body: date,
+  // a stage of 9 holes plays any of its club's nines; a site's major's 18 is the site's to change
+  const c = courseBy(rd.course), nines = !busy && P.days && c && holesOf(c.slug) === 9 ? clubNines(c) : [];
+  const ninePick = nines.length > 1 ? `<p class="pickline">Which nine</p><div class="card radios">${nines.map(x => radio("nine", esc(x.slug), [String(x.loop || x.slug).replace(/,?\s*9 holes$/i, ""), `par ${(x.par || []).reduce((a, b) => a + b, 0)}`], x.slug === rd.course)).join("")}</div>` : "";
+  const [v, fd] = await formSheet({ title: `${cap(w)} ${k}`, lead: courseName(rd.course), body: date + ninePick,
     actions: [{ label: "Done", value: "ok", kind: "primary" }, ...(busy || P.fixture ? [] : [{ label: "Change the course", value: "course" }]),
       ...(busy || P.rounds.length < 2 ? [] : [{ label: `Remove the ${w}`, value: "drop", kind: "danger" }])] });
   if (v === "course") return toCourses({ eventId: e.id, round: rd.id, label: `${e.name} · ${w} ${k}` });
@@ -740,6 +745,7 @@ async function roundSheet(e, P, rd) {
   if (v !== "ok" || !fd) return;
   if (busy) return;
   const was = rd.date, order = [...P.rounds], sound = !Fl.planProblem(P);
+  if (nines.some(x => x.slug === fd.get("nine"))) rd.course = fd.get("nine");
   rd.date = P.fixture && !days.some(d => d.date === fd.get("date")) ? rd.date : fd.get("date") || rd.date;
   P.rounds.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   // a round never goes before one it takes players or scores from, nor after one that takes from it

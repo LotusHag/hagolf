@@ -154,6 +154,22 @@ const ENGINE_5 = {
   },
 };
 
+// Daily from Thu 17 Dec 2026, the Arcade from its deploy on the 16th. Per mille throughout: rough carry, fringe slow and
+// bite of the green's, cup chance from the nearest miss to the furthest. Path widths and distances in mm; a ball at rest
+// on a path is dropped off it free. puttLength in engine.js counts slower ground as many times as it is slower.
+const ROUGH_6 = 650, CUP_6 = { ...CUP_5, chance: [900, 50] };
+const ENGINE_6 = {
+  ...ENGINE_5, id: 6, from: 20804,
+  cup: CUP_6,
+  lies: { ...ENGINE_5.lies, rough: { ...ENGINE_5.lies.rough, carry: [ROUGH_6, ROUGH_6, ROUGH_6] } },
+  envs: Object.fromEntries(Object.entries(ENGINE_5.envs).map(([id, o]) => [id, o.rough?.carry
+    ? { ...o, rough: { ...o.rough, carry: o.rough.carry.map(v => Math.round(v * ROUGH_6 / ENGINE_5.lies.rough.carry[0])) } } : o])),
+  offCap: true,
+  fringe: { w: 1500, slow: 2500, bite: 750, clubs: [1, 2, 3] },
+  path: { w: 2400, clear: 4000, most: 40000, step: 4000, min: 24000, envs: ["woods", "desert", "palms", "park", "alpine"],
+    lie: { bounce: 620, grip: 900, bite: 1, spin: [600, 600, 600], decel: 900, drag: 4, carry: [1000, 1000, 1000], clubs: [] } },
+};
+
 export const LIBRARY = {
   rules: {
     // each week deals its seven days from these, shuffled, so every week mixes pars and hazards
@@ -216,6 +232,7 @@ export const LIBRARY = {
     },
     ENGINE_2,
     ENGINE_5,
+    ENGINE_6,
   ],
 
   // how a player the game plays itself misses: aim in 1/4096 turns, power and mis-hits per mille, how much of the
@@ -602,3 +619,4 @@ const WILD = {
   fens: { wild: { waves: [[90, 25], [30, 8]], reach: [6, 30] }, sand: 200, water: [250, 6] },
 };
 ENGINE_5.grounds = Object.fromEntries(Object.keys(WILD).map(k => [k, { ...ENGINE_5.grounds[k], ...WILD[k] }]));
+ENGINE_6.grounds = ENGINE_5.grounds;

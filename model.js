@@ -1901,7 +1901,8 @@ export function majorsStandings(results, memberIds) {
 
 // The rating is the number shown: it starts at 0 and never goes below it. Every day is worth the same K; a newcomer
 // needs no bigger one, since beating players rated far above already moves them most (E).
-export const ELO = { start: 0, k: 100, scale: 400 };
+// `loss`: a game that costs points costs this share of it, so every game adds to the field and even results still climb.
+export const ELO = { start: 0, k: 100, scale: 400, loss: 0.75 };
 // A society's own numbers (leagues.elo): K a day, and a normal win in Stableford points, strokes and holes; each from
 // its list, so the words on every screen stay true, and anything else is the default.
 export const ELO_KS = [50, 75, 100, 150, 200];
@@ -2096,7 +2097,7 @@ function majorWinners(M, members, duels) {
  * from before it; nothing is stored, so a change here recalculates every society.
  *
  * The rating is what a player sees, as `score` in whole points: it starts at 0 and never goes below 0, so at 0
- * a loss costs nothing.
+ * a loss costs nothing. Not zero-sum: a game that costs points costs ELO.loss of it, so the field rises as it plays.
  *
  * On a major (a card with `major` set), `majors` (majorSetting) says what it counts for, and whether a lead-in stage counts at all: `weight` times everyone's day, or
  * `weight` times what whoever topped a game's board (majorWinners) won in it, a game anyone lost counting as on any other day.
@@ -2168,10 +2169,11 @@ export function eloStandings(results, memberIds, basis = "all", trace = null, ma
           const gap = ra.rating - rows.get(them).rating;
           for (const x of games) {
             const P = eloMarginParts(x.d, x.b, x.n, x.s === 1 ? gap : x.s === 0 ? -gap : 0, typical);
-            const v = x.w * P.M * (x.s - E) / w;
+            const L = x.s < E ? ELO.loss : 1;
+            const v = x.w * P.M * L * (x.s - E) / w;
             sum += v;
             own[x.b] = (own[x.b] || 0) + v;
-            if (seen) shown.push({ b: x.b, w: x.w / w, s: x.s, d: x.d, n: x.n, t: P.t, m: P.m, f: P.f, M: P.M, v, margin: x.margin ?? null });
+            if (seen) shown.push({ b: x.b, w: x.w / w, s: x.s, d: x.d, n: x.n, t: P.t, m: P.m, f: P.f, M: P.M, L, v, margin: x.margin ?? null });
           }
           if (seen) {
             // the two cards as they were handed in, so the working can start from the golf rather than the sums

@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and what a screen asks of a society's tables (worked out in model.js).
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle, fmtDate } from "../ui.js";
-import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO_WEIGHTS, ELO_MATCH_ROUND, majorSetting, eloSetting, eloTypical, MAJOR_LEAD, decidesMajor, majorMarkOf, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
+import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_MATCH_ROUND, majorSetting, eloSetting, eloTypical, MAJOR_LEAD, decidesMajor, majorMarkOf, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
 // the society's tables are worked out in model.js, so a society's site reads them exactly as here
 export { MATCH_TABLES, readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, GROSS_KINDS, forTable, numbered, standingsFor, dayBasis, dayBoard, dayWinners, rankedDay } from "../model.js";
 
@@ -53,10 +53,11 @@ function eloHow(kind, e) {
   const all = kind === "elo";
   const weights = Object.entries(ELO_WEIGHTS).map(([b, w]) => `${ELO_WEIGHT_NAMES[b]} ${w}`).join(", ");
   return `<p>Every day out you play everyone from the society on the same holes that day, all at once. Each of those games moves your rating; the day is them added up.</p>
-<p class="elof">points = K × ${all ? "Σ w × " : ""}M × (R − E) ÷ N</p>
+<p class="elof">points = K × ${all ? "Σ w × " : ""}M × L × (R − E) ÷ N</p>
 <p><b>K</b> ${e.k} a day, every day<br>
 ${all ? `<b>w</b> what each game counts: ${weights}<br>
 ` : ""}<b>M</b> how much you won by, against a normal win: ${typical(kind, e)}, half that on a nine; from ½ to 2, a little less when the favourite wins<br>
+<b>L</b> 1 when a game gains you points, ${({ 0.5: "½", 0.75: "¾" })[ELO.loss] ?? ELO.loss} when it costs you<br>
 <b>R</b> 1 for a win, ½ for a draw, 0 for a loss<br>
 <b>E</b> how likely you were to win, from both ratings<br>
 <b>N</b> how many players you played</p>
