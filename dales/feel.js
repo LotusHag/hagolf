@@ -55,10 +55,12 @@ function tone(t, dur, { f = 440, f2 = f, type = "sine", gain = 0.3, attack = 0.0
   o.start(t); o.stop(t + dur + 0.05);
 }
 
-/** The pull reaches the mark: a small click. */
-export function tick() {
+/** The power is set: a small click, and on the mark a bright note after it. */
+export function tick(onMark = false) {
   if (!live()) return;
-  tone(ctx.currentTime, 0.035, { f: 1800, f2: 1500, type: "triangle", gain: 0.12 });
+  const t = ctx.currentTime;
+  tone(t, 0.035, { f: 1800, f2: 1500, type: "triangle", gain: 0.12 });
+  if (onMark) tone(t + 0.025, 0.14, { f: 2640, f2: 2600, gain: 0.07, attack: 0.004 });
 }
 
 /**
@@ -78,6 +80,8 @@ export function strike(club, power, q) {
   tone(t, 0.09, { f: [520, 700, 820][club] * (0.9 + 0.2 * q), f2: [520, 700, 820][club] * 0.45, gain: 0.35 * loud });
   if (q < 0.5) noise(t, 0.09, { type: "lowpass", f: 600, gain: 0.25 * loud });
   if (club === 0) tone(t, 0.14, { f: 3300, f2: 3100, type: "triangle", gain: 0.05 * q * loud });
+  // pure and hard: a deep thump under the crack
+  if (q >= 1 && p > 0.5) tone(t, 0.22, { f: 110, f2: 42, gain: 0.32 * p, attack: 0.003 });
   // the ball leaving: a short rush of air that falls away
   noise(t + 0.03, 0.25 + 0.4 * p, { f: 1500, f2: 450, q: 0.9, gain: 0.05 + 0.08 * p, attack: 0.04 });
 }
@@ -149,4 +153,14 @@ export function cup() {
   [[0, 0.22], [0.055, 0.16], [0.1, 0.11]].forEach(([d, g]) => noise(t + d, 0.018, { f: 3400, q: 4, gain: g }));
   tone(t + 0.23, 0.09, { f: 380, f2: 250, type: "triangle", gain: 0.3 });
   noise(t + 0.23, 0.05, { type: "lowpass", f: 900, gain: 0.15 });
+}
+
+// a bell: the note and a quieter one an octave up, ringing out
+function bell(t, f, gain) { tone(t, 0.8, { f, gain, attack: 0.004 }); tone(t, 0.35, { f: f * 2.01, gain: gain * 0.3, attack: 0.004 }); }
+const CHEER = [[], [1568], [1319, 1976], [1047, 1319, 1568, 2093]];
+/** After the drop: par one bell, a birdie two rising, an eagle or an ace four; level 0 (bogey and worse) none. */
+export function cheer(level) {
+  if (!live() || !level) return;
+  const t = ctx.currentTime + 0.32;
+  CHEER[Math.min(3, level)].forEach((f, k) => bell(t + k * 0.09, f, level === 1 ? 0.06 : 0.09));
 }

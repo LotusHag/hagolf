@@ -10,8 +10,11 @@ const Q = [0,1608,3217,4825,6434,8042,9651,11259,12868,14476,16084,17693,19301,2
 const SAFE = 9007199254740991;
 const MM = 1000, M = 1000;
 // the sea is water that runs off the map: a penalty like water, drawn below the cliffs, and left out of the hole's bounds
-const SURFACES = ["off", "rough", "fairway", "tee", "green", "sand", "water", "sea"];
-export const OFF = 0, ROUGH = 1, FAIRWAY = 2, TEE = 3, GREEN = 4, SAND = 5, WATER = 6, SEA = 7, LOST = -1;
+const SURFACES = ["off", "rough", "fairway", "tee", "green", "sand", "water", "sea", "fringe", "path"];
+export const OFF = 0, ROUGH = 1, FAIRWAY = 2, TEE = 3, GREEN = 4, SAND = 5, WATER = 6, SEA = 7, FRINGE = 8, PATH = 9, LOST = -1;
+// which layer lies on top where two meet, highest first: the codes up to the sea in their own order (as every hole before
+// engine 6 sorts them), the fringe under the green and the sand, a path over the rough only
+const RANK = [0, 2, 4, 6, 8, 10, 12, 14, 7, 3];
 export const wet = s => s === WATER || s === SEA;
 export const PUTTER = 3;
 
@@ -653,13 +656,101 @@ function liesFor(e, env, level, greens) {
   const lies = [e.envs ? { ...env.off, ...own.off } : env.off, lie("rough"), lie("fairway"), lie("tee"), lie("green"), lie("sand"), null, null];
   // from engine 2 a hard day's greens run faster and hold an approach less
   if (greens) { const l = lies[GREEN]; lies[GREEN] = { ...l, decel: idiv(l.decel * greens.pace[level], 1000), bite: idiv(l.bite * greens.hold[level], 1000) }; }
+  if (e.offCap) lies[OFF] = { ...lies[OFF], carry: lies[OFF].carry.map((c, k) => Math.min(c, lies[ROUGH].carry[k])) };
+  if (e.fringe) { const g = lies[GREEN]; lies[FRINGE] = { ...g, decel: idiv(g.decel * e.fringe.slow, 1000), bite: idiv(g.bite * e.fringe.bite, 1000), clubs: e.fringe.clubs }; }
+  if (e.path) lies[PATH] = e.path.lie;
   return lies;
+}
+
+// a polygon pushed out w mm all round: each corner along the mean of its two edges' outward normals, at most ~2.8 w
+function grow(pts, w) {
+  const n = pts.length >> 1, S = 1024, out = [];
+  let area = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) area += pts[2 * j] * pts[2 * i + 1] - pts[2 * i] * pts[2 * j + 1];
+  const sgn = area > 0 ? 1 : -1;
+  const normal = (ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, L = isqrt(dx * dx + dy * dy) || 1; return [idiv(sgn * dy * S, L), idiv(-sgn * dx * S, L)]; };
+  for (let i = 0; i < n; i++) {
+    const a = (i + n - 1) % n, b = (i + 1) % n, x = pts[2 * i], y = pts[2 * i + 1];
+    const [ux, uy] = normal(pts[2 * a], pts[2 * a + 1], x, y), [vx, vy] = normal(x, y, pts[2 * b], pts[2 * b + 1]);
+    const bx = ux + vx, by = uy + vy, b2 = Math.max(bx * bx + by * by, idiv(S * S, 2));
+    out.push(x + idiv(2 * w * S * bx, b2), y + idiv(2 * w * S * by, b2));
+  }
+  return out;
+}
+
+// A cart path along one side of the line of play (the joins, then the pin): every `step` mm along it, the nearest
+// offset out from it where the path and `clear` mm round it lie on rough (or off ground that is no penalty), widened to
+// its neighbours' so it never cuts a bulge, and kept in runs of at least `min`. The side is the seed's, or the other
+// when that one has under 40% of the line.
+function cartPath(layers, P, env, joins, pin, seed) {
+  const line = [];
+  for (const [x, y] of [...joins.map(j => [j.x, j.y]), pin]) if (!line.length || line.at(-1)[0] !== x || line.at(-1)[1] !== y) line.push([x, y]);
+  const S = 1024, st = [];
+  for (let k = 0; k + 1 < line.length; k++) {
+    const [ax, ay] = line[k], [bx, by] = line[k + 1], L = isqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+    if (!L) continue;
+    for (let t = 0; t < L; t += P.step) st.push([ax + idiv((bx - ax) * t, L), ay + idiv((by - ay) * t, L), idiv((bx - ax) * S, L), idiv((by - ay) * S, L)]);
+  }
+  const open = (x, y) => { const s = surfaceIn(layers, null, x, y); return s === ROUGH || s === OFF && !env.off.penalty; };
+  const lay = side => {
+    const at = ([x, y, tx, ty], o) => [x + idiv(side * ty * o, S), y - idiv(side * tx * o, S)];
+    const clear = (p, o) => { const [x, y] = at(p, o), [tx, ty] = [p[2], p[3]], c = P.clear;
+      return open(x, y) && open(x + idiv(side * ty * c, S), y - idiv(side * tx * c, S)) && open(x - idiv(side * ty * c, S), y + idiv(side * tx * c, S))
+        && open(x + idiv(tx * c, S), y + idiv(ty * c, S)) && open(x - idiv(tx * c, S), y - idiv(ty * c, S)); };
+    const first = st.map(p => { for (let o = 6000; o <= P.most; o += 1000) if (clear(p, o)) return o; return null; });
+    // the widest within two stations, then that averaged over five, so it bends gently round a bulge rather than kinking
+    const wide = first.map((o, k) => o === null ? null : Math.max(...first.slice(Math.max(0, k - 2), k + 3).map(v => v ?? 0)));
+    const off = wide.map((o, k) => {
+      if (o === null) return null;
+      const near = wide.slice(Math.max(0, k - 2), k + 3).filter(v => v !== null), m = idiv(near.reduce((s, v) => s + v, 0), near.length);
+      return m <= P.most && clear(st[k], m) ? m : null;
+    });
+    // a point whose own corners of the strip (across the path as laid, not the line of play) leave the rough goes, and
+    // the runs are cut again, until every corner stands on it
+    const pos = off.map((o, k) => o === null ? null : at(st[k], o));
+    for (let pass = 0; ; pass++) {
+      const runs = [];
+      let run = null;
+      pos.forEach((p, k) => { if (!p) { run = null; return; } if (!run) runs.push(run = []); run.push(k); });
+      let cut = false;
+      for (const r of runs) edges(r.map(k => pos[k])).forEach((c, i) => { if (!open(c[0], c[1]) || !open(c[2], c[3])) { pos[r[i]] = null; cut = true; } });
+      if (!cut || pass >= 8) return runs.filter(r => r.every(k => pos[k]) && (r.length - 1) * P.step >= P.min).map(r => r.map(k => pos[k]));
+    }
+  };
+  // each point's two corners, half the path's width either side of its run
+  const h = idiv(P.w, 2), edges = r => r.map(([x, y], k) => {
+    const [ax, ay] = r[Math.max(0, k - 1)], [bx, by] = r[Math.min(r.length - 1, k + 1)], dx = bx - ax, dy = by - ay, L = isqrt(dx * dx + dy * dy) || 1;
+    const nx = idiv(dy * h, L), ny = idiv(-dx * h, L);
+    return [x + nx, y + ny, x - nx, y - ny];
+  });
+  const rng = prng(seed), side = rng() % 2 ? 1 : -1, count = rs => rs.reduce((n, r) => n + r.length, 0);
+  let runs = lay(side);
+  if (count(runs) * 10 < st.length * 4) { const other = lay(-side); if (count(other) > count(runs)) runs = other; }
+  return runs.map(r => {
+    const left = [], right = [];
+    for (const [lx, ly, rx, ry] of edges(r)) { left.push(lx, ly); right.unshift(rx, ry); }
+    const pts = [...left, ...right];
+    return { s: PATH, pts, bb: boxOf(pts) };
+  });
+}
+
+// from engine 6: a fringe round every green and the place's cart path, sorted into the hole's layers by RANK (stable, so
+// the layers already there keep their order)
+function collars(layers, e, env, joins, pins, seed) {
+  const out = [...layers];
+  if (e.fringe) for (const l of layers) if (l.s === GREEN) { const pts = grow(l.pts, e.fringe.w); out.push({ s: FRINGE, pts, bb: boxOf(pts) }); }
+  if (e.path && e.path.envs.includes(env.id)) out.push(...cartPath(out, e.path, env, joins, pins[0], seed));
+  return out.sort((p, q) => RANK[q.s] - RANK[p.s]);
 }
 
 // a hole's shapes (in mm) made playable: its bounds, pin, wind, woods, hills and green shapes drawn in that order from
 // its own rng, and its lies
 function lay(rng, day, keys, lib, f) {
-  const { env, layers, green } = f, level = f.level ?? levelOf(day, lib), e = engineFor(day, lib);
+  const { env, green } = f, level = f.level ?? levelOf(day, lib), e = engineFor(day, lib);
+  // from engine 6 a fringe round each green and in some places a cart path, laid from their own seed so nothing else
+  // on the hole moves; a tree the piece or design stood on the path goes
+  const layers = e.fringe || e.path ? collars(f.layers, e, env, f.joins, green.pins, hash32(keys.day, 0x70617468)) : f.layers;
+  const fixed = layers === f.layers ? f.trees : f.trees.filter(([x, y]) => surfaceIn(layers, null, x, y) !== PATH);
   const box = layers.filter(l => l.s !== SEA).reduce((b, l) => [Math.min(b[0], l.bb[0]), Math.min(b[1], l.bb[1]), Math.max(b[2], l.bb[2]), Math.max(b[3], l.bb[3])],
     [Infinity, Infinity, -Infinity, -Infinity]);
   const m = lib.rules.margin * MM, bounds = [box[0] - m, box[1] - m, box[2] + m, box[3] + m];
@@ -674,7 +765,7 @@ function lay(rng, day, keys, lib, f) {
   // from engine 5 an engine may plant a place's trees its own way (e.trees), under the piece's own woods
   const tr = e.trees?.[env.id] ? { ...env.trees, ...e.trees[env.id] } : env.trees, base = tr === env.trees ? env : { ...env, trees: tr };
   const woods = f.woods && tr ? { ...base, trees: { ...tr, ...f.woods } } : base;
-  const { trees, grid } = plantTrees(rng, woods, layers, bounds, f.trees, level);
+  const { trees, grid } = plantTrees(rng, woods, layers, bounds, fixed, level);
   // from rules.terrain.from noise does the scattered hills' work, and the green's crowns, hollows and ridges
   // from engine 5 an engine may lay a place's ground its own way (e.grounds) and stake its rough (e.envs[place].oob)
   const own = env.ground && { ...env.ground, ...e.grounds?.[env.id] }, stakes = e.envs?.[env.id]?.oob;
@@ -894,9 +985,22 @@ export function clubsFor(hole, st) {
 
 export const distMM = (ax, ay, bx, by) => { const dx = idiv(ax - bx, M), dy = idiv(ay - by, M); return isqrt(dx * dx + dy * dy); };
 
+// From engine 6 a putt off the green is as long as the green it would take to slow it as much: from a to b (µm), in
+// mm, each 20 cm counted by how many times the green's hold its ground has (20 times for ground that stops a ball)
+export function puttLength(hole, ax, ay, bx, by) {
+  const d = distMM(ax, ay, bx, by), n = Math.max(1, idiv(d + 199, 200)), g = hole.lies[GREEN].decel;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const s = lieAt(hole, ax + idiv((bx - ax) * (2 * i + 1), 2 * n), ay + idiv((by - ay) * (2 * i + 1), 2 * n)), l = s >= 0 && hole.lies[s];
+    sum += s === GREEN ? 1000 : l && l.decel && !penal(hole, s) ? Math.min(20000, idiv(l.decel * 1000, g)) : 20000;
+  }
+  return idiv(d * idiv(sum, n), 1000);
+}
+
 export function putterRange(hole, st) {
   const [lo, hi] = hole.engine.clubs[PUTTER].range;
-  return Math.min(hi * MM, Math.max(lo * MM, 2 * distMM(st.x, st.y, hole.pin[0], hole.pin[1])));
+  const d = hole.engine.fringe && st.lie !== GREEN ? puttLength(hole, st.x, st.y, hole.pin[0], hole.pin[1]) : distMM(st.x, st.y, hole.pin[0], hole.pin[1]);
+  return Math.min(hi * MM, Math.max(lo * MM, 2 * d));
 }
 
 // still-air carry of a full-swing club from this lie, in mm, for the screen and the bots; from engine 2 a low or high
@@ -929,7 +1033,7 @@ export function playsLike(hole, club, d, dz, height = 0) {
 // the putter on the green, else the shortest club that reaches the pin, else the longest the lie allows
 export function suggestClub(hole, st) {
   const clubs = clubsFor(hole, st);
-  if (st.lie === GREEN) return PUTTER;
+  if (st.lie === GREEN || st.lie === FRINGE) return PUTTER;
   const swings = clubs.filter(c => c !== PUTTER), d = distMM(st.x, st.y, hole.pin[0], hole.pin[1]);
   for (let i = swings.length - 1; i >= 0; i--) if (carryOf(hole, st, swings[i], 1000) >= d) return swings[i];
   return swings[0];
@@ -952,7 +1056,11 @@ function cupHit(px, py, dx, dy, r) {
 // from the cup to the side it passes on, most half way out and hardly at all square on or at the very edge, keeping
 // little of its pace square on and most at the edge. A ball creeping to the lip topples in; one that grazes the rim is
 // clipped a little off its line and slowed. Returns null when the cup is not met.
-function cupMeet(px, py, dx, dy, speed, cup) {
+// From engine 6 (cup.chance) what that gave beyond the honest cup, the creep to the lip and the rattle, drops only when
+// `luck` (0-999, the stroke's own) is under the odds for how near honest it came; the rest catch the lip: a creeping
+// ball runs round it (`round`, how near honest per 1024) before it spins out, a fast one pops out over the back.
+const odds = (cup, near) => cup.chance[1] + idiv((cup.chance[0] - cup.chance[1]) * near, 1024);
+function cupMeet(px, py, dx, dy, speed, cup, luck = 0) {
   const r2 = cup.r * cup.r, dd = dx * dx + dy * dy, raw = dd ? idiv(-(px * dx + py * dy) * 1024, dd) : 0;
   // not yet: the ball comes closest on a later tick
   if (raw > 1024) return null;
@@ -962,11 +1070,17 @@ function cupMeet(px, py, dx, dy, speed, cup) {
   if (d2 <= r2) {
     const vcap = idiv(cup.speed * (1024 - idiv(cup.edge * d2, r2)), 1024);
     if (speed <= vcap) return { holed: true, qx, qy };
-    if (cup.heart * d <= cup.r && speed <= idiv(vcap * cup.back, 1000)) return { holed: true, rattle: true, qx, qy };
+    const vback = idiv(vcap * cup.back, 1000);
+    if (cup.heart * d <= cup.r && speed <= vback && (!cup.chance || luck < odds(cup, 1024 - idiv((speed - vcap) * 1024, Math.max(1, vback - vcap)))))
+      return { holed: true, rattle: true, qx, qy };
     const turn = idiv(cup.turn * sin(idiv(2048 * d, cup.r)), ONE);
     return { qx, qy, turn: left ? -turn : turn, keep: cup.lip + idiv((1000 - cup.lip) * d, cup.r) };
   }
-  if (speed <= cup.topple && d <= cup.r + cup.lean) return { holed: true, qx, qy };
+  if (speed <= cup.topple && d <= cup.r + cup.lean) {
+    const near = 1024 - idiv((d - cup.r) * 1024, cup.lean);
+    if (!cup.chance || luck < odds(cup, near)) return { holed: true, qx, qy };
+    return { qx, qy, round: near, left };
+  }
   return { qx, qy, turn: left ? -cup.graze : cup.graze, keep: cup.brush };
 }
 // From engine 5 a shot that is not a putt is helped to the hole in a few quiet ways (chip in the library). Within zone.r
@@ -1140,6 +1254,8 @@ export function step(hole, st, input, onTick) {
   // from engine 5 the flag is in for every shot but a putt: the cup takes such a ball faster (chip.cup)
   const [cx, cy] = hole.pin, chip = club !== PUTTER && e.chip || null, cup = chip ? chip.cup : e.cup;
   let pinned = !chip;
+  // from engine 6 the stroke's own luck at the cup: the same shot from the same spot always meets the same luck
+  const luck = cup.chance ? hash32(sx, sy, aim, power, st.strokes, 0x6c697073) % 1000 : 0;
 
   if (air && F) {
     const c = e.clubs[club], keep = hole.lies[st.lie].spin[club];
@@ -1236,11 +1352,28 @@ export function step(hole, st, input, onTick) {
       }
       lipped = over;
     } else {
-      const m = nearCup && !lipped && cupMeet(px, py, idiv(vx, M), idiv(vy, M), speed, cup);
+      const m = nearCup && !lipped && cupMeet(px, py, idiv(vx, M), idiv(vy, M), speed, cup, luck);
       if (m) {
         x = cx + m.qx * M; y = cy + m.qy * M;
         if (m.rattle && onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 4);
-        if (m.holed) { holed = true; met = m.rattle ? "rattle" : met; x = cx; y = cy; if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 3); break; }
+        // from engine 6 a holed ball stays where it met the cup, and the screen drops it in from there
+        if (m.holed) { holed = true; met = m.rattle ? "rattle" : met; if (!cup.chance) { x = cx; y = cy; } if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 3); break; }
+        if (m.round !== undefined) {
+          // round the lip at the distance it met it, an eighth of a turn to three eighths (the nearer honest the further), then
+          // off it along its edge and a little out
+          // (worked in µm: turning a vector of a few cm in whole mm would shrink it into the hole)
+          let ox = m.qx * M, oy = m.qy * M;
+          const rr = isqrt(ox * ox + oy * oy) || 1, d = Math.max(16, idiv(speed * 652, rr)), turn = m.left ? d : -d;
+          if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 4);
+          for (let a = 0, sweep = 512 + m.round; a < sweep; a += d) {
+            [ox, oy] = rotate(ox, oy, turn); x = cx + ox; y = cy + oy;
+            roll.push(x, y);
+            if (onTick) onTick(x, y, heightAt(hole, idiv(x, M), idiv(y, M)) * M, 0);
+          }
+          const [nx, ny] = rotate(ox, oy, turn), tx = nx - ox, ty = ny - oy, tl = isqrt(tx * tx + ty * ty) || 1, out = idiv(speed * cup.lip, 1000) + idiv(speed, 4);
+          vx = idiv(tx * out, tl) + idiv(ox * idiv(speed, 4), rr); vy = idiv(ty * out, tl) + idiv(oy * idiv(speed, 4), rr);
+          met = "lip"; lipped = true; continue;
+        }
         met = m.qx * m.qx + m.qy * m.qy <= cup.r * cup.r ? "lip" : "rim";
         [vx, vy] = rotate(vx, vy, m.turn); vx = idiv(vx * m.keep, 1000); vy = idiv(vy * m.keep, 1000);
         roll.push(x, y);
@@ -1270,12 +1403,29 @@ export function step(hole, st, input, onTick) {
       if (penal(hole, lieAt(hole, x, y))) { x = lastX; y = lastY; }
     }
   }
+  // from engine 6 a ball at rest on a cart path is dropped off it free, no nearer the hole
+  let relief = false;
+  if (!holed && e.path && lieAt(hole, x, y) === PATH) { [x, y] = reliefFrom(hole, x, y); relief = true; }
   const lie = holed ? GREEN : lieAt(hole, x, y);
   // met (from engine 5): how the shot last met the cup, "lip" (over it and out), "rim" (clipped its edge) or "rattle" (in off the
   // back); from engine 5 also "pin" (off the flagstick)
   const shot = { club, aim, power, spin, height, start: [sx, sy], mid: [midX, midY], land: [landX, landY], rest: [restX, restY], penalty, holed, met };
+  if (relief) shot.relief = true;
   const over = holed || strokes >= e.maxStrokes;
   return { x, y, lie, strokes, holed, over, shots: [...st.shots, shot] };
+}
+
+// the nearest spot off the path (30 cm rings, 16 ways round) that is playable and no nearer the hole, and half a metre on
+function reliefFrom(hole, x, y) {
+  const [cx, cy] = hole.pin, was = distMM(x, y, cx, cy);
+  const fine = (px, py) => { const s = lieAt(hole, px, py); return s !== PATH && s !== LOST && !penal(hole, s) && distMM(px, py, cx, cy) >= was; };
+  for (let r = 300; r <= 20000; r += 300) for (let k = 0; k < 16; k++) {
+    const ux = sin(k * 256), uy = cos(k * 256), px = x + idiv(ux * r, ONE) * M, py = y + idiv(uy * r, ONE) * M;
+    if (!fine(px, py)) continue;
+    const qx = x + idiv(ux * (r + 500), ONE) * M, qy = y + idiv(uy * (r + 500), ONE) * M;
+    return fine(qx, qy) ? [qx, qy] : [px, py];
+  }
+  return [x, y];
 }
 
 export const scoreOf = st => st.holed ? st.strokes : 11;
