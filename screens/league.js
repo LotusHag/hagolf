@@ -980,7 +980,7 @@ function vsView(C, a, b, part = "") {
 }
 
 // ---------------------------------------------------------------- the field's numbers
-const NUMBER_PAGES = { holes: "Holes by par", hardest: "Hardest holes", shots: "Shots", nines: "Nines", habits: "Habits", match: "Match play", records: "Records" };
+const NUMBER_PAGES = { holes: "Holes", hardest: "Holes", shots: "Shots", nines: "Nines", habits: "Habits", match: "Match play", records: "Records" };
 function statsView(C, keep = false, part = "") {
   ui.statsWho[C.gid] = "";
   const majors = isMajors(C.g);

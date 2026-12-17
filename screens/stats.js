@@ -700,7 +700,8 @@ export function societyNumbers(g, Ms, members, part = "") {
   const F = St.field, gid = esc(g.id);
   const recSub = r => `${firstName(r.player)} · ${shortDate(r.date)}`;
   const who = "everyone in this society together";
-  if (part === "holes" || part === "hardest") { ui.pane.holes = part === "hardest" ? "index" : "par"; return `<div class="statsbody">${holeKinds(F, who)}</div>`; }
+  // one page for par and stroke index; it keeps the last pick, an old hardest-holes link opens on stroke index
+  if (part === "holes" || part === "hardest") { if (part === "hardest") ui.pane.holes = "index"; return `<div class="statsbody">${holeKinds(F, who)}</div>`; }
   if (part === "shots") return `<div class="statsbody">${F.statline.any ? shotsBody(F.statline, [], null, "", { perRound: false, bunkers: true }) : `<p class="muted center" style="margin:30px 0">Nobody keeps putts or fairways on this society's cards yet.</p>`}</div>`;
   if (part === "nines") return `<div class="statsbody">${ninesFieldBlock(g.id, leagueRounds(g.id)) || `<p class="muted center" style="margin:30px 0">No loop walked yet.</p>`}</div>`;
   if (part === "records") return `<div class="statsbody">${h2("Records", "trophy")}
@@ -711,8 +712,7 @@ export function societyNumbers(g, Ms, members, part = "") {
       ${F.bounce === null ? "" : lead(`${Math.round(F.bounce * 100)}%`, "bounce back", "par or better after a bogey or worse")}
     </div></div>${matchTable(St)}</div>`;
   const over = `${plural(F.holes, "hole")} over ${plural(F.rounds, "round")} on ${plural(F.cards, "day")}`;
-  const pars = Object.entries(F.byPar).filter(([, x]) => x && x.holes >= 6).sort((x, y) => x[1].pts - y[1].pts);
-  const hard = F.bands && F.bands[0] && F.bands[0].holes >= 6 ? F.bands[0] : null;
+  const holes = Object.values(F.byPar).some(x => x && x.holes >= 6) || (F.bands && F.bands[0] && F.bands[0].holes >= 6);
   const nines = ninesPlayed(leagueRounds(g.id)).length;
   return `<div class="statsbody">
     ${fieldRing(St, `Every hole this society has played: ${over}.`)}
@@ -721,8 +721,7 @@ export function societyNumbers(g, Ms, members, part = "") {
     ${whoScoresWhat(St)}
     ${h2("More", "chart")}
     <div class="rows">
-      ${pars.length ? figRow(`#league/${gid}/stats/holes`, "Holes by par", fix(pars[0][1].pts, 2), "pts", `a hole on par ${pars[0][0]}s, the weakest`) : ""}
-      ${hard ? figRow(`#league/${gid}/stats/hardest`, "Hardest holes", fix(hard.pts, 2), "pts", "a hole on the hardest third") : ""}
+      ${holes ? figRow(`#league/${gid}/stats/holes`, "Holes", fix(F.pts, 2), "pts", "by par and by stroke index") : ""}
       ${F.statline.any ? figRow(`#league/${gid}/stats/shots`, "Shots", "", "", "putts, fairways, greens and the rest") : ""}
       ${nines ? figRow(`#league/${gid}/stats/nines`, "Nines", nines, "", "every loop walked") : ""}
       ${figRow(`#league/${gid}/stats/records`, "Records", F.bestRound ? F.bestRound.pts : "", "pts", F.bestRound ? `${firstName(F.bestRound.player)}, best round` : "")}
