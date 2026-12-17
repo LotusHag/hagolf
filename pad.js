@@ -4,7 +4,7 @@
 //
 // Both screens draw it: the scoring screen once per player, and the check screen for the hole being corrected,
 // so a number goes into a card one way and is put right the same way.
-import { hasFairway, soFar, STAT_START } from "./model.js";
+import { hasFairway, soFar, STAT_START, waterOf } from "./model.js";
 
 /** Nested rings for under par, nested squares for over, plain ink for par: `scoreGlyph` in draw.js, in CSS. */
 export const markCls = d => d <= -2 ? "c2" : d === -1 ? "c1" : d === 0 ? "" : d === 1 ? "s1" : "s2";
@@ -46,8 +46,16 @@ export function stepped(act, v, par) {
 // up and down and sand saves with it.
 const COUNTS = [["putts", "Putts"], ["bunker", "Sand"], ["penaltyShots", "Pen"]];
 
+// a penalty is added by saying where it went, in the tile's own place, as the fairway is; the count then wears a
+// drop for the ones that went in the water
+const DROP = `<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M6 1.2C4.4 3.6 1.6 6.6 1.6 9.1a4.4 4.4 0 0 0 8.8 0C10.4 6.6 7.6 3.6 6 1.2Z"/></svg>`;
+const penAsk = i => `<div class="xst"><span class="xlab">Pen</span><div class="xrow2">
+  <button class="xfwb" data-act="pen-add" data-v="water" data-i="${i}" aria-label="Penalty in the water">${DROP}Water</button>
+  <button class="xfwb" data-act="pen-add" data-v="other" data-i="${i}" aria-label="Other penalty">Other</button></div></div>`;
+const wetMark = (pen, water) => { const w = waterOf(pen, water) ?? 0; return w ? `<i class="xwet" aria-label="${w} in the water">${DROP}${w}</i>` : ""; };
+
 /** Every extra this card keeps, for one player, in one row of tiles: three counts and the fairway, which a par 3 has none of. */
-export function extrasRows(c, e, i, h, kinds) {
+export function extrasRows(c, e, i, h, kinds, asking = false) {
   if (!e.trackStats) return "";
   const x = e.stats[h] || {};
   const on = COUNTS.filter(([k]) => kinds[k]);
@@ -56,13 +64,14 @@ export function extrasRows(c, e, i, h, kinds) {
   // Putts open on the ordinary two and are nudged off it; sand and penalties open on nothing and read as
   // nothing, so a quiet hole stays quiet. Until the hole is scored the opening answer is drawn muted.
   const step = ([k, label]) => {
+    if (k === "penaltyShots" && asking) return penAsk(i);
     const v = x[k] ?? null, shown = v === null ? STAT_START[k] : v;
     // the card's notation on the greens: a two-putt rings once, anything better rings twice, worse rings not
     const ring = k !== "putts" ? "" : shown === 2 ? " r1" : shown <= 1 ? " r2" : "";
     const none = k !== "putts" && shown === 0;
     return `<div class="xst"><span class="xlab">${label}</span><div class="xrow">
       <button class="xb" data-act="x-dec" data-k="${k}" data-i="${i}" aria-label="${label}, one fewer">−</button>
-      <b class="xv num ${none ? "none" : v === null ? "soft" : "on"}${ring}">${none ? "–" : shown}</b>
+      <b class="xv num ${none ? "none" : v === null ? "soft" : "on"}${ring}">${none ? "–" : shown}${k === "penaltyShots" && v > 0 ? wetMark(v, x.water) : ""}</b>
       <button class="xb" data-act="x-inc" data-k="${k}" data-i="${i}" aria-label="${label}, one more">+</button></div></div>`;
   };
   // the fairway is the one answer that is a side rather than a count, so it keeps three chips -- but in a tile

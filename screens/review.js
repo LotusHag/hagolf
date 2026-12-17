@@ -14,7 +14,7 @@ import { leftLine, placeText, isMajors } from "./formats.js";
 import { runsIt } from "./league.js";
 import { formatLabel } from "./home.js";
 import { sendRound, roundDoor } from "../images.js";
-import { statTap, statStep, statLine, seedStats } from "./extras.js";
+import { statTap, statStep, statLine, seedStats, penAdd } from "./extras.js";
 import { mark, scoreStepper, extrasRows, stepped } from "../pad.js";
 import { dropRound } from "./players.js";
 import { nineName } from "./play.js";
@@ -22,7 +22,7 @@ import { sendTheirRounds, sendable } from "./people.js";
 
 // ---------------------------------------------------------------- what changed on a card, and who changed it
 const FIELD_WORDS = {
-  strokes: "score", putts: "putts", fairway: "fairway", gir: "green in regulation", penalty_shots: "penalty shots",
+  strokes: "score", putts: "putts", fairway: "fairway", gir: "green in regulation", penalty_shots: "penalty shots", water_shots: "balls in the water",
   bunker: "bunker", hi: "handicap index", tee: "tee", course_handicap: "course handicap", grp: "group",
   from_hole: "joins at hole", penalties: "penalty strokes", name: "name", date: "date", status: "status",
   default_tee: "default tee", allowance: "allowance", track_stats: "keeping extras",
@@ -222,7 +222,7 @@ export function review(rid, keep = false) {
     if (ui.expanded !== e.playerId || ui.selHole === null || !edits(e)) return "";
     const i = ui.selHole, par = c.par[i], ei = r.entries.indexOf(e);
     return `<div class="editor"><div class="edhead">Hole ${c.first_hole + i} · par ${par}${c.unlisted ? "" : ` · SI ${c.stroke_index[i]}`}</div>
-      ${scoreStepper(e, ei, i, par, onPoints(fmt) && !c.unlisted)}${e.role === "team" ? "" : extrasRows(c, e, ei, i, kinds)}</div>`;
+      ${scoreStepper(e, ei, i, par, onPoints(fmt) && !c.unlisted)}${e.role === "team" ? "" : extrasRows(c, e, ei, i, kinds, ui.penAsk === `${e.playerId}|${i}`)}</div>`;
   };
   const oldPens = e => (e.penalties || []).length ? `<div class="pens">${e.penalties.map((p, k) => `<span class="pen">+${p.strokes} on hole ${p.hole}${p.reason ? ` (${esc(p.reason)})` : ""}${scorer && setsSeat(r, e) ? ` <button data-act="del-pen" data-pid="${e.playerId}" data-k="${k}" aria-label="remove">×</button>` : ""}</span>`).join("")}</div>` : "";
   // a match card counts holes; its strokes and points are not a round anyone played for
@@ -291,6 +291,7 @@ export function review(rid, keep = false) {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;
+    if (act !== "pen-add" && !(act === "x-inc" && b.dataset.k === "penaltyShots")) ui.penAsk = null;
     const e = r.entries.find(x => x.playerId === (b.dataset.pid || ui.expanded));
     if (act === "share") return shareSheet(r);
     if (act === "send-img") return sendRound(rid);
@@ -298,7 +299,7 @@ export function review(rid, keep = false) {
     if (act === "ask-club") return askSheet({ club: r.name === "Unlisted course" ? "" : r.name });
     if (act === "expand") { ui.expanded = ui.expanded === e.playerId ? null : e.playerId; ui.selHole = null; return review(rid, true); }
     if (!scorer) return;
-    if (["pick", "sel-hole", "inc", "dec", "par", "pickup", "x-inc", "x-dec", "st-fw", "del-pen"].includes(act) && !(e && edits(e))) return;
+    if (["pick", "sel-hole", "inc", "dec", "par", "pickup", "x-inc", "x-dec", "pen-add", "st-fw", "del-pen"].includes(act) && !(e && edits(e))) return;
     if (act === "del-pen" && !setsSeat(r, e)) return;
     if (act === "pick") { S.setScore(r, e, Number(b.dataset.h), Number(b.dataset.v)); ui.conflicts[rid] = ui.conflicts[rid].filter(x => !(x.pid === b.dataset.pid && x.hole === Number(b.dataset.h))); return review(rid, true); }
     if (act === "sel-hole") { ui.expanded = e.playerId; ui.selHole = Number(b.dataset.h); return review(rid, true); }
@@ -309,7 +310,9 @@ export function review(rid, keep = false) {
       if (e.role !== "team") seedStats(r, e, i, c, kinds);
       return review(rid, true);
     }
+    if (act === "x-inc" && b.dataset.k === "penaltyShots") { ui.penAsk = `${e.playerId}|${ui.selHole}`; return review(rid, true); }
     if (act === "x-inc" || act === "x-dec") { statStep(r, e, ui.selHole, b.dataset.k, act === "x-inc" ? 1 : -1, c, kinds); return review(rid, true); }
+    if (act === "pen-add") { ui.penAsk = null; penAdd(r, e, ui.selHole, b.dataset.v === "water", c, kinds); return review(rid, true); }
     if (act === "st-fw") { statTap(r, e, ui.selHole, act, b); return review(rid, true); }
     // a new list, never the old one changed in place: the last synced copy shares it, and the change would not be seen (sync.js)
     if (act === "del-pen") { e.penalties = (e.penalties || []).filter((_, k) => k !== Number(b.dataset.k)); S.saveEntry(r, e); return review(rid, true); }

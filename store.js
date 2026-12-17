@@ -1490,6 +1490,7 @@ export function toYAML(round) {
         if (x.fairway) f.push(`fairway: ${x.fairway}`);
         if (x.gir !== null && x.gir !== undefined) f.push(`gir: ${x.gir ? "true" : "false"}`);
         if (x.penaltyShots) f.push(`penalty_shots: ${x.penaltyShots}`);
+        if (x.penaltyShots && x.water) f.push(`water_shots: ${x.water}`);
         if (x.bunker) f.push("bunker: true");
         L.push(`  - {${f.join(", ")}}`);
       });

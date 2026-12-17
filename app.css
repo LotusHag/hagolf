@@ -561,7 +561,7 @@ input.efv.hi { text-align: center; font-weight: 600; }
 .xlab { display: block; font-size: 0.5625rem; color: var(--ink3); font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
 .xb { height: 32px; border: 0; background: none; color: var(--ink2); font-size: 1.1875rem; line-height: 1; padding: 0; }
 .xb:active { color: var(--green); }
-.xv { display: inline-grid; place-items: center; justify-self: center; width: 24px; height: 24px; line-height: 1;
+.xv { position: relative; display: inline-grid; place-items: center; justify-self: center; width: 24px; height: 24px; line-height: 1;
   font-size: 0.9375rem; color: var(--ink3); border: 1.5px solid transparent; border-radius: 50%; }
 .xv.on { color: var(--ink); font-weight: 600; }
 /* the card's notation carried onto the greens: the ordinary two-putt rings once, anything better rings twice */
@@ -571,6 +571,13 @@ input.efv.hi { text-align: center; font-weight: 600; }
 .xv.none { color: var(--line2); font-weight: 500; }
 /* the standard answer, shown before the hole is scored: there to be read, not yet written down */
 .xv.soft { opacity: .45; }
+/* a penalty asks where it went, in the stepper's place; the ones in the water ride the count as a drop */
+.xrow2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; }
+.xrow2 .xfwb { display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 0.75rem; letter-spacing: .3px; }
+.xrow2 svg, .xwet svg { width: 8px; height: 10px; fill: currentColor; }
+.xrow2 .xfwb:first-child { color: var(--sc-bogey-ink); }
+.xwet { position: absolute; left: calc(100% - 2px); top: -3px; display: flex; align-items: center; gap: 1px;
+  font-style: normal; font-size: 0.6875rem; color: var(--sc-bogey-ink); }
 .xfwb { min-width: 0; min-height: 32px; border-radius: var(--r-xs); border: 1px solid transparent; padding: 0;
   background: none; color: var(--ink3); font-size: 0.9375rem; font-weight: 700; line-height: 1; }
 .xfwb:active { background: var(--card2); }
@@ -890,7 +897,8 @@ b.sgdown { color: var(--sc-bogey-ink); }
 .tabrow.more-l.more-r .subtabs { mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent); }
 .subtabs::-webkit-scrollbar { display: none; }
 .subtabs button, .subtabs a { flex: none; min-height: 42px; padding: 0 12px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--ink3); font-weight: 600; font-size: 0.9375rem; white-space: nowrap; }
-.subtabs a { display: grid; place-items: center; }
+.subtabs a { display: grid; grid-auto-flow: column; place-items: center; gap: 6px; }
+.subtabs a .n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-s); background: var(--danger); color: oklch(1 0 0); font-size: 0.625rem; font-weight: 700; display: grid; place-items: center; }
 .subtabs button.on, .subtabs a.on { background: transparent; color: var(--ink); border-bottom-color: var(--green); }
 .subtabs.small button { min-height: 36px; font-size: 0.875rem; padding: 0 10px; }
 .fmtlist { margin-top: 6px; }
@@ -1674,7 +1682,9 @@ a.dayl:active { color: var(--green); }
 .dh-stepnote { margin: 6px 0 0; font-size: 0.8125rem; color: var(--ink3); }
 /* the result: four figures in a row (you, Dale, place, DD), a label over each number and a word under it */
 .dh-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
-.dh-stats > div { display: grid; min-width: 0; }
+.dh-stats > div { display: grid; grid-template-rows: 1fr auto auto; min-width: 0; }
+.dh-stats span { align-self: end; }
+.dh-stats + .btn.wide { margin-top: 16px; }
 .dh-stats span { font-size: 0.6875rem; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink3); }
 .dh-stats b { font: 500 2.5rem/1.05 var(--fd); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dh-stats .you b { color: var(--green); }

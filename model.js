@@ -1026,7 +1026,11 @@ export function girFrom(strokes, putts, par) {
 }
 
 /** An empty per-hole record, which is what every hole starts as. */
-export const blankStat = () => ({ putts: null, fairway: null, gir: null, penaltyShots: null, bunker: null });
+export const blankStat = () => ({ putts: null, fairway: null, gir: null, penaltyShots: null, water: null, bunker: null });
+
+// how many of a hole's penalty shots went in the water: never more than the penalties, and unknown on a hole kept
+// before water was asked, even a clean one, so older rounds never read as dry
+export const waterOf = (pen, water) => pen === null || pen === undefined || water === null || water === undefined ? null : Math.min(water, pen);
 
 /** What a scored hole starts at: the ordinary answer, there to be nudged rather than typed out. */
 export const STAT_START = { putts: 2, fairway: "hit", penaltyShots: 0, bunker: 0 };
@@ -1050,6 +1054,7 @@ export function holeStat(raw, { strokes, par }) {
     fairway: hasFairway(par) ? (x.fairway ?? null) : null,
     gir,
     penaltyShots: x.penaltyShots ?? null,
+    water: waterOf(x.penaltyShots, x.water),
     bunker: x.bunker === null || x.bunker === undefined ? null : (x.bunker === true ? 1 : Number(x.bunker)),
     topar: played ? strokes - par : null,
   };
@@ -1076,6 +1081,7 @@ export function statSummary(holes) {
   const sand = sandAsked.filter(h => h.bunker > 0);
   const sandShots = sand.reduce((a, h) => a + h.bunker, 0);
   const pen = hs.filter(h => h.penaltyShots !== null);
+  const wet = hs.filter(h => h.water !== null && h.water !== undefined);
   const total = xs => xs.reduce((a, h) => a + h.putts, 0);
   const fwGir = fw.filter(h => h.gir !== null);
   const fwHit = fwGir.filter(h => h.fairway === "hit"), fwMiss = fwGir.filter(h => h.fairway !== "hit");
@@ -1144,6 +1150,7 @@ export function statSummary(holes) {
       edge: mean(missed.map(h => h.topar)) - mean(greensScored.map(h => h.topar)),
     },
     penalty: !pen.length ? null : { holes: pen.length, total: pen.reduce((a, h) => a + h.penaltyShots, 0) },
+    water: !wet.length ? null : { holes: wet.length, total: wet.reduce((a, h) => a + h.water, 0) },
   };
 }
 

@@ -12,7 +12,8 @@ import { LIBRARY } from "../dales/library.js";
 import { scoreWord } from "../dales/words.js";
 import { showDH } from "../dales/handicap.js";
 import { page, bind, esc, go, toast, firstName, plural, avatar, sheet, confirmSheet, emptyState, panel, app, ICONS } from "../ui.js";
-import { dailyRow, loadGame, tipsSeen, tipSeen, friendMark } from "./daily.js";
+import { dailyRow, loadGame, tipsSeen, tipSeen, friendMark, arcadeBoard } from "./daily.js";
+import { donut, donutKey, pct, parOrBetter } from "./stats.js";
 
 // the Worker's last /arcade answer, kept per account (a shared phone never shows one player's matches to another) and
 // shown only while signed in
@@ -62,7 +63,7 @@ const here = () => { const m = location.hash.match(/^#arcade(?:\/([\w-]+))?$/); 
 function again() {
   const h = here();
   if (!h || h.id === "grind") return;
-  if (h.id) { fetchedAt.delete(h.id); match(h.id); } else { askedAt = 0; arcade(); }
+  if (h.id && !TABS.some(t => t[0] === h.id)) { fetchedAt.delete(h.id); match(h.id); } else { askedAt = 0; arcade(h.id); }
 }
 let watching = null;
 function watch(hash, waiting, poll) {
@@ -126,39 +127,54 @@ function cardOf(m) {
 
 // ---------------------------------------------------------------- the tab
 
+// the Arcade is three tabs, each its own hash: the Grind (#arcade), Dale's Daily and the 1v1s
+const TABS = [["", "The Grind"], ["daily", "Dale's Daily"], ["1v1", "1v1"]];
+let boardWho = "all";
+
 export function arcade(id, k) {
   if (id === "grind") return grindScreen();
   if (id && k !== undefined) return holeScreen(id, +k);
   ownerIs();
-  if (id) return match(id);
-  const signed = A.signedIn(), { matches, rivals } = held();
-  const open = matches.filter(m => m.state === "asked" || m.state === "playing"), done = matches.filter(m => m.state === "done" && !open.some(o => o.series === m.series)).slice(0, 5);
-  const friends = F.held().friends;
+  if (id && !TABS.some(t => t[0] === id)) return match(id);
+  const tab = id || "";
+  if (!A.signedIn()) return page("Arcade", emptyState("vs", "Sign in to play", "The Grind, Dale's Daily and a 1v1 with friends need an account.", `<a class="btn primary" href="#welcome">Sign in</a>`), { back: "", tabs: "arcade" });
+  const { matches } = held(), open = matches.filter(m => m.state === "asked" || m.state === "playing");
+  const waiting = open.filter(m => m.state === "asked" && m.asked === "by them").length;
+  const strip = `<div class="tabrow"><div class="subtabs lsegs">${TABS.map(([v, l]) => `<a href="#arcade${v ? `/${v}` : ""}" class="${tab === v ? "on" : ""}">${l}${v === "1v1" && waiting ? `<span class="n" aria-label="${plural(waiting, "challenge")} waiting">${waiting}</span>` : ""}</a>`).join("")}</div></div>`;
+  const redraw = () => { if ((here()?.id || "") === tab) arcade(id); };
+  page("Arcade", strip + (tab === "daily" ? `${dailyRow()}<div data-dboard></div>` : tab === "1v1" ? vsTab(open) : grindTab()), { back: "", tabs: "arcade" });
+  bind(onTap(redraw));
+  if (tab === "daily") { const el = app.querySelector("[data-dboard]"); if (el) arcadeBoard(el, boardWho); }
+  refresh(redraw);
+  watch(`#arcade${tab ? `/${tab}` : ""}`, tab === "1v1" && open.length > 0, () => refresh(redraw, true));
+}
+
+// the Grind: four figures, one button to the next hole, how its holes have come out, and the handicap ladder
+function grindTab() {
+  const g = grindHeld(), counts = g?.counts || [0, 0, 0, 0, 0, 0], holes = sum(counts);
+  const ring = donut(counts, holes ? `${pct(parOrBetter({ counts }), holes)}%` : "–", "par or better");
+  return `${grindStats(g, true)}
+    <a class="btn primary wide" href="#arcade/grind">${g?.holes ? `Play hole ${g.holes + 1}` : "Play the first hole"}</a>
+    <h2>${ICONS.chart}Your holes</h2><div class="card statcard"><div class="dwrap">${ring}${donutKey(counts)}</div></div>
+    ${g?.ladder?.length ? `<h2>${ICONS.rank}Handicap ladder</h2><div class="dh-bhead" aria-hidden="true"><span>Holes</span><span>Hcp</span></div><div class="rows">${g.ladder.map((r, i) => `${i && r.place - g.ladder[i - 1].place > 1 ? `<div class="dh-gap" aria-hidden="true">···</div>` : ""}<div class="hrow dh-brow${r.you ? " me" : ""}"><span class="n">${g.ladder.some(o => o !== r && o.place === r.place) ? "=" : ""}${r.place}</span><span class="t"><b>${esc(r.you ? "You" : r.name)}</b>${friendMark(r)}</span><span class="dd">${r.holes}</span><span class="v">${esc(showDH(r.handicap))}</span></div>`).join("")}</div>` : ""}`;
+}
+
+// the 1v1s: the nines under way and the challenges, then the record against each friend, then the nines played
+function vsTab(open) {
+  const { matches, rivals } = held(), friends = F.held().friends;
+  const done = matches.filter(m => m.state === "done" && !open.some(o => o.series === m.series)).slice(0, 5);
   const row = m => m.state === "asked" && m.asked === "by them"
     ? `<div class="hrow lead">${avatar(m.them.name, "", m.them.look)}<span class="t"><b>${esc(m.them.name)}</b><span>${esc(lineOf(m))}</span></span>
         <span class="btnrow" style="margin:0;flex:none"><button class="btn small primary" data-act="accept" data-id="${esc(m.id)}">Accept</button><button class="btn small" data-act="decline" data-id="${esc(m.id)}">No</button></span></div>`
     : `<a class="hrow lead" href="#arcade/${esc(m.id)}">${avatar(m.them.name, "", m.them.look)}<span class="t"><b>${esc(m.them.name)}</b><span>${esc(lineOf(m))}</span></span><span class="chev">›</span></a>`;
   // the record against each rival as one figure, nines won and lost
   const record = r => `<a class="hrow lead" href="#arcade/${esc(r.last)}">${avatar(r.name, "", r.look)}<span class="t"><b>${esc(r.name)}</b><span>${r.halved ? `${plural(r.halved, "nine")} halved` : "nines won and lost"}</span></span><span class="v num">${r.won}–${r.lost}</span><span class="chev">›</span></a>`;
-  // the tab is sections of rows like the rest of the app, not a stack of panels
   const sec = (icon, title, inner) => `<h2>${ICONS[icon] || ""}${title}</h2>${inner}`;
   const playedRow = m => `<a class="hrow lead" href="#arcade/${esc(m.id)}">${avatar(m.them.name, "", m.them.look)}<span class="t"><b>${esc(m.them.name)}</b><span>${esc(m.match.nines > 1 ? matchWords(m.match, firstName(m.them.name)) : lineOf(m))}</span></span><span class="chev">›</span></a>`;
-  const g = grindHeld(), hcp = g?.handicap ?? 36;
-  // the Grind as one row: the next hole, its figures, the handicap as the figure
-  const grindRow = `<div class="rows"><a class="hrow" href="#arcade/grind"><span class="t"><b>${g?.holes ? `Hole ${g.holes + 1} next` : "Play the first hole"}</b><span>${esc([g?.holes ? plural(g.holes, "hole") + " played" : "holes one after another, alone", g?.streak ? `streak ${g.streak}` : "", g?.best ? `best run ${g.best}` : ""].filter(Boolean).join(" · "))}</span></span><span class="v num">${esc(showDH(hcp))}<small class="u">hcp</small></span><span class="chev">›</span></a></div>`;
-  page("Arcade", `
-    ${dailyRow()}
-    ${signed ? sec("gauge", "The Grind", grindRow) : ""}
-    ${signed ? sec("vs", "1v1", `<div class="rows">${open.map(row).join("")}
-      <button class="hrow more" data-act="pick" ${friends.length ? "" : "disabled"}><span class="t"><b>Challenge a friend</b><span>${friends.length ? "Nine holes, stroke play, each at your own pace" : "Add a friend under Me, then challenge them here"}</span></span></button></div>`) : ""}
+  return `<div class="rows">${open.map(row).join("")}
+      <button class="hrow more" data-act="pick" ${friends.length ? "" : "disabled"}><span class="t"><b>Challenge a friend</b><span>${friends.length ? "Nine holes, stroke play, each at your own pace" : "Add a friend under Me, then challenge them here"}</span></span></button></div>
     ${rivals.length ? sec("trophy", "Your record", `<div class="rows">${rivals.map(record).join("")}</div>`) : ""}
-    ${done.length ? sec("scorecard", "Played", `<div class="rows">${done.map(playedRow).join("")}</div>`) : ""}
-    ${g?.ladder?.length ? sec("rank", "Handicap ladder", `<div class="dh-bhead" aria-hidden="true"><span>Holes</span><span>Hcp</span></div><div class="rows">${g.ladder.map((r, i) => `${i && r.place - g.ladder[i - 1].place > 1 ? `<div class="dh-gap" aria-hidden="true">···</div>` : ""}<div class="hrow dh-brow${r.you ? " me" : ""}"><span class="n">${g.ladder.some(o => o !== r && o.place === r.place) ? "=" : ""}${r.place}</span><span class="t"><b>${esc(r.you ? "You" : r.name)}</b>${friendMark(r)}</span><span class="dd">${r.holes}</span><span class="v">${esc(showDH(r.handicap))}</span></div>`).join("")}</div>`) : ""}
-    ${signed ? "" : emptyState("vs", "Sign in to play", "Dale's Daily and a 1v1 with friends need an account.", `<a class="btn primary" href="#welcome">Sign in</a>`)}`,
-    { back: "", tabs: "arcade" });
-  bind(onTap(() => arcade()));
-  refresh(() => arcade());
-  watch("#arcade", open.length > 0, () => refresh(() => arcade(), true));
+    ${done.length ? sec("scorecard", "Played", `<div class="rows">${done.map(playedRow).join("")}</div>`) : ""}`;
 }
 
 /** Taps shared by the tab and a match. */
@@ -166,6 +182,7 @@ const onTap = redraw => async ev => {
   const b = ev.target.closest("[data-act]");
   if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
+  if (a === "dwho") { boardWho = b.dataset.t; return redraw(); }
   if (a === "pick") return challenge(await pickFriend(), redraw);
   b.disabled = true;
   if (a === "again") {
@@ -209,7 +226,7 @@ function fetchMatch(id, redraw) {
     const was = JSON.stringify(nines.get(id));
     r.nines.forEach(x => nines.set(x.id, r.nines));
     if (JSON.stringify(r.nines) !== was && location.hash === `#arcade/${id}`) redraw();
-  }).catch(e => { if (e.status === 404 && location.hash === `#arcade/${id}`) { toast("That match isn't here any more"); go("#arcade"); } });
+  }).catch(e => { if (e.status === 404 && location.hash === `#arcade/${id}`) { toast("That match isn't here any more"); go("#arcade/1v1"); } });
 }
 
 function match(id) {
@@ -217,7 +234,7 @@ function match(id) {
   ownerIs();
   const all = nines.get(id), m = all?.find(x => x.id === id) || held().matches.find(x => x.id === id);
   if (Date.now() - (fetchedAt.get(id) || 0) > 30_000) fetchMatch(id, redraw);
-  if (!m) return page("1v1", `<p class="muted center">Fetching the match…</p>`, { back: "#arcade", bell: false });
+  if (!m) return page("1v1", `<p class="muted center">Fetching the match…</p>`, { back: "#arcade/1v1", bell: false });
   const who = firstName(m.them.name), done = m.state === "done", card = cardOf(m);
   const playing = m.state === "playing", next = nextHole(m);
   const said = lineOf(m), head = done ? `<p class="vresult">${esc(said[0].toUpperCase() + said.slice(1))}</p>`
@@ -238,7 +255,7 @@ function match(id) {
   page(m.nine > 1 ? `Nine ${m.nine} v ${who}` : `You v ${who}`, `<div class="vhead">${avatar(A.account()?.name || "?", "", A.account()?.look)}<b class="caps">v</b>${avatar(m.them.name, "", m.them.look)}</div>
     ${score}${head}${m.state === "asked" ? "" : card}${acts}
     ${others.length ? `<h2>The other nines</h2><div class="rows">${others.map(x => `<a class="hrow" href="#arcade/${esc(x.id)}"><span class="t"><b>Nine ${x.nine}</b><span>${esc(lineOf(x))}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}`,
-    { back: "#arcade", bell: false });
+    { back: "#arcade/1v1", bell: false });
   bind(onTap(redraw));
   watch(`#arcade/${id}`, (all || [m]).some(x => x.state === "asked" || x.state === "playing"), () => fetchMatch(id, redraw));
 }
@@ -351,11 +368,12 @@ function holeBelow(id) {
 
 // ---------------------------------------------------------------- the Grind
 
-// four figures: the handicap (and what it was before the last hole), the streak, the best run, the holes played
-function grindStats(g) {
+// four figures: the handicap (and what it was before the last hole), the streak, the best run, and the holes played (under
+// the hole) or the holes in one (on the tab)
+function grindStats(g, tab = false) {
   const stat = (label, value, sub = "", cls = "") => `<div class="${cls}"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
   const h = g?.handicap ?? 36, last = g?.last;
-  return `<div class="dh-stats">${stat("Handicap", esc(showDH(h)), last && last.after === h && last.before !== h ? `was ${esc(showDH(last.before))}` : "", "you")}${stat("Streak", g?.streak || 0)}${stat("Best run", g?.best || 0)}${stat("Holes", g?.holes || 0)}</div>`;
+  return `<div class="dh-stats">${stat("Handicap", esc(showDH(h)), last && last.after === h && last.before !== h ? `was ${esc(showDH(last.before))}` : "", "you")}${stat("Streak", g?.streak || 0)}${stat("Best run", g?.best || 0)}${tab ? stat("Holes in one", g?.aces || 0) : stat("Holes", g?.holes || 0)}</div>`;
 }
 
 /** #arcade/grind: the next hole of your grind, in the Daily's scene, and the next after it from the same screen. */

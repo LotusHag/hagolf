@@ -58,7 +58,7 @@ function refreshSoon() {
   askedAt = Date.now();
   const before = JSON.stringify(s.me && { ...s.me, at: 0 });
   asking = sendPending().then(fetchMe).then(me => {
-    if (JSON.stringify({ ...me, at: 0 }) !== before && location.hash === "#arcade") redraw();
+    if (JSON.stringify({ ...me, at: 0 }) !== before && location.hash === "#arcade/daily") redraw();
   }).catch(() => {}).finally(() => { asking = null; });
 }
 
@@ -103,7 +103,7 @@ const scoreVar = (s, par) => s === H.TEN_PLUS ? "--line2" : s - par <= -2 ? "--s
 
 // ---------------------------------------------------------------- the Arcade row
 
-/** Dale's Daily in the Arcade: today's date, and either how to start or how it went. Read from what the phone kept. */
+/** Dale's Daily on its Arcade tab: today's date, and either how to start or how it went. Read from what the phone kept. */
 export function dailyRow() {
   if (!A.signedIn()) return "";
   refreshSoon();
@@ -120,7 +120,7 @@ export function dailyRow() {
     else if (shots || me.mine?.started) line = n > 1 ? `Under way · hole ${Math.min(n, holesDone + 1)} of ${n}` : `Under way · ${shots} shot${shots === 1 ? "" : "s"} played`;
     else line = ["Not played yet", n > 1 ? `${n} holes` : "", me.streak ? `${me.streak}-day streak` : "", dd].filter(Boolean).join(" · ");
   }
-  return `<h2>${ICONS.flag}Dale's Daily</h2><div class="rows"><a class="hrow" href="#daily"><span class="t"><b>${esc(title)}</b><span>${esc(line)}</span></span><span class="chev">›</span></a></div>`;
+  return `<div class="rows"><a class="hrow" href="#daily"><span class="t"><b>${esc(title)}</b><span>${esc(line)}</span></span><span class="chev">›</span></a></div>`;
 }
 
 // ---------------------------------------------------------------- the screen
@@ -143,7 +143,7 @@ let cur = null;
 
 // the game fills the screen, with nothing of the app's round it but a way out; what's under the hole scrolls up from below
 function shell(title) {
-  page(title, `<div class="dh dh-full"><a class="dh-close" href="#arcade" aria-label="Close ${esc(title)}">${ICONS.x}</a><div data-game><div class="dh-stage dh-wait"><p>Fetching the holes…</p></div></div></div><div class="dh-below" data-below></div>`, { bare: true });
+  page(title, `<div class="dh dh-full"><a class="dh-close" href="#arcade/daily" aria-label="Close ${esc(title)}">${ICONS.x}</a><div data-game><div class="dh-stage dh-wait"><p>Fetching the holes…</p></div></div></div><div class="dh-below" data-below></div>`, { bare: true });
   bind(onTap);
 }
 const say = (html, below = "") => {
@@ -357,6 +357,34 @@ function todayRows(b, n) {
   const dale = { name: "Dale", dale: true, score: ds, dh: b.dale.dh, place: 1 + b.people.filter(p => p.score < ds).length, tied: b.people.some(p => p.score === ds) };
   const all = [...rows, dale].sort((x, y) => x.score - y.score || x.place - y.place);
   return all.map((r, i) => brow(r, r.place, r.tied, "", `<span class="v">${shown(r.score, n)}</span>`, i && r.place - all[i - 1].place > 1 && r.score !== all[i - 1].score && all[i - 1].place >= 50)).join("");
+}
+
+// your friends and you, each placed among themselves
+function friendsOnly(b) {
+  const f = b.people.filter(p => p.friend || p.you);
+  return { ...b, people: f.map(p => ({ ...p, place: 1 + f.filter(o => o.place < p.place).length, tied: f.some(o => o !== p && o.place === p.place) })) };
+}
+
+// the Arcade's Dale's Daily tab: today's board once you've finished today's round, all time until then, of everyone or
+// only your friends. Asked again at most once a minute.
+const boards = new Map();
+export async function arcadeBoard(el, who) {
+  const s = store(), me = s.me;
+  if (!me || me.date !== localIso()) return;
+  const n = me.holes || 1, today = s.results[me.today] || me.days.find(x => x.day === me.today)?.score != null;
+  const url = today ? `/daily/${me.today}/board` : "/daily/standings", kept = boards.get(url);
+  const draw = b => {
+    const v = who === "friends" ? friendsOnly(b) : b;
+    const tabs = subtabs([["all", "Everyone"], ["friends", "Friends"]].map(([t, l]) => `<button type="button" data-act="dwho" data-t="${t}" class="${t === who ? "on" : ""}" aria-pressed="${t === who}">${l}</button>`).join(""), true);
+    el.innerHTML = `<h2>${ICONS.rank}${today ? "Today" : "All time"}</h2>${tabs}<div class="dh-bhead" aria-hidden="true"><span>DD</span><span>${today ? "Score" : "Wins"}</span></div><div class="rows">${today ? todayRows(v, n) : allRows(v)}</div>`;
+  };
+  if (kept) draw(kept.b);
+  if (kept && Date.now() - kept.at < 60_000) return;
+  try {
+    const b = await A.api(url);
+    boards.set(url, { at: Date.now(), b });
+    if (el.isConnected && JSON.stringify(b) !== JSON.stringify(kept?.b)) draw(b);
+  } catch (e) { /* offline: the kept board stands */ }
 }
 
 function allRows(b) {

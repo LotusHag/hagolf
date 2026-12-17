@@ -1,7 +1,7 @@
 // Putts, fairways and the rest: what one tap on the hole writes, and the line that reads them back.
 import * as S from "../store.js";
 import { esc, plural } from "../ui.js";
-import { fmtSigned, hasFairway, STAT_START } from "../model.js";
+import { fmtSigned, hasFairway, STAT_START, waterOf } from "../model.js";
 
 export function statLine(x) {
   const bits = [];
@@ -11,6 +11,7 @@ export function statLine(x) {
   if (x.upDown && x.upDown.made) bits.push(`${x.upDown.made} up and down`);
   if (x.sand && x.sand.holes >= 3) bits.push(`${x.sand.saved}/${x.sand.holes} sand`);
   if (x.penalty) bits.push(plural(x.penalty.total, "penalty shot"));
+  if (x.water && x.water.total) bits.push(`${x.water.total} in the water`);
   return bits.join(" · ");
 }
 
@@ -40,9 +41,10 @@ export function statHolesOf(rounds, pid) {
  * nobody has scored still says nothing at all, because `seedStats` is what writes the ordinary answer down.
  */
 export function statStep(r, e, h, kind, d, c, kinds) {
-  const cur = (e.stats[h] || {})[kind] ?? STAT_START[kind] ?? 0;
+  const x = e.stats[h] || {}, cur = x[kind] ?? STAT_START[kind] ?? 0;
   const next = Math.max(0, Math.min(9, cur + d));
-  S.setStat(r, e, h, { [kind]: next });
+  // a penalty starts as not in the water until its drop is tapped, and taking one off never leaves more wet than taken
+  S.setStat(r, e, h, kind === "penaltyShots" ? { penaltyShots: next, water: Math.min(x.water ?? 0, next) } : { [kind]: next });
   if (kind !== "penaltyShots" || next === cur) return;
   // a penalty shot is a stroke, so it goes on the hole's score at once and the points drop with it;
   // an empty hole starts at par plus the penalty, and a pick-up has no strokes to add it to
@@ -50,6 +52,12 @@ export function statStep(r, e, h, kind, d, c, kinds) {
   if (v === 0) return;
   S.setScore(r, e, h, v === null ? c.par[h] + next : Math.max(1, Math.min(30, v + next - cur)));
   seedStats(r, e, h, c, kinds);
+}
+
+export function penAdd(r, e, h, wet, c, kinds) {
+  statStep(r, e, h, "penaltyShots", 1, c, kinds);
+  const x = e.stats[h] || {};
+  if (wet && x.penaltyShots) S.setStat(r, e, h, { water: Math.min((waterOf(x.penaltyShots, x.water) ?? 0) + 1, x.penaltyShots) });
 }
 
 /**
@@ -63,6 +71,7 @@ export function seedStats(r, e, h, c, kinds) {
   if (v === null || v === 0) return;
   const x = e.stats[h] || {}, patch = {};
   for (const k of ["putts", "penaltyShots", "bunker"]) if (kinds[k] && (x[k] ?? null) === null) patch[k] = STAT_START[k];
+  if (kinds.penaltyShots && (x.water ?? null) === null) patch.water = 0;
   if (kinds.fairway && hasFairway(c.par[h]) && (x.fairway ?? null) === null) patch.fairway = STAT_START.fairway;
   if (Object.keys(patch).length) S.setStat(r, e, h, patch);
 }

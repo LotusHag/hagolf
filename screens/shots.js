@@ -131,11 +131,13 @@ function shortSection(x, sandHere) {
   if (x.upDown && x.upDown.holes >= 4) rows.push(meter("Up and down", x.upDown.made, x.upDown.holes, "up"));
   if (sandHere) rows.push(meter("Sand saves", x.sand.saved, x.sand.holes, "up"));
   const pen = x.penalty && x.penalty.holes >= 9 ? x.penalty : null;
+  const wet = pen && x.water && x.water.holes >= 9 ? x.water : null;
   if (!rows.length && !pen) return null;
   return { tip: `<p><b>Up and down</b>: the green missed in regulation and par or better made anyway.${sandHere ? ` <b>Sand saves</b> ask the same of a greenside bunker.` : ""} Never asked for; it comes from your score.</p>
-      <p><b>Penalty shots</b> are counted a round of 18, over the holes where you kept them.</p>`,
+      <p><b>Penalty shots</b> are counted a round of 18, over the holes where you kept them${wet ? `, and so are the balls <b>in the water</b>, over the holes where you said where your penalties went` : ""}.</p>`,
     html: `${rows.join("")}
-      ${pen ? `${rows.length ? `<div class="sgap"></div>` : ""}${leads([lead(fix((pen.total / pen.holes) * 18, 1), "penalty shots a round", `${pen.total} over ${plural(pen.holes, "hole")}`)])}` : ""}` };
+      ${pen ? `${rows.length ? `<div class="sgap"></div>` : ""}${leads([lead(fix((pen.total / pen.holes) * 18, 1), "penalty shots a round", `${pen.total} over ${plural(pen.holes, "hole")}`),
+        ...(wet ? [lead(fix((wet.total / wet.holes) * 18, 1), "in the water a round", `${wet.total} over ${plural(wet.holes, "hole")}`)] : [])])}` : ""}` };
 }
 
 // ---------------------------------------------------------------- into the green and around it, one card

@@ -78,7 +78,7 @@ A.onChange(s => S.takeAccountKeep(s.account));
 S.takeAccountKeep(A.account());
 
 // What is waiting is asked for after every sync; the home screen and the bell redraw when it changes.
-N.onChange(() => { if (onHome() || location.hash === "#updates" || location.hash === "#arcade") route(); else { const b = document.querySelector(".top .iconbtn[href='#updates']"); if (b) route(); } });
+N.onChange(() => { if (onHome() || location.hash === "#updates" || /^#arcade(\/(daily|1v1))?$/.test(location.hash)) route(); else { const b = document.querySelector(".top .iconbtn[href='#updates']"); if (b) route(); } });
 // Notices and friends change on the server without any synced row changing (a place sent to my address, a friend
 // accepted elsewhere, an event called off), so they are asked after every pull and on coming back to the app, at
 // most twice a minute unless rows changed.

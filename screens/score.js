@@ -8,7 +8,7 @@ import * as Mo from "../model.js";
 import { page, bind, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firstName, toast, land , roundName, roundPlace} from "../ui.js";
 import { handicapFor, scratchFor, stableford } from "../model.js";
 import { scoreStepper, extrasRows, ptsSoFar, mark, stepped } from "../pad.js";
-import { statTap, statStep, seedStats } from "./extras.js";
+import { statTap, statStep, seedStats, penAdd } from "./extras.js";
 import { dropRound, inviteSheet, pchOf, statsPick } from "./players.js";
 import { formatLabel, liveBoard, pointsHidden } from "./home.js";
 import { nameHtml, dayIs } from "./formats.js";
@@ -56,7 +56,7 @@ function block(r, c, e, i, h, kinds) {
       ${tally}
     </div>
     ${ro ? `<div class="pscore"><span></span><span class="sval">${mark(v, par)}</span><span></span></div>`
-      : `${scoreStepper(e, esc(i), h, par, scored && Mo.onPoints(r.format))}${e.role === "team" ? "" : extrasRows(c, e, esc(i), h, kinds)}`}</div>`;
+      : `${scoreStepper(e, esc(i), h, par, scored && Mo.onPoints(r.format))}${e.role === "team" ? "" : extrasRows(c, e, esc(i), h, kinds, ui.penAsk === `${e.playerId}|${h}`)}`}</div>`;
 }
 
 /** The state of a match, in one line, with a concede button for each side on this hole. */
@@ -314,6 +314,12 @@ export function score(rid, hArg) {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;
+    // a penalty half added is let go by any other tap, and its row drawn back to the stepper
+    if (ui.penAsk && act !== "pen-add" && !(act === "x-inc" && b.dataset.k === "penaltyShots")) {
+      const open = r.entries.find(x => ui.penAsk === `${x.playerId}|${h}`);
+      ui.penAsk = null;
+      if (open) refresh(open);
+    }
     if (act === "bag") return bagSheet(r, c, h);
     if (act === "board") { const v = await boardSheet(r, c); if (v && String(v).startsWith("gf-")) { ui.groupFilter[rid] = Number(String(v).slice(3)); delete ui.groupAuto[rid]; return score(rid, h); } return; }
     if (act === "menu") return menuSheet(r, c, h);
@@ -345,7 +351,9 @@ export function score(rid, hArg) {
       if (said) said.textContent = e.scores[h] === 0 ? `${e.name}: picked up` : `${e.name}: ${e.scores[h]}, ${Mo.SCORE_BUCKETS[Mo.scoreBucket(e.scores[h] - par)].label.toLowerCase()}`;
       return land(rowOf(e.playerId)?.querySelector(".sval .mk"));
     }
+    if (act === "x-inc" && b.dataset.k === "penaltyShots") { ui.penAsk = `${e.playerId}|${h}`; return refresh(e); }
     if (act === "x-inc" || act === "x-dec") { statStep(r, e, h, b.dataset.k, act === "x-inc" ? 1 : -1, c, kinds); return refresh(e); }
+    if (act === "pen-add") { ui.penAsk = null; penAdd(r, e, h, b.dataset.v === "water", c, kinds); return refresh(e); }
     if (act === "st-fw") { statTap(r, e, h, act, b); return refresh(e); }
   });
 }
