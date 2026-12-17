@@ -1,7 +1,7 @@
 // Cart Racer, played: the cart's driving and the ball's shots, in fixed steps of DT, with nothing drawn. The cart is
 // always on the gas and steered by one number, -1..1. A turn the tyres cannot hold, or a jerk of the thumb, lets the
 // back go (loose): it slides, turns quicker and scrubs speed if overdone; held at the edge it builds boost, which lifts
-// the top speed. Flat out on good ground with nothing going wrong it also builds rush, a second and bigger lift that a
+// the top speed, and a charge that is let go as a kick of speed when the slide ends. Flat out on good ground with nothing going wrong it also builds rush, a second and bigger lift that a
 // tree, a spin, sand or the water takes away. A tree is ploughed through: a knock, a shove aside and a crawl. The ball is struck as the cart reaches it: how long the leg took against the quickest way there over
 // the ground (a field of travel times to the ball, without the jumps) is the shot's quality q, which sets how far it
 // goes, how well it bends along the hole and how near it finishes. On the green the putt always drops; q is how fast
@@ -19,16 +19,20 @@ const GRIP = [10, 12.5, 12.5, 7, 0, 15, 12.5, 8, 15];     // m/s² sideways befo
 const CARRY = [165, 205, 0, 110, 0, 205, 235, 130, 205];  // m a perfect shot carries from there
 export const T = {
   accel: 15, brake: 24, gravity: 18, turn: 2.5, turnFade: 26,
-  hold: 9, slide: 1.9,            // how fast sideways speed dies, gripping and loose (1/s)
+  hold: 9, slide: 1.9,            // how fast sideways speed dies, gripping and (at the least) loose (1/s)
+  lock: 0.62, regrip: 2.5,        // the slip (rad) full lock holds in a slide; how much sooner a centred thumb gets the grip back (1/s)
   flick: 0.12, flickAt: 0.35,     // a jerk is the thumb's travel inside this many seconds; the back goes past flickAt
-  boost: 0.26, edge: [0.1, 0.52], // top speed gained at full boost; the slip (rad) that builds it
+  boost: 0.26, edge: [0.1, 0.56], // top speed gained at full boost; the slip (rad) that builds it
+  charge: 1.4, kickAt: 0.3,       // s of slide in that band for a full charge; the least charge that kicks when the slide ends
+  kick: 0.25, kickFor: 1.5, punch: 4, // top speed a full kick adds, the s it fades over, and the m/s it gives at once
   rush: 0.5, rushIn: 8,           // top speed gained by a long clean run, and the seconds flat out that takes
   woods: 7,                       // m/s the cart is knocked down to by a tree: slowed and shoved aside, never stopped
   spin: 0.72,                     // slip past this scrubs speed and loses the boost
+  clear: [0.5, 1.1],             // m off the ground where the tyres start to lose their bite, and where it is gone: a hop keeps it
   reach: 3.4, sunk: 2,            // m from the ball that strikes it; s lost in the water
-  fast: 0.86, slow: 1.42,          // the leg's time over the field's: perfect at fast, nothing at slow
+  fast: 0.8, slow: 1.25,           // the leg's time over the field's: perfect at fast, nothing at slow
 };
-export const EV = { AIR: 1, LAND: 2, HIT: 4, SPLASH: 8, BACK: 16, STRIKE: 32, REST: 64, HOLED: 128, PUTT: 256, ROOT: 512, RAIL: 1024 };
+export const EV = { AIR: 1, LAND: 2, HIT: 4, SPLASH: 8, BACK: 16, STRIKE: 32, REST: 64, HOLED: 128, PUTT: 256, ROOT: 512, RAIL: 1024, FULL: 2048, KICK: 4096 };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -111,7 +115,7 @@ export function wayFrom(h, f, x, z, th = 0, steps = 5) {
 
 export function newCart(h) {
   const { x, z, th } = h.start;
-  return { x, z, y: heightAt(h, x, z), vx: 0, vz: 0, vy: 0, th, steer: 0, tgt: 0, flick: 0, loose: 0, boost: 0, rush: 0, tree: null, root: -1, slip: 0, air: false, sunk: 0, safe: [], tick: 0, ev: 0, hit: 0 };
+  return { x, z, y: heightAt(h, x, z), vx: 0, vz: 0, vy: 0, th, steer: 0, tgt: 0, flick: 0, loose: 0, boost: 0, rush: 0, drift: 0, kick: 0, tree: null, root: -1, slip: 0, air: false, sunk: 0, safe: [], tick: 0, ev: 0, hit: 0 };
 }
 export const speedOf = c => Math.hypot(c.vx, c.vz);
 
@@ -122,7 +126,7 @@ export function step(h, c, target, field) {
     if (--c.sunk === 0) {
       // back to where it was safe a second before, facing the way to the ball
       const p = c.safe[Math.max(0, c.safe.length - 5)] || h.start;
-      Object.assign(c, { x: p.x, z: p.z, y: heightAt(h, p.x, p.z), vx: 0, vz: 0, vy: 0, th: field ? wayFrom(h, field, p.x, p.z, p.th) : p.th, loose: 0, boost: 0, rush: 0, tree: null, air: false, safe: [] });
+      Object.assign(c, { x: p.x, z: p.z, y: heightAt(h, p.x, p.z), vx: 0, vz: 0, vy: 0, th: field ? wayFrom(h, field, p.x, p.z, p.th) : p.th, loose: 0, boost: 0, rush: 0, drift: 0, kick: 0, tree: null, air: false, safe: [] });
       c.ev |= EV.BACK;
     }
     return;
@@ -130,19 +134,22 @@ export function step(h, c, target, field) {
   target = clamp(target, -1, 1);
   c.flick = c.flick * Math.exp(-DT / T.flick) + Math.abs(target - c.tgt); c.tgt = target;
   c.steer += clamp(target - c.steer, -9 * DT, 9 * DT);
-  const v = speedOf(c), s = surfAt(h, c.x, c.z);
-  const yaw = -c.steer * T.turn / (1 + v / T.turnFade) * (1 + 0.55 * c.loose) * (c.air ? 0.35 : 1) * Math.min(1, v / 4);
+  c.kick = Math.max(0, c.kick - DT / T.kickFor);
+  const v = speedOf(c), s = surfAt(h, c.x, c.z), bite = c.air ? 1 - clamp((c.y - heightAt(h, c.x, c.z) - T.clear[0]) / (T.clear[1] - T.clear[0]), 0, 1) : 1;
+  const yaw = -c.steer * T.turn / (1 + v / T.turnFade) * (1 + 0.55 * c.loose) * lerp(0.35, 1, bite) * Math.min(1, v / 4);
   c.th += yaw * DT;
   const fx = Math.sin(c.th), fz = Math.cos(c.th), rx = -fz, rz = fx;
   let vf = c.vx * fx + c.vz * fz, vl = c.vx * rx + c.vz * rz;
-  if (!c.air) {
+  if (bite > 0) {
     const limit = GRIP[s] || 8, over = clamp((Math.abs(yaw) * v - limit) / limit, 0, 1), jerk = v > 10 ? clamp((c.flick - T.flickAt) / 0.6, 0, 1) : 0;
-    c.loose = Math.max(c.loose - 1.5 * DT, over, jerk);
-    vl *= Math.exp(-lerp(T.hold, T.slide, c.loose) * DT);
+    c.loose = Math.max(c.loose - (1.5 + T.regrip * (1 - Math.abs(c.steer))) * DT, over, jerk);
+    // loose, the sideways speed dies just fast enough that full lock holds T.lock of slip: the thumb alone slides, it never spins
+    const free = Math.max(T.slide, T.turn / (1 + v / T.turnFade) * 1.55 * Math.min(1, v / 4) / Math.tan(T.lock));
+    vl *= Math.exp(-lerp(T.hold, free, c.loose) * bite * DT);
     const base = TOP[s] || 6, slope = (heightAt(h, c.x + fx, c.z + fz) - heightAt(h, c.x - fx, c.z - fz)) / 2;
     // downhill the cart runs away with you: up to a third more, and a little less up a climb
-    const top = c.tree ? T.woods : base * (1 + T.boost * c.boost + T.rush * c.rush) * (1 + clamp(-slope * 3, -0.12, 0.34));
-    vf = vf < top ? Math.min(top, vf + T.accel * DT) : Math.max(top, vf - T.brake * DT);
+    const top = c.tree ? T.woods : base * (1 + T.boost * c.boost + T.rush * c.rush + T.kick * c.kick) * (1 + clamp(-slope * 3, -0.12, 0.34));
+    vf = vf < top ? Math.min(top, vf + T.accel * bite * DT) : Math.max(top, vf - T.brake * bite * DT);
     vf -= slope * 6 * DT;
     c.slip = Math.atan2(Math.abs(vl), Math.max(Math.abs(vf), 1));
     const grip = Math.abs(yaw) * v / limit;
@@ -154,6 +161,10 @@ export function step(h, c, target, field) {
     else if (v > 10 && c.slip > T.edge[0] && c.slip < T.edge[1]) c.boost = Math.min(1, c.boost + 0.55 * DT);
     else if (v > 10 && grip > 0.7 && grip <= 1) c.boost = Math.min(1, c.boost + 0.3 * DT);
     else c.boost = Math.max(0, c.boost - 0.22 * DT);
+    // the slide's charge: built in the same band, kept while it is overdone, let go as a kick when the tyres bite again
+    if (c.slip > T.spin) c.drift = 0;
+    else if (v > 10 && c.slip > T.edge[0] && c.slip < T.edge[1]) { if (c.drift < 1 && (c.drift = Math.min(1, c.drift + DT / T.charge)) === 1) c.ev |= EV.FULL; }
+    else if (c.slip < T.edge[0] && c.loose < 0.3) { if (c.drift >= T.kickAt) { c.kick = c.drift; vf += T.punch * c.drift; c.ev |= EV.KICK; } c.drift = 0; }
   }
   c.vx = fx * vf + rx * vl; c.vz = fz * vf + rz * vl;
   c.x += c.vx * DT; c.z += c.vz * DT;
@@ -169,7 +180,7 @@ export function step(h, c, target, field) {
   }
   if (c.air) {
     c.vy -= T.gravity * DT; c.y += c.vy * DT;
-    if (c.y <= gh) { c.air = false; c.y = gh; c.hit = -c.vy; c.vy = 0; c.ev |= EV.LAND; if (c.hit > 10) { c.vx *= 0.9; c.vz *= 0.9; c.rush *= 0.8; } }
+    if (c.y <= gh) { c.air = false; c.y = gh; c.hit = -c.vy; c.vy = 0; c.ev |= EV.LAND; const k = 1 - Math.min(0.03, c.hit * 0.004) - clamp((c.hit - 8) * 0.0175, 0, 0.07); c.vx *= k; c.vz *= k; if (c.hit > 10) c.rush *= 0.8; }
   }
 
   // a tree: the cart goes through, shoved to the side it was passing and held to a crawl while it is in there
@@ -182,7 +193,7 @@ export function step(h, c, target, field) {
     c.x += -uz * side * 5 * DT; c.z += ux * side * 5 * DT;
     if (c.tree === t) return;
     const k = sp > T.woods ? Math.max(T.woods / sp, 0.5) : 1;
-    c.vx *= k; c.vz *= k; c.th -= side * 0.22; c.hit = sp; c.loose = 1; c.boost = 0; c.rush *= 0.35; c.ev |= EV.HIT;
+    c.vx *= k; c.vz *= k; c.th -= side * 0.22; c.hit = sp; c.loose = 1; c.boost = 0; c.drift = 0; c.kick = 0; c.rush *= 0.35; c.ev |= EV.HIT;
   });
   c.tree = tree;
   // the woods' roots: crossing one hops the cart, twists it a little and shoves it sideways, each root its own way
@@ -211,7 +222,7 @@ export function step(h, c, target, field) {
     }
   }
   c.deck = deck;
-  if (!c.air && now === S.WATER) { c.sunk = Math.round(T.sunk / DT); c.vx = c.vz = c.vy = 0; c.loose = c.boost = c.rush = 0; c.ev |= EV.SPLASH; return; }
+  if (!c.air && now === S.WATER) { c.sunk = Math.round(T.sunk / DT); c.vx = c.vz = c.vy = 0; c.loose = c.boost = c.rush = c.drift = c.kick = 0; c.ev |= EV.SPLASH; return; }
   if (!c.air && c.tick % 30 === 0 && now !== S.SAND && now !== S.RAMP && speedOf(c) > 3) { c.safe.push({ x: c.x, z: c.z, th: c.th }); if (c.safe.length > 16) c.safe.shift(); }
 }
 
@@ -246,7 +257,7 @@ function strike(run) {
   const h = run.hole, b = run.ball, q = qualityNow(run), from = [b.x, b.z], pin = h.pin, dPin = Math.hypot(pin[0] - b.x, pin[1] - b.z);
   run.strokes++;
   if (b.lie === S.GREEN) {
-    run.flight = { putt: true, from, ctrl: [(b.x + pin[0]) / 2, (b.z + pin[1]) / 2], to: pin, peak: 0, t: 0, dur: Math.max(0.4, dPin / lerp(1.6, 9, q)), holed: true, lie: S.GREEN };
+    run.flight = { putt: true, from, ctrl: [(b.x + pin[0]) / 2, (b.z + pin[1]) / 2], to: pin, peak: 0, t: 0, dur: clamp(dPin / lerp(4, 14, q), 0.35, 2), holed: true, lie: S.GREEN };
     run.last = { q, putt: true, dist: dPin, pen: 0 };
     run.ev |= EV.STRIKE | EV.PUTT;
     return;

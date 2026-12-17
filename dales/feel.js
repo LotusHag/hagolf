@@ -165,23 +165,52 @@ export function cheer(level) {
   CHEER[Math.min(3, level)].forEach((f, k) => bell(t + k * 0.09, f, level === 1 ? 0.06 : 0.09));
 }
 
+/** A slide is fully charged: two quick bright notes. */
+export function charged() {
+  if (!live()) return;
+  const t = ctx.currentTime;
+  tone(t, 0.07, { f: 1320, type: "triangle", gain: 0.1 });
+  tone(t + 0.06, 0.12, { f: 1980, type: "triangle", gain: 0.12 });
+}
+
+/** The slide's charge let go: a thump under a rush of air and a rising rasp, bigger the more there was (0..1). */
+export function kick(power = 1) {
+  if (!live()) return;
+  const t = ctx.currentTime, p = Math.max(0.3, Math.min(1, power));
+  tone(t, 0.16, { f: 120, f2: 55, gain: 0.4 * p });
+  tone(t, 0.3 + 0.2 * p, { f: 150, f2: 150 + 260 * p, type: "sawtooth", gain: 0.09 * p, attack: 0.02 });
+  noise(t, 0.35 + 0.3 * p, { f: 500, f2: 2600, q: 0.8, gain: 0.26 * p, attack: 0.03 });
+}
+
 // Cart Racer's motor and tyres run for a whole hole, unlike every sound above; null until sound is open.
 export function motor() {
   if (!live()) return null;
   const t = ctx.currentTime, hum = ctx.createOscillator(), humLow = ctx.createBiquadFilter(), humGain = ctx.createGain();
   const tyres = ctx.createBufferSource(), band = ctx.createBiquadFilter(), tyreGain = ctx.createGain();
+  const whine = ctx.createOscillator(), whineGain = ctx.createGain(), low = ctx.createBiquadFilter(), rumble = ctx.createGain();
   hum.type = "sawtooth"; humLow.type = "lowpass"; humLow.frequency.value = 500; humGain.gain.value = 0;
   hum.connect(humLow); humLow.connect(humGain); humGain.connect(master);
   tyres.buffer = noiseBuf; tyres.loop = true; band.type = "bandpass"; band.frequency.value = 1700; band.Q.value = 2.5; tyreGain.gain.value = 0;
   tyres.connect(band); band.connect(tyreGain); tyreGain.connect(master);
-  hum.start(t); tyres.start(t);
+  // the same noise, low, for rough ground under the wheels; a thin note that climbs as a slide charges
+  low.type = "lowpass"; low.frequency.value = 160; rumble.gain.value = 0;
+  tyres.connect(low); low.connect(rumble); rumble.connect(master);
+  whine.type = "triangle"; whineGain.gain.value = 0;
+  whine.connect(whineGain); whineGain.connect(master);
+  hum.start(t); tyres.start(t); whine.start(t);
   return {
-    set(speed, slide) {
+    // speed 0..1.8 of cruising, slide 0..1, slip in rad, charge 0..1, rough 0..1, load -1..1 (slowing .. pulling)
+    set(speed, slide, slip = 0, charge = 0, rough = 0, load = 0) {
       const now = ctx.currentTime;
-      hum.frequency.setTargetAtTime(70 + 190 * speed, now, 0.06);
-      humGain.gain.setTargetAtTime(0.02 + 0.05 * speed, now, 0.08);
-      tyreGain.gain.setTargetAtTime(0.16 * slide * Math.min(1, speed * 2), now, 0.05);
+      hum.frequency.setTargetAtTime(70 + 190 * speed + 22 * load, now, 0.06);
+      humLow.frequency.setTargetAtTime(500 + 260 * Math.max(0, load), now, 0.08);
+      humGain.gain.setTargetAtTime(0.02 + 0.05 * speed + 0.02 * Math.max(0, load), now, 0.08);
+      band.frequency.setTargetAtTime(1400 + 1100 * slip, now, 0.05);
+      tyreGain.gain.setTargetAtTime((0.06 + 0.22 * slip) * slide * Math.min(1, speed * 2), now, 0.05);
+      rumble.gain.setTargetAtTime(0.5 * rough * Math.min(1, speed * 2), now, 0.08);
+      whine.frequency.setTargetAtTime(520 + 620 * charge, now, 0.05);
+      whineGain.gain.setTargetAtTime(charge > 0.05 ? 0.012 + 0.022 * charge : 0, now, 0.06);
     },
-    stop() { const now = ctx.currentTime; humGain.gain.setTargetAtTime(0, now, 0.05); tyreGain.gain.setTargetAtTime(0, now, 0.05); hum.stop(now + 0.3); tyres.stop(now + 0.3); },
+    stop() { const now = ctx.currentTime; for (const g of [humGain, tyreGain, rumble, whineGain]) g.gain.setTargetAtTime(0, now, 0.05); hum.stop(now + 0.3); tyres.stop(now + 0.3); whine.stop(now + 0.3); },
   };
 }

@@ -8,7 +8,6 @@ import { pathMeshes } from "./scene-paths.js";
 import { rampMeshes } from "./scene-ramps.js";
 import { rootsOf } from "./roots.js";
 import * as F from "../dales/feel.js";
-import { scoreWord } from "../dales/words.js";
 import { haptic, hapticSuccess } from "../native.js";
 
 const THREE = window.THREE;
@@ -64,15 +63,18 @@ const SHAPES = {
 const box = (w, h, d, hex, x = 0, y = 0, z = 0) => [new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex];
 // the cart faces +z; its wheels are their own meshes so the front pair can steer
 function cartModel() {
-  const g = new THREE.Group(), body = new THREE.Mesh(merge([
+  const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ vertexColors: true }), body = new THREE.Mesh(merge([
     box(1.3, 0.34, 2.3, "#f3efe2", 0, 0.52, 0), box(1.3, 0.3, 0.7, "#2f7d4f", 0, 0.82, 0.82), box(1.2, 0.5, 0.5, "#e9e4d4", 0, 0.92, -0.15),
     box(1.2, 0.16, 0.6, "#3b3b3b", 0, 0.72, 0.2), box(1.36, 0.07, 1.6, "#f3efe2", 0, 2, 0.05),
     ...[[-0.6, 0.72], [0.6, 0.72], [-0.6, -0.62], [0.6, -0.62]].map(([x, z]) => box(0.06, 1.3, 0.06, "#3b3b3b", x, 1.35, z)),
     box(0.5, 0.9, 0.36, "#c0392b", -0.28, 1.1, -0.98), box(0.5, 0.9, 0.36, "#27496d", 0.28, 1.1, -0.98),
-  ]), new THREE.MeshLambertMaterial({ vertexColors: true }));
-  g.add(body);
-  const tyre = new THREE.CylinderGeometry(0.3, 0.3, 0.24, 10).rotateZ(Math.PI / 2), mat = new THREE.MeshLambertMaterial({ color: col("#26262a") });
-  g.wheels = [[0.66, 0.85], [-0.66, 0.85], [0.66, -0.8], [-0.66, -0.8]].map(([x, z]) => { const w = new THREE.Mesh(tyre, mat); w.position.set(x, 0.3, z); g.add(w); return w; });
+    box(1, 0.16, 2, "#3b3b3b", 0, 0.28, 0),
+  ]), mat);
+  body.position.y = 0.2; g.add(body); g.body = body;
+  // a pale hub with a bar across it, so the wheel's turning shows
+  const disc = (r, w, hex) => [new THREE.CylinderGeometry(r, r, w, 12).rotateZ(Math.PI / 2), hex];
+  const tyre = merge([disc(0.38, 0.26, "#26262a"), disc(0.2, 0.3, "#e9e4d4"), box(0.32, 0.09, 0.4, "#8d897c")]);
+  g.wheels = [[0.72, 0.85], [-0.72, 0.85], [0.72, -0.8], [-0.72, -0.8]].map(([x, z]) => { const w = new THREE.Mesh(tyre, mat); w.position.set(x, 0.38, z); w.rotation.order = "YXZ"; w.home = [x, z]; g.add(w); return w; });
   return g;
 }
 
@@ -151,9 +153,34 @@ for (let i = 0; i < PUFFS; i++) puffs.setColorAt(i, new THREE.Color(1, 1, 1));
 scene.add(puffs);
 let puffAt = 0;
 const mat4 = new THREE.Matrix4(), v3 = new THREE.Vector3(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(), tmpC = new THREE.Color();
-function throwUp(x, y, z, hex, n, up = 2, out = 2) {
+const tints = {};
+// tyre marks: flat strips laid behind the back wheels in a slide, the oldest written over
+const MARKS = 360, marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.26, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14180f, transparent: true, opacity: 0.22, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), MARKS);
+marks.frustumCulled = false; marks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+scene.add(marks);
+let markAt = 0;
+const trail = [{ on: false, x: 0, y: 0, z: 0 }, { on: false, x: 0, y: 0, z: 0 }], e3 = new THREE.Euler();
+function wipeMarks() { mat4.makeScale(0, 0, 0); for (let i = 0; i < MARKS; i++) marks.setMatrixAt(i, mat4); marks.instanceMatrix.needsUpdate = true; trail[0].on = trail[1].on = false; }
+wipeMarks();
+// the ground as it is drawn: the mesh's own triangles (split b to c) under what is built on it, where sim.js reads it smooth
+function drawnY(h, x, z) {
+  const fx = clamp((x - h.x0) / 2, 0, h.nx - 1.001), fz = clamp((z - h.z0) / 2, 0, h.nz - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * h.nx + i;
+  const a = h.hts[o], b = h.hts[o + 1], c = h.hts[o + h.nx], d = h.hts[o + h.nx + 1];
+  return (u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v)) + M.heightAt(h, x, z) - M.groundAt(h, x, z);
+}
+// one wheel's mark, from where it last was to here, once it has gone far enough to be worth a strip
+function layMark(t, x, y, z, on) {
+  if (!on) { t.on = false; return; }
+  if (!t.on) { t.on = true; t.x = x; t.y = y; t.z = z; return; }
+  const dx = x - t.x, dy = y - t.y, dz = z - t.z, d = Math.hypot(dx, dz);
+  if (d < 1.4) return;
+  marks.setMatrixAt(markAt = (markAt + 1) % MARKS, mat4.compose(v3.set((x + t.x) / 2, (y + t.y) / 2 + 0.05, (z + t.z) / 2), q4.setFromEuler(e3.set(-Math.atan2(dy, d), Math.atan2(dx, dz), 0, "YXZ")), s3.set(1, 1, d + 0.1)));
+  marks.instanceMatrix.needsUpdate = true; q4.identity();
+  t.x = x; t.y = y; t.z = z;
+}
+function throwUp(x, y, z, hex, n, up = 2, out = 2, big = 1) {
   if (reduce) return;
-  for (; n > 0; n--) { const p = puff[puffAt = (puffAt + 1) % PUFFS], a = Math.random() * TAU; Object.assign(p, { x, y, z, vx: Math.cos(a) * out * Math.random(), vy: up * (0.5 + Math.random()), vz: Math.sin(a) * out * Math.random(), life: 0.5 + Math.random() * 0.3, size: 0.6 + Math.random() * 0.8 }); puffs.setColorAt(puffAt, tmpC.copy(col(hex))); }
+  for (; n > 0; n--) { const p = puff[puffAt = (puffAt + 1) % PUFFS], a = Math.random() * TAU; Object.assign(p, { x, y, z, vx: Math.cos(a) * out * Math.random(), vy: up * (0.5 + Math.random()), vz: Math.sin(a) * out * Math.random(), life: 0.5 + Math.random() * 0.3, size: (0.6 + Math.random() * 0.8) * big }); puffs.setColorAt(puffAt, tints[hex] ||= col(hex)); }
   puffs.instanceColor.needsUpdate = true;
 }
 function stepPuffs(dt) {
@@ -251,7 +278,6 @@ function buildWorld(h) {
 const MARKUP = `<div class="dh-stage cr-stage" data-el="stage">
   <div class="cr-top">
     <div class="cr-plate"><b data-el="clock">0:00.0</b><span data-el="label"></span></div>
-    <div class="cr-plate cr-shots"><b data-el="shots">0</b><span>Shots</span></div>
     <button type="button" class="dh-ic" data-el="again" data-reset aria-label="Start the hole again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4.5v4h4"/></svg></button>
     <button type="button" class="dh-ic dh-sound" data-el="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button>
   </div>
@@ -260,12 +286,13 @@ const MARKUP = `<div class="dh-stage cr-stage" data-el="stage">
   <div class="cr-mark" data-el="mark" hidden><i data-el="marrow"></i><b data-el="markd"></b></div>
   <div class="dh-callout" data-el="callout" hidden><b data-el="callbig"></b><span data-el="callsub"></span></div>
   <div class="cr-rush" data-el="rush" aria-hidden="true"></div>
-  <div class="cr-drive" data-el="drive"><span class="cr-speed" data-el="speed"><b data-el="kmh">0</b> km/h</span><span class="cr-boost"><i data-el="boost"></i></span><span class="cr-steer"><i data-el="knob"></i></span></div>
+  <div class="cr-drive" data-el="drive"><span class="cr-speed" data-el="speed"><b data-el="kmh">0</b> km/h</span><span class="cr-boost"><i data-el="boost"></i></span><span class="cr-steer" data-el="steerbar"><i data-el="knob"></i></span></div>
   <div class="cr-card" data-el="card"></div>
 </div>`;
 
 const clock = M.clock, VMAX = 27 * (1 + M.T.boost + M.T.rush);
-let shownV = 0, gainT = 0;
+let punch = 0, roll = 0, load = 0, shownCh = -1;
+let shownV = 0, gainT = 0, bobY = 0, bobV = 0;
 const LIE = ["Rough", "Fairway", "Green", "Bunker", "Water", "Fairway", "Fairway", "Deep rough", "Fairway"];
 const DUST = h => [L.rough, L.fair, L.green, L.sand, "#ffffff", L.path, L.fair, L.deep, "#c98a3c"][M.surfAt(h, run.cart.x, run.cart.z)];
 
@@ -284,13 +311,12 @@ function callout(big, sub, gold = false) {
 function card(html) { const c = $("card"); c.innerHTML = html; c.hidden = !html; }
 function intro() {
   const b = opts.best;
-  card(`<b class="dh-no">${hole.k + 1}</b><div class="cr-what"><b>Par ${hole.par} · ${hole.len} m</b><span>${b ? `Best ${clock(b[0])} · ${b[1]} ${b[1] === 1 ? "shot" : "shots"}` : opts.tip ? "Slide your thumb to steer. The quicker you reach the ball, the better the shot." : opts.tag || ""}</span></div>
+  card(`<b class="dh-no">${hole.k + 1}</b><div class="cr-what"><b>${hole.len} m</b><span>${b ? `Best ${clock(b[0])}` : opts.tip ? "Slide your thumb to steer. The quicker you reach the ball, the better the shot." : opts.tag || ""}</span></div>
     <div class="cr-acts"><button type="button" class="primary" data-go>Drive</button></div>`);
 }
 function result() {
-  const ms = M.timeMs(run), b = opts.best, quicker = !b || ms < b[0], fewer = !b || run.strokes < b[1];
-  card(`<b class="dh-no">${hole.k + 1}</b><div class="cr-what"><b>${scoreWord(run.strokes, hole.par)}</b><span>Par ${hole.par}</span></div>
-    <div class="cr-figs"><div><span>Time</span><b>${clock(ms)}</b><small>${quicker ? "your best" : `best ${clock(b[0])}`}</small></div><div><span>Shots</span><b>${run.strokes}</b><small>${fewer ? "your best" : `best ${b[1]}`}</small></div></div>
+  const ms = M.timeMs(run), b = opts.best, quicker = !b || ms < b[0];
+  card(`<b class="dh-no">${hole.k + 1}</b><div class="cr-what"><b>${clock(ms)}</b><span>${quicker ? "Your best" : `Best ${clock(b[0])}`}</span></div>
     <div class="cr-acts">${opts.actions.map((a, i) => `<button type="button" class="${a.primary ? "primary" : ""}" data-act="${i}">${a.label}</button>`).join("")}</div>`);
 }
 
@@ -305,8 +331,8 @@ function begin() {
 function again() {
   if (!started || !run || run.over) return;
   run = M.newRun(hole);
-  shake = 0; sinkY = 0; acc = 0; calloutT = 0; shownV = 0; camYaw = run.cart.th;
-  $("callout").hidden = true; $("shots").textContent = 0;
+  shake = 0; sinkY = 0; acc = 0; calloutT = 0; shownV = 0; camYaw = run.cart.th; punch = 0; wipeMarks();
+  $("callout").hidden = true;
 }
 
 function down(e) {
@@ -315,7 +341,8 @@ function down(e) {
   if (!started || steerId !== null) return;
   steerId = e.pointerId; steerX = e.clientX; steer = 0;
 }
-function move(e) { if (e.pointerId === steerId) steer = clamp((e.clientX - steerX) / (W * 0.2), -1, 1); }
+// past full lock the anchor is dragged along, so the way back answers from the first pixel
+function move(e) { if (e.pointerId === steerId) { steerX = clamp(steerX, e.clientX - W * 0.2, e.clientX + W * 0.2); steer = clamp((e.clientX - steerX) / (W * 0.2), -1, 1); } }
 function up(e) { if (e.pointerId === steerId) { steerId = null; steer = 0; } }
 function tap(e) {
   const b = e.target.closest("button");
@@ -331,22 +358,29 @@ function events() {
   if (!ev) return;
   const gy = M.heightAt(hole, c.x, c.z);
   if (ev & EV.LAND && c.hit > 3) { F.land("hard", clamp(c.hit / 14, 0.15, 1)); haptic(c.hit > 8 ? "MEDIUM" : "LIGHT"); shake = Math.max(shake, clamp(c.hit / 30, 0, 0.5)); throwUp(c.x, gy, c.z, DUST(hole), 5, 2.5, 3); }
+  if (ev & EV.ROOT) bobV += 1.6;
+  if (ev & EV.LAND) bobV -= Math.min(c.hit, 12) * 0.3;
   if (ev & EV.ROOT) { F.land("hard", 0.35); haptic("LIGHT"); shake = Math.max(shake, 0.3); throwUp(c.x, gy + 0.1, c.z, "#6b4a2c", 3, 1.6, 1.6); }
   if (ev & EV.RAIL) { F.knock(clamp(c.hit / 20, 0.2, 0.7)); haptic("LIGHT"); shake = Math.max(shake, 0.25); }
+  if (ev & EV.FULL) { F.charged(); haptic("LIGHT"); }
+  if (ev & EV.KICK) {
+    F.kick(c.kick); haptic(c.kick > 0.7 ? "HEAVY" : "MEDIUM"); punch = c.kick;
+    const d = $("drive"); d.classList.remove("kick"); void d.offsetWidth; d.classList.add("kick");
+    throwUp(c.x - Math.sin(c.th) * 1.2, gy + 0.3, c.z - Math.cos(c.th) * 1.2, "#ffcf3a", 8, 2.4, 3.5, 0.6);
+  }
   if (ev & EV.HIT) { F.knock(clamp(c.hit / 16, 0.3, 1)); haptic("HEAVY"); shake = 0.7; throwUp(c.x, gy + 1.2, c.z, L.deep, 10, 4, 4); }
   if (ev & EV.SPLASH) { F.land("water"); haptic("HEAVY"); throwUp(c.x, gy + 0.6, c.z, "#e8f6ff", 16, 6, 4); callout("Splash", "Back on dry land in a moment"); }
   if (ev & EV.STRIKE) {
     const l = run.last, gold = l.q >= 1;
     F.strike(l.putt ? 3 : l.dist > 160 ? 0 : l.dist > 70 ? 1 : 2, 0.4 + 0.6 * l.q, l.q); haptic("MEDIUM");
     if (l.putt) callout(M.QWORD(l.q), "Putt", gold);
-    else callout(M.QWORD(l.q), `${Math.round(l.dist)} m · ${l.pen ? "In the water, +1" : l.tree ? "Hit a tree" : l.trees ? "In the trees" : LIE[l.lie]}`, gold);
-    $("shots").textContent = run.strokes;
+    else callout(M.QWORD(l.q), `${Math.round(l.dist)} m · ${l.pen ? "In the water" : l.tree ? "Hit a tree" : l.trees ? "In the trees" : LIE[l.lie]}`, gold);
   }
   if (ev & EV.REST) F.land(run.ball.lie === S.SAND ? "sand" : run.ball.lie === S.GREEN ? "green" : "grass", 0.6);
   if (ev & EV.HOLED) {
-    F.cup(); F.cheer(clamp(hole.par - run.strokes + 1, 0, 3)); hapticSuccess();
+    F.cup(); F.cheer(!opts.best || M.timeMs(run) < opts.best[0] ? 2 : 1); hapticSuccess();
     hum?.stop(); hum = null;
-    $("shots").textContent = run.strokes; $("clock").textContent = clock(M.timeMs(run));
+    $("clock").textContent = clock(M.timeMs(run));
     opts.onOver?.({ ms: M.timeMs(run), strokes: run.strokes });
     $("callout").hidden = true; calloutT = 0;
     result();
@@ -359,12 +393,27 @@ function draw(dt) {
   // the cart: on the ground's slope, leaning out of a turn, nose down in the air; under the water while it is sunk
   sinkY = c.sunk ? Math.min(1.6, sinkY + dt * 2.5) : 0;
   const along = (M.heightAt(hole, c.x + fx, c.z + fz) - M.heightAt(hole, c.x - fx, c.z - fz)) / 2, across = (M.heightAt(hole, c.x - fz, c.z + fx) - M.heightAt(hole, c.x + fz, c.z - fx)) / 2;
-  pitch = lerp(pitch, c.air ? clamp(-c.vy * 0.03, -0.35, 0.35) : -Math.atan(along), Math.min(1, dt * 12));
+  pitch = lerp(pitch, (c.air ? clamp(-c.vy * 0.03, -0.35, 0.35) : -Math.atan(along)) - (reduce ? 0 : 0.07 * punch), Math.min(1, dt * 12));
   lean = lerp(lean, (c.air ? 0 : -Math.atan(across)) - c.steer * 0.1 * Math.min(1, v / 14) * (1 + c.loose), Math.min(1, dt * 10));
   cart.position.set(c.x, c.y - sinkY, c.z); cart.rotation.set(pitch, c.th, lean, "YXZ");
   cart.wheels[0].rotation.y = cart.wheels[1].rotation.y = -c.steer * 0.45;
+  // suspension: the body bounces on a soft spring; each wheel reaches for the ground under it as far as its travel goes
+  if (!reduce) { bobV += (-150 * bobY - 9 * bobV) * dt; bobY += bobV * dt; if (bobY < -0.18 || bobY > 0.28) { bobY = clamp(bobY, -0.18, 0.28); bobV = 0; } }
+  cart.body.position.y = 0.2 + bobY;
+  // the turning is held under the rate where the hub's bar would seem to run backwards
+  const sp = Math.sin(pitch), sl = Math.sin(lean), spin = reduce || c.sunk ? 0 : Math.min(v / 0.38 * dt, 0.6);
+  for (const w of cart.wheels) {
+    const lx = w.home[0], lz = w.home[1], under = M.heightAt(hole, c.x + fx * lz + fz * lx, c.z + fz * lz - fx * lx);
+    const to = 0.38 + clamp(under - (c.y - sp * lz + sl * lx), -0.24, 0.18);
+    // pushed up at once by the ground, let down by its spring
+    w.position.y = to > w.position.y ? to : lerp(w.position.y, to, Math.min(1, dt * 16));
+    w.rotation.x += spin;
+  }
   shadow.position.set(c.x, gy + 0.05, c.z); shadow.rotation.y = c.th; shadow.material.opacity = clamp(1 - (c.y - gy) / 8, 0.25, 1); shadow.visible = !c.sunk;
-  if (!c.air && !c.sunk && v > 9 && (c.loose > 0.35 || M.surfAt(hole, c.x, c.z) === S.SAND) && Math.random() < dt * 40) throwUp(c.x - fx * 1.1, gy + 0.2, c.z - fz * 1.1, DUST(hole), 1, 1.6, 1.4);
+  // the back tyres in a slide: dust from each, pale and then gold as the slide charges, and the marks they leave
+  const rolling = !c.air && !c.sunk && v > 9, slid = rolling && c.loose > 0.35, mark = slid && c.slip > 0.12, sx = fz * 0.66, sz = -fx * 0.66, bx = c.x - fx * 0.8, bz = c.z - fz * 0.8;
+  if ((slid || (rolling && M.surfAt(hole, c.x, c.z) === S.SAND)) && Math.random() < dt * (30 + 70 * c.slip)) { const k = Math.random() < 0.5 ? 1 : -1; throwUp(bx + sx * k, gy + 0.2, bz + sz * k, c.drift >= 1 ? "#ffcf3a" : c.drift >= M.T.kickAt ? "#fff1b8" : DUST(hole), 1, 1.6, 1.4, c.drift >= M.T.kickAt ? 0.6 : 1); }
+  layMark(trail[0], bx + sx, mark ? drawnY(hole, bx + sx, bz + sz) : 0, bz + sz, mark); layMark(trail[1], bx - sx, mark ? drawnY(hole, bx - sx, bz - sz) : 0, bz - sz, mark);
   stepPuffs(dt);
 
   // the ball: in the air along its flight, or where it lies, under its beam
@@ -375,18 +424,23 @@ function draw(dt) {
   beam.visible = !run.over && !(f && f.holed);
   beam.position.set(b.x, M.heightAt(hole, b.x, b.z), b.z);
 
-  // the camera: behind where the cart is going, so a slide shows; wider as it goes faster
+  // the camera: behind where the cart is going and a little round toward its nose, so a slide shows and the corner is seen into;
+  // lower, further back and wider as it goes faster, thrown back by a kick and leant with the turn
   const heading = v > 6 ? Math.atan2(c.vx, c.vz) : c.th;
-  let d = heading - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-  camYaw += d * Math.min(1, dt * 5);
-  const fast = clamp((v - 24) / (VMAX - 24), 0, 1), back = 9 + (reduce ? 0 : 2.5 * fast);
+  let nose = c.th - heading; nose = v > 6 ? clamp(Math.atan2(Math.sin(nose), Math.cos(nose)), -0.8, 0.8) : 0;
+  let d = heading + 0.35 * nose - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+  camYaw += d * Math.min(1, dt * 6);
+  punch = Math.max(0, punch - dt * 1.6);
+  const fast = clamp((v - 24) / (VMAX - 24), 0, 1), back = 9 + (reduce ? 0 : 2.5 * fast + 1.6 * punch);
   const cxs = Math.sin(camYaw), czs = Math.cos(camYaw), px = c.x - cxs * back, pz = c.z - czs * back;
   shake = Math.max(0, shake - dt * 2.2);
-  const jolt = reduce ? 0 : shake * 0.5 + fast * 0.05;
-  camera.position.set(px + (Math.random() - 0.5) * jolt, Math.max(c.y + 4.4, M.heightAt(hole, px, pz) + 1.6) + (Math.random() - 0.5) * jolt, pz);
+  const jolt = reduce ? 0 : shake * 0.5 + fast * 0.05 + punch * 0.08;
+  camera.position.set(px + (Math.random() - 0.5) * jolt, Math.max(c.y + 4.4 - (reduce ? 0 : 0.6 * fast), M.heightAt(hole, px, pz) + 1.6) + (Math.random() - 0.5) * jolt, pz);
   camera.lookAt(c.x + cxs * 24, c.y + 2.4, c.z + czs * 24);
-  const fov = reduce ? 74 : 68 + 20 * clamp(v / VMAX, 0, 1) + 4 * c.boost;
-  if (Math.abs(fov - camera.fov) > 0.05) { camera.fov = lerp(camera.fov, fov, Math.min(1, dt * 4)); camera.updateProjectionMatrix(); }
+  roll = lerp(roll, reduce ? 0 : c.steer * 0.045 * Math.min(1, v / 18) * (1 + 0.5 * c.loose), Math.min(1, dt * 5));
+  camera.rotateZ(-roll);
+  const fov = reduce ? 74 : 68 + 20 * clamp(v / VMAX, 0, 1) + 4 * c.boost + 9 * punch;
+  if (Math.abs(fov - camera.fov) > 0.05) { camera.fov = lerp(camera.fov, fov, Math.min(1, dt * (punch > 0 ? 10 : 4))); camera.updateProjectionMatrix(); }
   // the sky goes with the camera, so the far plane never cuts into it
   sky3?.position.set(camera.position.x, 0, camera.position.z);
   renderer.render(scene, camera);
@@ -403,14 +457,18 @@ function hud(dt, v) {
   $("pword").textContent = M.QWORD(q);
   $("powerbox").classList.toggle("gold", q >= 1);
   // speed: the figure, a bar to flat out, gold while the cart is still gaining, and streaks round the edge past cruising
+  load = lerp(load, clamp((v - shownV) / Math.max(dt, 0.004) / M.T.accel, -1, 1), Math.min(1, dt * 6));
   const gain = v - shownV > dt * 0.8 && v > 20; shownV = v;
   gainT = gain ? 0.35 : Math.max(0, gainT - dt);
   $("kmh").textContent = Math.round(v * 3.6);
   $("boost").style.transform = `scaleX(${clamp(v / VMAX, 0, 1)})`;
   $("drive").classList.toggle("up", gainT > 0);
-  const fast = reduce ? 0 : clamp((v - 24) / (VMAX - 24), 0, 1);
+  const fast = reduce ? 0 : Math.max(clamp((v - 24) / (VMAX - 24), 0, 1), punch);
   $("rush").style.opacity = fast; if (fast) $("rush").style.transform = `rotate(${Math.random() * 360}deg) scale(${1.5 + Math.random() * 0.15})`;
   $("knob").style.transform = `translateX(${c.tgt * 46}px)`;
+  // the knob wears the slide's charge: a ring that grows, gold when it is full
+  const ch = Math.round(c.drift * 20) / 20;
+  if (ch !== shownCh) { shownCh = ch; $("steerbar").style.setProperty("--c", ch); $("steerbar").classList.toggle("full", ch >= 1); }
   if (calloutT > 0 && (calloutT -= dt) <= 0) $("callout").hidden = true;
   // the ball's marker: over the ball with the metres to it, or at the screen's edge pointing the way
   const mark = $("mark"), dist = Math.hypot(b.x - c.x, b.z - c.z);
@@ -429,7 +487,8 @@ function hud(dt, v) {
   g.drawImage(mapBase, 0, 0, m.width, m.height);
   const dot = (x, z, r, fill) => { g.beginPath(); g.arc(X(x), Z(z), r, 0, TAU); g.fillStyle = fill; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#16210f"; g.stroke(); };
   dot(hole.pin[0], hole.pin[1], 4, "#e0392b"); dot(b.x, b.z, 4, BALL); dot(c.x, c.z, 5, "#ffffff");
-  hum?.set(clamp(v / 30, 0, 1.6), c.air ? 0 : c.loose);
+  const under = c.air || c.sunk ? S.FAIRWAY : M.surfAt(hole, c.x, c.z);
+  hum?.set(clamp(v / 30, 0, 1.8), c.air ? 0 : c.loose, c.slip, c.drift, under === S.ROUGH ? 0.5 : under === S.DEEP || under === S.SAND ? 1 : 0, load);
 }
 
 function frame(now) {
@@ -466,7 +525,7 @@ export function mountCart(root, o) {
   mounted = true; started = false; steer = 0; steerId = null; shake = 0; calloutT = 0; sinkY = 0;
   run = M.newRun(hole);
   buildWorld(hole);
-  camYaw = run.cart.th; camera.fov = 74;
+  camYaw = run.cart.th; camera.fov = 74; punch = 0; shownCh = -1; wipeMarks();
   $("label").textContent = o.label || "";
   // the map: as wide as it needs for a hole this long, in the screen's own pixels
   const m = $("map"), mh = Math.min(170, 84 * hole.D / hole.W), mw = mh * hole.W / hole.D, dpr = Math.min(2, devicePixelRatio || 1);
