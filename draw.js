@@ -837,12 +837,16 @@ export function outcomeBar(ax, x, y, w, h, counts, total, gap = 0.04, label = tr
 
 export function legend(ax, x, y, items, fontsize = 8, sw = 0.028, sh = 0.018, pad = 0.02, color = null) {
   const T = ax.fig.T;
+  // one baseline for every name, so a name with a descender ("Bogey") does not ride higher than the rest
+  const base = y + ax.down() * ax.UY(fontsize / 72 * 0.36);
   for (const [name, col] of items) {
     ax.rbox(x, y - sh / 2, sw, sh, col, 0.004);
-    ax.text(x + sw * 1.4, y, name, { size: fontsize, color: color || T.INK_3, va: "center" });
+    ax.text(x + sw * 1.4, base, name, { size: fontsize, color: color || T.INK_3 });
     x = x + sw * 1.4 + ax.textWidth(name, fontsize) + pad;
   }
 }
+/** How wide `legend` draws the same items, in the axes' own units. */
+export const legendWidth = (ax, items, fontsize = 8, sw = 0.028, pad = 0.02) => items.reduce((w, [name]) => w + sw * 1.4 + ax.textWidth(name, fontsize) + pad, -pad);
 
 // ---------------------------------------------------------------- marks drawn by hand
 // Seeded by where the mark sits, so a sheet drawn twice comes out the same and no two rings on it match.

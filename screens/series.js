@@ -7,14 +7,14 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
 import * as Fl from "../flights.js";
-import { page, bind, esc, go, ui, toast, plural, firstName, ordinal, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, subtabs, avatar, parseHI, hiOk } from "../ui.js";
+import { page, bind, esc, go, ui, toast, plural, firstName, ordinal, fmtDate, shortDate, courseTitle, courseBy, sheet, formSheet, confirmSheet, shareLink, shareSheet, iconBtn, subtabs, avatar, parseHI, hiOk } from "../ui.js";
 import { fmtIndex, snake, fillFromBottom, MAJOR_DECIDES, MAJOR_LEAD } from "../model.js";
 import { runsIt, siteDraftWords } from "./league.js";
 import { seatMe, askMyIndex, fillMySeat } from "./together.js";
 import { seatOnEvent, askTeams, teamTable, hasBye, fixtureEvent, stillToDo } from "./event.js";
 import { previewPage } from "./gate.js";
 import { eventPlayoffs, playoffSheet } from "./playoff.js";
-import { sendEvent } from "../images.js";
+import { eventImages } from "../images.js";
 import { leftLine, nameHtml, isMajors, marksMajors, siteOf } from "./formats.js";
 
 const OPEN = { none: "Nobody: I fill every place", society: "Members of the society tap I'm in", link: "Anyone I send the link to" };
@@ -1072,11 +1072,11 @@ export function series(id, tab = null) {
       ${e.openTo === "link" ? row("link", "Send the link", "whoever opens it takes an open place") : ""}
       ${!P.major && (P.teams.length || P.flights.some(Fl.isMatch)) ? row("teams", "Teams", P.teams.length ? `${P.teams.join(" v ")}: every match scores for them` : "none: every match stands alone") : ""}
     </div><p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : "";
-  const images = anyLive || P.flights.length > 1 ? `<div class="btnrow"><button class="btn" data-act="images">Send the format${anyLive ? " and the boards" : ""}</button></div>` : "";
+  const images = anyLive || P.flights.length > 1;
 
   const days = Fl.daysOf(P), span = days.length ? `${fmtDate(days[0].date)}${days.length > 1 ? ` – ${fmtDate(days[days.length - 1].date)}` : ""}` : "";
-  page(e.name, `${me}${tabs}${body}${images}${run}`,
-    { back: g ? `#league/${g.id}/days` : "#home", sub: [span, P.rounds.length || !P.days ? plural(P.rounds.length, P.days ? "stage" : "round") : "", g ? g.name : ""].filter(Boolean).join(" · "), bell: false });
+  page(e.name, `${me}${tabs}${body}${run}`,
+    { back: g ? `#league/${g.id}/days` : "#home", sub: [span, P.rounds.length || !P.days ? plural(P.rounds.length, P.days ? "stage" : "round") : "", g ? g.name : ""].filter(Boolean).join(" · "), bell: false, actions: images ? iconBtn("images", "share", "Share") : "" });
   watchFlow();
   if (ui.seriesNew === id) { ui.seriesNew = null; addToField(e).then(() => series(id)); }
   bind(async ev => {
@@ -1117,7 +1117,7 @@ export function series(id, tab = null) {
     if (act === "playoff") { const L = eventPlayoffs(e)[Number(b.dataset.id)]; if (L) await playoffSheet(e.leagueId, L.c, L.B, L.B.run.holes.length); }
     if (act === "cut") { const t = Fl.cutTies(e, Pn).find(x => x.key === b.dataset.id); if (t) await cutSheet(e, Pn, t); }
     if (act === "place") return go(`#event/${b.dataset.id}`);
-    if (act === "images") return sendEvent(id);
+    if (act === "images") { const I = eventImages(id); return I ? shareSheet({ lead: e.name, ...I }) : toast("Nothing to draw yet"); }
     if (act === "join") b.disabled = true;
     if (act === "join") {
       // the event's cards are readable now, so Home asks again who I may be on them

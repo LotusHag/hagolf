@@ -1,17 +1,20 @@
-// What every "Send the …" hands out: which images fit a round, a society or your own numbers, which one each
-// place opens on, and how each is drawn. The image screen (graphics.js) draws from the same lists, so a door
-// and the screen behind it never disagree about what a board is called or what is on it.
+// What every share button hands out: which images fit a round, a society, an event or your own numbers, which one
+// each place opens on, and how each is drawn. ui.js's shareSheet shows them; every image a place has is listed there.
 import * as S from "./store.js";
 import * as B from "./brand.js";
 import * as A from "./auth.js";
-import { ui, go, previewSheet, courseBy, courseTitle, toast, plural, firstName, themeForRound, themeFor, appTheme, makeTheme, sizedLooks, fmtDate } from "./ui.js";
+import { courseBy, courseTitle, plural, firstName, themeForRound, themeFor, appTheme, makeTheme, sizedLooks, fmtDate } from "./ui.js";
 import { computeLeaving, leagueStats, isMatchFormat, onPoints, fix, fmtToPar, twinsOnCard, inSeatOrder } from "./model.js";
 import { grossLeaderboard, stablefordLeaderboard, netLeaderboard, matchPoster, bothBoards, holesPoster, standingsPoster, dayPoster, eventPoster, STANDINGS_TITLES } from "./posters.js";
 import * as Fl from "./flights.js";
-import { statsFieldPoster, statsPlayerPoster, statsMinePoster } from "./statsposters.js";
+import { statsFieldPoster, statsNinesPoster, statsExtrasPoster, statsPlayerPoster, statsMinePoster } from "./statsposters.js";
 import { renderCards } from "./cards.js";
 import { BRAND_STYLES, dayOutSheet, leagueSheet } from "./brandsheets.js";
-import { leagueResults, standingsFor, FORMAT_NAMES, shownSeason } from "./screens/formats.js";
+import { leagueResults, standingsFor, FORMAT_NAMES, shownSeason, isMyRow } from "./screens/formats.js";
+import { ninesForPoster, leagueRounds } from "./screens/stats.js";
+
+// the extras (putts, fairways and the rest) go on every image of a card that kept them
+const EXTRAS = { extras: true };
 
 // ---------------------------------------------------------------- a round
 /** Every round image by its key: what a person calls it, and how it is drawn. */
@@ -47,7 +50,7 @@ function mySeatId(r) {
 }
 
 const fileName = (title, name, tag) => `${title} - ${name}${tag ? " (phone)" : ""}.png`.replace(/[\\/:*?"<>|]+/g, "-");
-/** One image in the sizes this phone last chose, each named the way a person would name it. */
+/** One image in the size this phone last chose, named the way a person would name it. */
 const sized = (T, title, name, make) => sizedLooks(T).map(([Tz, tag]) => ({ fig: make(Tz), file: fileName(title, name, tag) }));
 
 /** A card computed for its images, two golfers of one name on it numbered as its review numbers them. */
@@ -59,13 +62,6 @@ function roundModel(rid) {
   try { return { r, M: cardBoards(r, c) }; } catch (e) { return null; }
 }
 
-/** The words on a round's door: what the image it opens on is. */
-export function roundDoor(rid) {
-  const x = roundModel(rid);
-  if (!x || !x.M.field) return null;
-  const key = roundDefault(x.M, x.r);
-  return key === "match" ? "Send the match" : key === "cards" ? "Send your card" : "Send the board";
-}
 export function roundDefault(M, r) {
   const kinds = roundKinds(M, B.brandOfRound(r.id));
   if (M.field === 1 && !M.matches.length && kinds.includes("cards")) return "cards";
@@ -82,36 +78,34 @@ function roundSays(M, key) {
 }
 
 /**
- * The round's sheet, opened on `want` (or the board the card is settled on), with the others this card has
- * one tap away. `pid` makes it that player's card instead of mine.
+ * Every image of a finished card: its boards, then every player's card, mine first. It opens on `want`, or on the board
+ * the card is settled on; `pid` opens it on that player's card. Null while there is no finished card to draw.
  */
-export async function sendRound(rid, want = null, pid = null) {
+export function roundImages(rid, want = null, pid = null) {
   const x = roundModel(rid);
-  if (!x || !x.M.field) return toast("No finished card to draw yet");
+  if (!x || !x.M.field) return null;
   const { r, M } = x, brand = B.brandOfRound(rid);
   const T = makeTheme(themeForRound(rid));
-  const kinds = roundKinds(M, brand);
-  const mine = M.players.find(p => p.id === (pid || mySeatId(r))) || null;
+  const kinds = roundKinds(M, brand), me = mySeatId(r);
   const draw = make => () => B.withBrand(brand, r.date, () => make());
   const choices = [];
-  const board = k => ({ key: k, label: ROUND_IMAGES[k].name, sub: roundSays(M, k), render: draw(() => sized(T, r.name, ROUND_IMAGES[k].name, Tz => ROUND_IMAGES[k].make(M, Tz))) });
-  const card = p => ({ key: "cards", label: p.id === mySeatId(r) ? "Your card" : `${firstName(p.name)}'s card`, sub: p.gross === null ? "no return" : `${p.gross} gross${isMatchFormat(M.format) ? "" : ` · ${p.pts} pts`}`,
-    render: draw(() => sized(T, r.name, p.name, Tz => renderCards(M, Tz, [p.name], { extras: S.statsOnImages() })[0].fig)) });
-  // a partner's round opens on the partner's own sheet, where the card is not settled as a match
+  // a partner's round leads with the partner's own sheet, where the card is not settled as a match
   if (brand && !isMatchFormat(M.format)) {
     const st = styleOf(brand, "dayout");
     choices.push({ key: `bs:dayout:${st}`, label: `${brand.name}'s board`, sub: roundSays(M, kinds[0]), render: draw(() => sized(T, r.name, "Day out", Tz => dayOutSheet(M, Tz, st))) });
   }
-  for (const k of kinds) {
-    if (k === "cards") { if (mine) choices.push(card(mine)); continue; }
-    if (k === "both") continue;   // the two boards it repeats are both here already
-    choices.push(board(k));
+  for (const k of kinds.filter(k => k !== "cards"))
+    choices.push({ key: k, label: ROUND_IMAGES[k].name, sub: k === "both" || k === "holes" ? plural(M.field, "player") : roundSays(M, k), render: draw(() => sized(T, r.name, ROUND_IMAGES[k].name, Tz => ROUND_IMAGES[k].make(M, Tz))) });
+  if (kinds.includes("cards")) {
+    const players = [...M.players].sort((a, b) => (b.id === me) - (a.id === me));
+    for (const p of players) choices.push({ key: `card:${p.id}`, group: "Cards", label: p.id === me ? "Your card" : p.name,
+      sub: p.gross === null ? "no return" : `${p.gross} gross${isMatchFormat(M.format) ? "" : ` · ${p.pts} pts`}`,
+      render: draw(() => sized(T, r.name, p.name, Tz => renderCards(M, Tz, [p.name], EXTRAS)[0].fig)) });
   }
-  if (pid && mine && !choices.some(c => c.key === "cards")) choices.push(card(mine));
-  const first = choices.findIndex(c => c.key === (want || (pid ? "cards" : roundDefault(M, r))));
-  if (first > 0) choices.unshift(...choices.splice(first, 1));
-  const v = await previewSheet({ title: choices[0].label, lead: `${r.name}${r.date ? `, ${fmtDate(r.date)}` : ""}`, choices: choices.slice(0, 4) });
-  if (v === "more") go(`#graphics/${rid}/${choices[0].key === "cards" ? "cards" : choices[0].key}`);
+  const key = pid ? `card:${pid}` : want || (choices[0]?.key.startsWith("bs:") ? choices[0].key : roundDefault(M, r));
+  // "cards" is my card, or the first one when I am not on it
+  const at = choices.findIndex(c => c.key === (key === "cards" ? `card:${me}` : key));
+  return { choices, open: at >= 0 ? at : key === "cards" ? Math.max(choices.findIndex(c => c.group === "Cards"), 0) : 0 };
 }
 
 const styleOf = (b, kind) => { const s = b && b.template && b.template.styles && b.template.styles[kind]; return BRAND_STYLES[kind].some(x => x.key === s) ? s : BRAND_STYLES[kind][0].key; };
@@ -148,9 +142,9 @@ function flightBoard(e, P, f) {
 }
 
 /** An event's images: the format first, then the board of every flight that ends it and has a score on it. */
-export async function sendEvent(id) {
+export function eventImages(id) {
   const e = S.getEvent(id), P = e && Fl.planOf(e), first = e && Fl.cardOf(e, P.flights[0]);
-  if (!first) return toast("Nothing to draw yet");
+  if (!first) return null;
   const T = makeTheme(themeForRound(first.id));
   const D = eventFormat(e, P);
   const choices = [{ key: "format", label: "The format", sub: plural(P.rounds.length, P.days ? "stage" : "round"), render: () => sized(T, e.name, "The format", Tz => eventPoster(D, Tz)) }];
@@ -158,73 +152,57 @@ export async function sendEvent(id) {
     const B = flightBoard(e, P, f);
     if (B.rows.length || B.matches.length) choices.push({ key: f.id, label: B.title, sub: Fl.flightState(e, f, P), render: () => sized(T, e.name, B.title, Tz => dayPoster(B, Tz)) });
   }
-  await previewSheet({ title: choices[0].label, lead: e.name, choices: choices.slice(0, 4), more: false });
+  return { choices, open: 0 };
 }
 
 // ---------------------------------------------------------------- a society
-function society(gid) {
+const tableLabel = (formats, kind) => formats.length === 1 && kind === "stableford" ? "The table" : `The table, ${FORMAT_NAMES[kind] || kind}`;
+
+/**
+ * Everything a society can send, in one list: a table for every way it is scored, the day (`day`, the one on screen or
+ * the last one played, as league.js draws it: { D, rids }), the season's sheets, then every member's season, `pid`
+ * (or me) first. It opens on `pid`'s season, else the day when `onDay`, else the table in `kind`. Null before a day is played.
+ */
+export function societyImages(gid, { kind, day = null, onDay = false, pid = null } = {}) {
   const g = S.getLeague(gid);
   if (!g) return null;
   const { Ms, members } = leagueResults(g, shownSeason(g));
-  return Ms.length ? { g, Ms, members, brand: B.brandOfLeague(g), T: makeTheme(themeFor(g)) } : null;
-}
-
-const tableChoice = (L, kind) => ({ key: `standings:${kind}`, label: kind === "stableford" || !FORMAT_NAMES[kind] ? "The table" : `The table, ${FORMAT_NAMES[kind]}`,
-  sub: (() => { const rows = standingsFor(L.g, L.Ms, L.members, kind).rows; return rows.length ? `${plural(rows.length, "player")} · ${firstName(rows[0].name)} on top` : "nobody ranked yet"; })(),
-  render: () => B.withBrand(L.brand, null, () => L.brand
-    ? sized(L.T, L.g.name, STANDINGS_TITLES[kind] || "Table", T => leagueSheet(standingsFor(L.g, L.Ms, L.members, kind), L.g, T, kind, styleOf(L.brand, "league")))
-    : sized(L.T, L.g.name, STANDINGS_TITLES[kind] || "Table", T => standingsPoster(standingsFor(L.g, L.Ms, L.members, kind), L.g, T, kind))) });
-
-function seasonChoice(L, pid) {
-  const St = leagueStats(L.Ms, L.members), p = St.players.find(x => x.id === pid);
-  if (!p) return null;
-  return { key: "stats:players", label: `${firstName(p.name)}'s season`, sub: `${plural(p.played, "day")} · ${fix(p.avgPts)} points a round`,
-    render: () => B.withBrand(L.brand, null, () => sized(L.T, L.g.name, p.name, T => statsPlayerPoster(St, p, L.g, T, { extras: S.statsOnImages() }))) };
-}
-const fieldChoice = L => ({ key: "stats:field", label: "How this society scores", sub: plural(leagueStats(L.Ms, L.members).field.cards, "day"),
-  render: () => B.withBrand(L.brand, null, () => sized(L.T, L.g.name, "How this society scores", T => statsFieldPoster(leagueStats(L.Ms, L.members), L.g, T, { extras: S.statsOnImages() }))) });
-
-async function sendSociety(gid, L, choices) {
-  const v = await previewSheet({ title: choices[0].label, lead: L.g.name, choices: choices.filter(Boolean).slice(0, 4) });
-  if (v === "more") go(`#leagueimages/${gid}/${choices[0].key}`);
-}
-
-/** The society's table in the way of scoring on screen, with the season's other sheets beside it. */
-export async function sendTable(gid, kind) {
-  const L = society(gid);
-  if (!L) return toast("No days played in this society yet");
-  await sendSociety(gid, L, [tableChoice(L, kind), fieldChoice(L)]);
-}
-
-/** One player's season in a society, then the table. */
-export async function sendSeason(gid, pid, kind) {
-  const L = society(gid);
-  if (!L) return toast("No days played in this society yet");
-  ui.statsWho[gid] = pid;   // the image screen behind it ticks the player whose season this is
-  await sendSociety(gid, L, [seasonChoice(L, pid), tableChoice(L, kind)]);
-}
-/**
- * A society's day, as the screen showed it: `D` is the plain data dayPoster draws (league.js builds it, since it
- * knows who counts and what the day did to the table), `rids` the cards handed in that day.
- */
-export async function sendDay(gid, D, rids = []) {
-  const L = society(gid);
-  if (!L) return toast("No days played in this society yet");
-  const day = { key: "day", label: "The day", sub: D.says, render: () => B.withBrand(L.brand, null, () => sized(L.T, L.g.name, D.title, T => dayPoster(D, T))) };
-  const holes = rids.length === 1 && roundModel(rids[0]);
-  const choices = [day, holes ? { key: "holes", label: "How the holes played", sub: plural(holes.M.field, "player"),
-    render: () => B.withBrand(L.brand, holes.r.date, () => sized(L.T, holes.r.name, ROUND_IMAGES.holes.name, T => holesPoster(holes.M, T))) } : null, tableChoice(L, D.kind)];
-  await sendSociety(gid, L, choices);
+  if (!Ms.length) return null;
+  const brand = B.brandOfLeague(g), T = makeTheme(themeFor(g));
+  const St = leagueStats(Ms, members);
+  const draw = (title, name, make, date = null) => () => B.withBrand(brand, date, () => sized(T, title, name, make));
+  const formats = S.cleanFormats(g.formats);
+  const choices = formats.map(f => ({ key: `table:${f}`, label: tableLabel(formats, f),
+    sub: (() => { const rows = standingsFor(g, Ms, members, f).rows; return rows.length ? `${plural(rows.length, "player")} · ${firstName(rows[0].name)} on top` : "nobody ranked yet"; })(),
+    render: draw(g.name, STANDINGS_TITLES[f] || "Table", Tz => brand ? leagueSheet(standingsFor(g, Ms, members, f), g, Tz, f, styleOf(brand, "league")) : standingsPoster(standingsFor(g, Ms, members, f), g, Tz, f)) }));
+  if (day) {
+    choices.push({ key: "day", label: day.D.title, sub: day.D.says, render: draw(g.name, day.D.title, Tz => dayPoster(day.D, Tz)) });
+    const holes = day.rids.length === 1 && roundModel(day.rids[0]);
+    if (holes) choices.push({ key: "holes", label: `${day.D.title}: how the holes played`, sub: plural(holes.M.field, "player"),
+      render: draw(holes.r.name, ROUND_IMAGES.holes.name, Tz => holesPoster(holes.M, Tz), holes.r.date) });
+  }
+  if (St.rounds.length) {
+    choices.push({ key: "field", label: "How this society scores", sub: plural(St.field.cards, "day"), render: draw(g.name, "How this society scores", Tz => statsFieldPoster(St, g, Tz, EXTRAS)) });
+    const N = ninesForPoster(leagueRounds(gid), members);
+    if (N.length) choices.push({ key: "nines", label: "The nines walked", sub: plural(N.length, "loop"), render: draw(g.name, "The nines walked", Tz => statsNinesPoster(N, g, Tz)) });
+    if (St.field.statline.any) choices.push({ key: "extras", label: "Putts, fairways and the rest", sub: `${plural(St.players.filter(p => p.statline.any).length, "player")} keep them`,
+      render: draw(g.name, "Putts, fairways and the rest", Tz => statsExtrasPoster(St, g, Tz)) });
+  }
+  const me = S.me(), first = p => pid ? p.id === pid : isMyRow(p, me);
+  for (const p of [...St.players].sort((a, b) => first(b) - first(a) || a.name.localeCompare(b.name)))
+    choices.push({ key: `season:${p.id}`, group: "Seasons", label: p.name, sub: `${plural(p.played, "day")} · ${fix(p.avgPts)} points a round`,
+      render: draw(g.name, p.name, Tz => statsPlayerPoster(St, p, g, Tz, EXTRAS)) });
+  const want = pid ? `season:${pid}` : onDay && day ? "day" : `table:${formats.includes(kind) ? kind : formats[0]}`;
+  return { choices, open: Math.max(choices.findIndex(c => c.key === want), 0) };
 }
 
 // ---------------------------------------------------------------- my own numbers
 /** Every round I played, on one sheet: the handicap, the average, the best and the form the site promises. */
-export async function sendMine(St, p) {
+export function mineImages(St, p) {
   const acc = A.account();
   const hi = acc && acc.hi !== null && acc.hi !== undefined ? acc.hi : null;
   const T = makeTheme(appTheme());
   const name = (S.me() || {}).name || p.name;
-  const choice = { key: "mine", label: "Your season", sub: `${plural(p.played, "round")} · ${fix(p.avgPts)} points a round`,
-    render: () => sized(T, name, "My season", Tz => statsMinePoster(St, p, Tz, { extras: S.statsOnImages(), hi, name })) };
-  await previewSheet({ title: "Your season", lead: name, choices: [choice], more: false });
+  return { choices: [{ key: "mine", label: "Your season", sub: `${plural(p.played, "round")} · ${fix(p.avgPts)} points a round`,
+    render: () => sized(T, name, "My season", Tz => statsMinePoster(St, p, Tz, { ...EXTRAS, hi, name })) }], open: 0 };
 }

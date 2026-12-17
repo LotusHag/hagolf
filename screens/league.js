@@ -7,13 +7,13 @@ import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import { brandField } from "./partner.js";
-import { figRow, plainTips, page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, tip, h2tip, infoBtn, sheet, confirmSheet, promptSheet, shareLink, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, courseBy } from "../ui.js";
+import { figRow, plainTips, page, bind, esc, go, toast, ui, plural, firstName, inits, ordinal, fmtDate, shortDate, resumeHash, roundWhere, roundClub, roundLoop, sect, tip, h2tip, infoBtn, sheet, confirmSheet, promptSheet, shareLink, shareSheet, qrHtml, avatar, themeRadios, bindChips, appTheme, leagueTheme, themePin, leagueLookName, swatchStrip, paint, themeHere, app, iconBtn, ICONS, leagueBadge, courseBy } from "../ui.js";
 import { headToHead, leagueCards, leagueStats, fmtToPar, fmtIndex, memberSet, golfersOf, isMatchFormat, isTeamFormat, computeLeaving, roundRanking, dayCard, inSeatOrder, majorSetting, MAJOR_WEIGHTS, decidesMajor, eloSetting, ELO_KS, ELO_WINS, majorsStandings } from "../model.js";
 import { ANIMALS, FIELDS, choices, crestOf, crestKey, swatchOf, isCrest } from "../avatar.js";
 import { shownSeason, seasonRounds, FORMAT_NAMES, FORMAT_MODE, FORMAT_BLURB, formatNote, MATCH_BASIS, ELO_BASIS, H2H_BASES, basisRow, basisWord, leagueResults, standingsFor, standingsTable, boardLine, eloDelta, eloDay, sinceLast, isMyRow, myRow, boardOverTime, climbs, matchSentence, basisTaker, tieWords, leftOut, leftLine, seasonBar, pickSeason, placeText, placeOrdinal, dayWinners, nameHtml, numbered, rankedDay, isMajors, dayWhere, majorName, marksMajors, isMajorDay, layoutOf, majorTimes, dayIs, dayCount, daysPlayed, siteOf, unconfirmed } from "./formats.js";
 import { societyNumbers, leaguePlayerBody, basisSheetBody, h2hParts, honourSheet, honoursPage, honoursRest, majorsStatsBody, majorsPlayerBody } from "./stats.js";
 import { claimSheet, candidateSub } from "./gate.js";
-import { sendTable, sendSeason, sendDay } from "../images.js";
+import { societyImages } from "../images.js";
 import { comingUp, eventRow, newEvent, settingUp } from "./event.js";
 import { inPlayoff, playoffSheet } from "./playoff.js";
 import { playedMajor, planMark } from "./series.js";
@@ -93,14 +93,21 @@ export async function inviteSheet(g) {
   }
 }
 
-async function boardShare(g, kind) {
-  const v = await sheet({ title: "Share", lead: g.name, body: `<div class="list">
-      ${leagueCards(leagueResults(g, shownSeason(g)).Ms).length ? `<button data-sheet="table"><span class="lead">${ICONS.image}<div><div class="name">Send the table</div><div class="muted small">An image for the group chat, seen before it goes</div></div></span><span class="chev">›</span></button>` : ""}
-      <button data-sheet="link"><span class="lead">${ICONS.link}<div><div class="name">Send a link to the board</div><div class="muted small">Anyone can read it, no sign-in</div></div></span><span class="chev">›</span></button>
-      <button data-sheet="images"><span class="lead">${ICONS.chart}<div><div class="name">Other images…</div><div class="muted small">Every table and the season's sheets, in any look</div></div></span><span class="chev">›</span></button></div>` });
-  if (v === "table") return sendTable(g.id, kind);
-  if (v === "images") return go(`#leagueimages/${g.id}/standings:${kind}`);
-  if (v !== "link") return;
+/**
+ * ⤴: every image the society has, the one this page is about drawn first (the day on a day's page, a player's season on
+ * theirs, the table elsewhere), then the link to the board. What the page is about is in `C.share`.
+ */
+async function boardShare(C) {
+  const { g } = C, on = C.share || {};
+  const latest = leagueCards(C.Ms).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))[0];
+  const day = on.day !== undefined ? on.day : latest ? dayShare(C, latest) : null;
+  const I = societyImages(g.id, { kind: C.kind, day, onDay: on.day !== undefined, pid: on.pid || null });
+  const v = await shareSheet({ lead: g.name, choices: I ? I.choices : [], open: I ? I.open : 0,
+    rows: [{ value: "link", icon: ICONS.link, name: "Send a link to the board", sub: "Anyone can read it, no sign-in" }] });
+  if (v === "link") return boardLink(g);
+}
+
+async function boardLink(g) {
   if (!g.token || !g.visibility || g.visibility === "private") {
     const ok = await confirmSheet("Share the board?", "Anyone with the link can read the table, without signing in. Reading is not joining.", { label: "Make it readable by link" });
     if (!ok) return;
@@ -130,20 +137,17 @@ const dayTitle = (g, c) => isMajorDay(g, c) ? majorName(c) : c.date ? fmtDate(c.
 /** Where a league member's own page lives: a contact has one, an account that claimed them has another. */
 const personHash = id => (S.state.players.find(x => x.id === id && !x.deleted) ? `#player/${id}` : `#person/${id}`);
 
-/** Invite, share and, for whoever runs it, the settings, as icons in the header. */
-// a society of majors alone is its organisers' to invite to
-const headActions = (g, runs, gear) => iconBtn("share-board", "share", "Share and images") + iconBtn("lgmenu", "more", "More");
+/** Share and the ⋯ menu, as icons in the header. */
+const headActions = () => iconBtn("share-board", "share", "Share") + iconBtn("lgmenu", "more", "More");
 
-/** ⋯: inviting, the settings and the table as an image, kept off the page. */
+/** ⋯: inviting and the settings, kept off the page. */
 async function leagueMenu(C) {
   const { g } = C;
   const v = await sheet({ title: g.name, body: `<div class="list">
       ${C.runs || !isMajors(g) ? `<button data-sheet="invite"><span class="lead">${ICONS.friend}<div><div class="name">Invite people</div><div class="muted small">To their inbox, or the group link</div></div></span><span class="chev">›</span></button>` : ""}
-      ${leagueCards(C.Ms).length ? `<button data-sheet="table"><span class="lead">${ICONS.image}<div><div class="name">Send the table</div><div class="muted small">An image for the group chat, seen before it goes</div></div></span><span class="chev">›</span></button>` : ""}
       ${C.runs ? `<button data-sheet="settings"><span class="lead">${ICONS.settings}<div><div class="name">Settings</div><div class="muted small">Name, scoring, Elo, majors, who can read it, look</div></div></span><span class="chev">›</span></button>` : ""}
     </div>`, actions: [{ label: "Close", value: "no" }] });
   if (v === "invite") return inviteSheet(g);
-  if (v === "table") return sendTable(C.gid, C.kind);
   if (v === "settings") return go(`#league/${C.gid}/admin`);
 }
 
@@ -161,7 +165,7 @@ const segs = (g, on, runs) => {
 
 function shell(g, title, body, { back = "#leagues", keepScroll = false, runs = runsIt(g), seg = null, wide = false, gear = true } = {}) {
   const season = seg !== null && seg !== "members" ? seasonBar(g) : "";
-  page(title, `${seg !== null ? segs(g, seg, runs) : ""}${season}${body}`, { back, actions: headActions(g, runs, gear), bell: false, keepScroll, wide });
+  page(title, `${seg !== null ? segs(g, seg, runs) : ""}${season}${body}`, { back, actions: headActions(), bell: false, keepScroll, wide });
 }
 
 /** Today: the society's day card while one is going; starting one lives under Days. */
@@ -399,7 +403,6 @@ function boardNotes(C, Sx) {
 
 function boardView(C, keepScroll) {
   const { g, gid } = C;
-  ui.statsWho[gid] = "";   // the stats poster reads this; the board is the field
   if (!C.Ms.length) return emptyBoard(C);
   const Sx = standingsFor(g, C.Ms, C.members, C.kind);
   const move = sinceLast(g, C.Ms, C.members, C.kind);
@@ -664,7 +667,7 @@ function dayView(C, key) {
   if (!c) return go(`#league/${C.gid}/days`);
   // a major is won twice, so it shows both boards: the Stableford one, then the gross one; a stage leading on to it
   // (a seeding or qualifying day) hands out no trophies, so it has one board, as an ordinary day does
-  const crowned = decidesMajor(c) || (!c.major && (C.kind === "majors" || isMajors(C.g)));
+  const crowned = crownedDay(C, c);
   const boards = (crowned ? [["Stableford", "stableford"], ["Gross", "stroke"]] : [["", C.kind]]).map(([title, k]) => {
     const [D, board, run] = rankedDay(k, c, C.Ms, C.members);
     return { title, D, board, run };
@@ -685,6 +688,7 @@ function dayView(C, key) {
   // marked in the app, a major of a society with a site is a draft there until announced or recorded, and the site's after
   const pending = rows.some(x => unconfirmed(C.g, x)), F = (rows.find(x => x.fixture) || {}).fixture || null, held = !!F && !F.draft;
   const ev = dayEvent(c);
+  C.share = { day: board.length || matches.length ? dayShare(C, c) : null };
   const mark = held ? `<div class="sendrow"><a class="sendlink" href="${esc(`${site ? site.url : ""}/results?m=${encodeURIComponent(F.id)}`)}" target="_blank" rel="noopener">${esc(site ? `On ${site.host}` : "On the society's site")}</a></div>`
     : C.runs && marksMajors(C.g) ? `<div class="sendrow"><button class="sendlink" data-act="mark-major">${major || pending ? "Not a major after all" : "Make this day a major"}</button></div>` : "";
   // the society's site confirms the champions; until then the board is the app's own
@@ -701,7 +705,6 @@ function dayView(C, key) {
       return e.side ? `<div class="${cls} lsplit"><a class="lrl" href="${href}">${inner}</a>${e.side}</div>`
         : p.id ? `<a class="${cls}" href="${href}">${inner}</a>` : `<div class="${cls}">${inner}</div>`; }).join("")}</div>${playoffBlock(C, c, title, D, board, run)}` : "").join("")}
     ${provisional}${leftLine(leftOut(sheets, C.members, C.kind, C.Ms))}
-    ${board.length || matches.length ? `<div class="sendrow"><button class="sendlink" data-act="send-day">Send the day</button></div>` : ""}
     ${rename}${mark}
     ${matches.length ? `${sect("Match play")}<div class="rows">${matches.map(m => `<a class="hrow" href="#review/${m.roundId}"><span class="t"><b>${esc(`${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}`)}</b><span>${esc(m.result || m.status)}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}
     ${teams.map(T => `${sect(teams.length > 1 || board.length ? `Scramble · ${T.M.name}` : "Scramble")}<div class="rows lboard">${T.rows.map(x => `<a class="hrow lrow" href="#review/${T.M.id}">
@@ -715,7 +718,6 @@ function dayView(C, key) {
     { back: isLast ? `#league/${C.gid}` : `#league/${C.gid}/days`, runs: C.runs });
   bind(async ev => {
     if (await common(C, ev)) return;
-    if (ev.target.closest("[data-act=send-day]")) return sendDay(C.gid, dayImage(C, c, D, board, isLast ? move : null, boards[0].run), sheets.map(M => M.id));
     if (ev.target.closest("[data-act=rename-major]")) return renameMajor(C, c, key);
     if (ev.target.closest("[data-act=mark-major]")) return markMajor(C, c, key, !(major || pending));
     const po = ev.target.closest("[data-act=playoff]");
@@ -797,6 +799,17 @@ function playoffBlock(C, c, title, D, board, run) {
 }
 
 /** The day as dayPoster draws it: the field as the screen ranks it, the matches, and what it did to the table. */
+/** A day that hands out trophies: a major, or any day of a society of majors that is not a stage leading on to one. */
+const crownedDay = (C, c) => decidesMajor(c) || (!c.major && (C.kind === "majors" || isMajors(C.g)));
+
+/** A day as its image draws it, on its first board, with what it did to the table when it was the last day played. */
+function dayShare(C, c) {
+  const [D, board, run] = rankedDay(crownedDay(C, c) ? "stableford" : C.kind, c, C.Ms, C.members);
+  const move = sinceLast(C.g, C.Ms, C.members, C.kind);
+  const isLast = move && String(move.last.key ?? move.last.id) === String(c.key ?? c.id);
+  return { D: dayImage(C, c, D, board, isLast ? move : null, run), rids: (c.rounds || []).map(M => M.id) };
+}
+
 function dayImage(C, c, D, board, move, run = null) {
   const line = p => [p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join("  ·  ");
   const now = move && move.was ? standingsFor(C.g, C.Ms, C.members, C.kind).rows : [];
@@ -832,7 +845,7 @@ function movedOnTheDay(C, move) {
 // ---------------------------------------------------------------- one player, here
 function playerView(C, pid, keep = false) {
   if (!C.members.includes(pid)) return go(`#league/${C.gid}`);
-  ui.statsWho[C.gid] = pid;        // the stats poster takes its subject from here
+  C.share = { pid };
   const Sx = standingsFor(C.g, C.Ms, C.members, C.kind);
   const row = Sx.rows.find(r => r.id === pid);
   const St = leagueStats(C.Ms, C.members);
@@ -863,7 +876,6 @@ function playerView(C, pid, keep = false) {
     <div class="rows">
       <a class="hrow" href="${personHash(pid)}"><span class="t"><b>Everything they have played</b><span>Every card, in every society</span></span><span class="chev">›</span></a>
       ${invite}
-      ${p ? `<button class="hrow" data-act="send-season"><span class="t"><b>Send ${esc(firstName(name))}'s season</b><span>One image: the form, the best, against the rest</span></span><span class="chev">›</span></button>` : ""}
     </div>`}`),
     { back: `#league/${C.gid}`, runs: C.runs, keepScroll: keep });
   bind(async ev => {
@@ -880,7 +892,6 @@ function playerView(C, pid, keep = false) {
       if (v) go(`#league/${C.gid}/vs/${pid}/${v}`);
       return;
     }
-    if (b.dataset.act === "send-season") return sendSeason(C.gid, pid, C.kind);
     if (b.dataset.act === "send-name") return sendNameLink(C.g, pid, name);
   });
   const here = location.hash;
@@ -982,7 +993,6 @@ function vsView(C, a, b, part = "") {
 // ---------------------------------------------------------------- the field's numbers
 const NUMBER_PAGES = { holes: "Holes", hardest: "Holes", shots: "Shots", nines: "Nines", habits: "Habits", match: "Match play", records: "Records" };
 function statsView(C, keep = false, part = "") {
-  ui.statsWho[C.gid] = "";
   const majors = isMajors(C.g);
   const who = ui.numWho[C.gid] && C.members.includes(ui.numWho[C.gid][0]) ? ui.numWho[C.gid][0] : null;
   if (!NUMBER_PAGES[part]) part = "";
@@ -1125,7 +1135,7 @@ function adminView(C, keep = false, section = "") {
     majors: majorsFields(C).replace(sect("Majors"), ""),
     read: `${segs3("vis", vis, [["private", "Private"], ["link", "Link"], ["public", "Public"]])}
       <p class="muted small says">${VIS_SAYS[vis]}</p>
-      ${vis !== "private" ? `${g.token ? `<div class="rows"><button class="hrow" data-act="share-board"><span class="t"><b>Send the board link</b></span><span class="chev">›</span></button>
+      ${vis !== "private" ? `${g.token ? `<div class="rows"><button class="hrow" data-act="board-link"><span class="t"><b>Send the board link</b></span><span class="chev">›</span></button>
         <button class="hrow" data-act="reset-board"><span class="t"><b>Reset the link</b><span>The old one stops working for everyone who has it</span></span></button></div>` : ""}
         <label class="switch"><span>Show handicaps on the board</span><input type="checkbox" id="showhcp" ${g.showHandicaps === false ? "" : "checked"}></label>` : ""}`,
     look: `<details class="lookfold" id="llook" open><summary>${lookLine(g)}</summary>
@@ -1359,8 +1369,8 @@ async function common(C, ev) {
   if (act === "lgsettings") { go(`#league/${C.gid}/admin`); return true; }
   if (act === "lgmenu") { await leagueMenu(C); return true; }
   if (act === "dayjoin") { const { joinDay } = await import("./together.js"); joinDay(b.dataset.rid); return true; }
-  if (act === "share-board") { await boardShare(C.g, C.kind); return true; }
-  if (act === "send-table") { await sendTable(C.gid, b.dataset.kind || C.kind); return true; }
+  if (act === "share-board") { await boardShare(C); return true; }
+  if (act === "board-link") { await boardLink(C.g); return true; }
   if (act === "board-graph") { await climbSheet(C, b.dataset.kind); return true; }
   if (act === "season") { await seasonSheet(C.g); return true; }
   if (act === "elo-calc") {

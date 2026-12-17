@@ -126,7 +126,7 @@ export function dailyRow() {
 // ---------------------------------------------------------------- the screen
 
 let three = null;
-const loadThree = () => three ||= new Promise((ok, no) => {
+export const loadThree = () => three ||= new Promise((ok, no) => {
   if (window.THREE) return ok();
   const el = document.createElement("script");
   el.src = "vendor/three.min.js"; el.onload = ok;

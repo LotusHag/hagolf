@@ -56,7 +56,7 @@ export function story(M, p, { extras = true } = {}) {
     const saved = [x.upDown ? `${x.upDown.made} of the ${x.upDown.holes} green${plural(x.upDown.holes)} missed` : "",
       x.sand && x.sand.holes >= 3 ? `${x.sand.saved} of ${x.sand.holes} bunkers` : ""].filter(Boolean).join(" and ");
     if (struck || saved) said.push([struck, saved ? `par or better from ${saved}` : ""].filter(Boolean).join("; ") + ".");
-    if (x.penalty) said.push(`${x.penalty.total} penalty shot${plural(x.penalty.total)}, already in the scores above.`);
+    if (x.penalty) said.push(x.penalty.total ? `${x.penalty.total} penalty shot${plural(x.penalty.total)}.` : "No penalty shots.");
     out.push(said.join(" "));
   }
   const outright = played.filter(h => p.rank[h] === 1 && rank1[h] === 1).map(h => L[h]);

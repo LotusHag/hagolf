@@ -2,13 +2,13 @@
 // and which extras I keep. The stats are one row of tabs over the same numbers.
 import * as S from "../store.js";
 import * as A from "../auth.js";
-import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, emptyState, ordinal, sheet, formSheet, confirmSheet, figRow, plainTips } from "../ui.js";
+import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, iconBtn, shareSheet, emptyState, ordinal, sheet, formSheet, confirmSheet, figRow, plainTips } from "../ui.js";
 import { condWords, unitsSwitch, freshSession } from "./range.js";
 import { computeLeaving, fix, STAT_SWITCHES, matchWith } from "../model.js";
 import { myGame, gameBody, playerRing, numberRows } from "./stats.js";
 import { nineName } from "./play.js";
 import { dayBlock, nowCard, formatLabel } from "./home.js";
-import { sendMine } from "../images.js";
+import { mineImages } from "../images.js";
 import { meHead } from "./me.js";
 
 // Every topic of my game is a page of its own, one tap from a row on Me. Putts and strokes gained were tabs of their
@@ -47,12 +47,15 @@ export function stats(view, topic) {
   page("Me", `
     ${meHead()}
     ${p ? `<h2>${ICONS.habits}How your holes go</h2>${playerRing(p)}
-      <h2>${ICONS.chart}Your numbers</h2>${myRows(p, game.rounds)}
-      <div class="rows foot"><button class="hrow" data-act="send-mine"><span class="t"><b>Send your season</b><span>One image: your form, your best, how your holes go</span></span><span class="chev">›</span></button></div>`
+      <h2>${ICONS.chart}Your numbers</h2>${myRows(p, game.rounds)}`
       : missedLine(game, true) ? emptyState("chart", "No numbers yet") : emptyState("chart", "No numbers yet", "Play a round, or scan an old card, and they start here.")}
     ${missedLine(game, !p)}`,
-    { back: "", tabs: "me" });
-  bind(ev => { if (ev.target.closest("[data-act=send-mine]")) { const { St, p } = myGame(); return p && sendMine(St, p); } });
+    { back: "", tabs: "me", actions: p ? iconBtn("share-mine", "share", "Share") : "" });
+  bind(ev => {
+    if (!ev.target.closest("[data-act=share-mine]")) return;
+    const { St, p } = myGame();
+    if (p) return shareSheet({ lead: (S.me() || {}).name || p.name, ...mineImages(St, p) });
+  });
 }
 
 /** One topic of my game on a page of its own: its charts, and how they are worked out in one row at the foot. */

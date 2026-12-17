@@ -297,7 +297,7 @@ export function parseHI(s) {
 export const hiOk = hi => hi >= -10 && hi <= 54;
 
 /** Screen state that survives a redraw but not a reload. Keyed per screen where a screen has several instances. */
-export const ui = { season: {}, expanded: null, selHole: null, blobs: [], groupFilter: {}, roundsFilter: "all", nineTab: {}, boardOf: {}, basis: {}, statsWho: {},
+export const ui = { season: {}, expanded: null, selHole: null, groupFilter: {}, roundsFilter: "all", nineTab: {}, boardOf: {}, basis: {},
   numWho: {}, formBy: "pts", pane: {}, graphOn: {}, climbPick: {}, boardFmt: null, authMethods: ["google"], search: "", courseQ: "", unlisted: null, found: null };
 
 // ---------------------------------------------------------------- icons
@@ -839,11 +839,10 @@ export const leagueLookName = g => { const t = leagueTheme(g), pin = themePin(g 
 export const leagueTheme = g => (g && (B.brandTheme(B.brandOfLeague(g)) || themeNamed(g.theme))) || null;
 export const themeFor = g => leagueTheme(g) || appTheme();
 export const themeForRound = rid => B.brandTheme(B.brandOfRound(rid)) || S.leaguesOfRound(rid).map(leagueTheme).find(Boolean) || appTheme();
-const LEAGUE_SCREENS = ["league", "leagueimages", "leagueposter", "statsposter"];
-const ROUND_SCREENS = ["players", "score", "review", "attach", "graphics"];
+const ROUND_SCREENS = ["players", "score", "review", "attach"];
 export function themeHere() {
   const [name, arg] = location.hash.replace(/^#/, "").split("/");
-  if (arg && LEAGUE_SCREENS.includes(name)) return themeFor(S.getLeague(arg));
+  if (arg && name === "league") return themeFor(S.getLeague(arg));
   if (arg && ROUND_SCREENS.includes(name)) return themeForRound(arg);
   return appTheme();
 }
@@ -885,35 +884,6 @@ export function tchip(input, t, label, on) {
 export const lookTitle = t => (t && (t.TITLE || t.name)) || "";
 /** A strip of one sliver per look, the set seen at a glance. */
 export const swatchStrip = themes => `<span class="fstrip">${themes.map(t => `<i style="--tbg:${t.BG};--tpanel:${t.PANEL};--tacc:${t.ACCENT}"></i>`).join("")}</span>`;
-// each chip names its theme in that theme's own display face
-const lookGrid = chip => { loadFonts(DATA.fonts); return `<div class="tgrid">${looks().map(chip).join("")}</div>`; };
-export function themeChips(selected) {
-  return lookGrid(t => tchip(`<input type="checkbox" name="theme" value="${t.name}" ${selected.includes(t.name) ? "checked" : ""}>`, t, lookTitle(t), selected.includes(t.name)));
-}
-/** What the folded look row says it is set to: the swatches, then the name or how many. */
-const lookSays = sel => {
-  const ts = sel.map(n => themeNamed(n)).filter(Boolean);
-  return `${swatchStrip(ts)}<span class="fname">${ts.length === 1 ? esc(lookTitle(ts[0])) : plural(ts.length, "theme")}</span>`;
-};
-/**
- * On a screen that is really about something else the looks are a grid to scroll past, so they fold to one row
- * that says what is set, and open on a tap -- or already open when more than one is ticked, which is never what
- * the row alone could say.
- */
-export const themePicker = (selected, note = "") => `<details class="lookfold" ${selected.length > 1 ? "open" : ""}>
-  <summary>${lookSays(selected)}</summary>
-  ${note ? `<p class="muted small lookwhy">${note}</p>` : ""}
-  <div class="themes">${themeChips(selected)}</div></details>`;
-/** Keeps that row saying what is ticked under it. */
-export function bindLook(el, onPick = null) {
-  if (!el) return;
-  const says = el.querySelector(":scope > summary");
-  bindChips(el, v => {
-    says.innerHTML = lookSays([...el.querySelectorAll("input[name=theme]:checked")].map(i => i.value));
-    if (onPick) onPick(v);
-  });
-}
-
 export function themeRadios(name, sel, dflt = null) {
   const none = dflt ? tchip(`<input type="radio" name="${name}" value="" ${sel ? "" : "checked"}>`, dflt.theme, dflt.label, !sel) : "";
   const base = sel && String(RETIRED[sel] || sel).split(":")[0];
@@ -950,10 +920,9 @@ export function canShareFiles() {
   try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([""], "x.png", { type: "image/png" })] })); } catch (e) { return false; }
 }
 const allImages = files => files.every(f => f.type.startsWith("image/"));
-// Android's share sheet has no way into the gallery, but a downloaded image lands in it; an iPhone can only reach Photos through the sheet
-const sheetForPhotos = () => canShareFiles() && !isAndroid();
 export async function saveFiles(files, title) {
   const photos = allImages(files);
+  // Android's share sheet has no way into the gallery, but a downloaded image lands in it
   if (canShareFiles() && navigator.canShare({ files }) && !(photos && isAndroid())) {
     // iOS can leave "Save Image" out of the sheet when the share carries words, so images go alone
     try { await navigator.share(photos ? { files } : { files, title }); return; } catch (err) { if (err.name === "AbortError") return; console.warn(err); }
@@ -991,74 +960,28 @@ async function thumbnail(fig) {
   cv.getContext("2d").drawImage(fig.canvas, 0, 0, w, h);
   return cv.convertToBlob ? cv.convertToBlob({ type: "image/jpeg", quality: 0.85 }) : new Promise(res => cv.toBlob(res, "image/jpeg", 0.85));
 }
-// a phone sheet's thumbnail shows its top at full width and fades out, so a list of them is not a mile of scrolling
-const thumbImg = (x, i) => {
-  const img = `<img src="${x.thumbUrl}" alt="${esc(x.label)}" data-act="open" data-i="${i}">`;
-  return x.h > x.w * TALL ? `<span class="tthumb">${img}</span>` : img;
-};
-const toFile = x => new File([x.blob], x.file, { type: "image/png" });
-
-/**
- * Renders jobs one by one with a progress line into #out, then shows thumbnails with save buttons. A job is
- * { label, file, make }: the label is what a person calls it, the file what it is saved as.
- */
-export async function runJobs(jobs) {
-  const out = document.getElementById("out");
-  out.innerHTML = `<div class="progress">Loading fonts…</div><div class="thumbs"></div>`;
-  const making = out.querySelector(".thumbs");
-  ui.blobs.forEach(b => b.thumbUrl && URL.revokeObjectURL(b.thumbUrl));
-  ui.blobs = [];
-  await loadFonts(DATA.fonts);
-  const results = [];
-  for (let i = 0; i < jobs.length; i++) {
-    out.querySelector(".progress").textContent = `Drawing ${jobs[i].label}, ${i + 1} of ${jobs.length}`;
-    await new Promise(res => setTimeout(res, 0));
-    try {
-      const fig = jobs[i].make();
-      const blob = await fig.toBlob();
-      const thumb = await thumbnail(fig);
-      results.push({ label: jobs[i].label, file: jobs[i].file, blob, thumbUrl: URL.createObjectURL(thumb), w: fig.canvas.width, h: fig.canvas.height });
-      making.insertAdjacentHTML("beforeend", `<figure>${thumbImg(results[i], i)}<figcaption><span class="tname">${esc(jobs[i].label)}</span></figcaption></figure>`);
-    } catch (err) {
-      console.error(err);
-      results.push({ label: jobs[i].label, error: err.message });
-    }
-  }
-  ui.blobs = results;
-  const ok = results.filter(x => x.blob);
-  const one = ok.length === 1;
-  out.innerHTML = `
-    <div class="saveall"><button class="btn primary" data-act="save-all">${sheetForPhotos() ? (one ? "Save to Photos" : `Save all ${ok.length} to Photos`) : onPhone() ? (one ? "Save to phone" : `Save all ${ok.length} to phone`) : one ? "Download" : `Download all ${ok.length}`}</button>
-      ${canShareFiles() ? `<button class="btn" data-act="send-all">Send</button>` : ""}</div>
-    <div class="thumbs done">${results.map((x, i) => x.blob ? `
-      <figure>${thumbImg(x, i)}<figcaption><span class="tname">${esc(x.label)}</span>
-        ${one ? "" : `<button class="btn small" data-act="save-one" data-i="${i}">Save</button>`}</figcaption></figure>`
-      : `<figure class="err"><figcaption>${esc(x.label)}: ${esc(x.error)}</figcaption></figure>`).join("")}</div>`;
-  out.onclick = async ev => {
-    const b = ev.target.closest("[data-act]");
-    if (!b) return;
-    if (b.dataset.act === "save-all") await saveFiles(ok.map(toFile));
-    if (b.dataset.act === "send-all") await sendFiles(ok.map(toFile));
-    if (b.dataset.act === "save-one") await saveFiles([toFile(results[Number(b.dataset.i)])]);
-    if (b.dataset.act === "open") viewer(ok.map(x => ({ url: x.thumbUrl, blob: x.blob, label: x.label, w: x.w, h: x.h })), ok.indexOf(results[Number(b.dataset.i)]));
-  };
-  out.scrollIntoView({ behavior: stillPlease() ? "auto" : "smooth" });
-}
 export { makeTheme, loadFonts, phone };
 
 /**
- * The one sheet behind every "Send the …". The image is drawn first and shown, so the tap that sends it is a
- * tap of its own -- an iPhone opens its share sheet only straight from one -- and nobody posts a sheet unseen.
- * `choices` are [{ label, sub, render: () => [{ fig, file }] }]: the first is drawn on opening, the others only
- * when picked. Resolves "more" when every image and look is asked for, otherwise null.
+ * The one sheet behind every share button. It opens on the place's own image already drawn, so the tap that sends
+ * it is a tap of its own (an iPhone opens its share sheet only straight from one) and nothing goes out unseen. Under
+ * it the size, Send, every image the place has, then `rows`: its other ways to share, such as a link.
+ * A choice is { label, sub, group, render: () => [{ fig, file }] }, drawn only once picked; a row is
+ * { value, icon, name, sub }. Resolves the value of the row picked, otherwise null.
  */
-export function previewSheet({ title, lead = "", choices, more = true }) {
+export function shareSheet({ title = "Share", lead = "", choices = [], open = 0, rows = [] }) {
   const made = new Map();
   const drawing = c => `<p class="muted small pvwait">Drawing ${esc(c.label.charAt(0).toLowerCase() + c.label.slice(1))}…</p>`;
-  const body = `<div class="pv"><div class="pvimg">${drawing(choices[0])}</div>
-    ${choices.length > 1 ? `<div class="list pvalts" role="radiogroup" aria-label="Which image">${choices.map((c, i) =>
-      `<button type="button" role="radio" aria-checked="${i === 0}" data-pv="${i}" class="${i === 0 ? "on" : ""}"><span class="lead"><div><div class="name">${esc(c.label)}</div>${c.sub ? `<div class="muted small">${esc(c.sub)}</div>` : ""}</div></span><span class="tick" aria-hidden="true">${ICONS.check}</span></button>`).join("")}</div>` : ""}
-    <div class="acts pvacts"><button class="btn primary" data-pv-send disabled>${canShareFiles() ? "Send" : "Download"}</button>${isAndroid() && canShareFiles() ? `<button class="btn" data-pv-save disabled>Save to photos</button>` : ""}</div></div>`;
+  // a run of choices under one group is one list with its name over it
+  const runs = [];
+  choices.forEach((c, i) => { const last = runs[runs.length - 1]; if (last && last.group === (c.group || "")) last.items.push(i); else runs.push({ group: c.group || "", items: [i] }); });
+  const choice = i => `<button type="button" role="radio" aria-checked="false" data-pv="${i}"><span class="lead"><div><div class="name">${esc(choices[i].label)}</div>${choices[i].sub ? `<div class="muted small">${esc(choices[i].sub)}</div>` : ""}</div></span><span class="tick" aria-hidden="true">${ICONS.check}</span></button>`;
+  const size = S.imageSize();
+  const images = choices.length ? `<div class="pvimg">${drawing(choices[open])}</div>
+    <div class="eseg pvsize" role="group" aria-label="Size">${[["full", "Full"], ["phone", "Phone"]].map(([k, l]) => `<button type="button" data-pv-size="${k}" class="${size === k ? "on" : ""}" aria-pressed="${size === k}">${l}</button>`).join("")}</div>
+    <div class="acts pvacts"><button class="btn primary" data-pv-send disabled>${canShareFiles() ? "Send" : "Download"}</button>${isAndroid() && canShareFiles() ? `<button class="btn" data-pv-save disabled>Save to photos</button>` : ""}</div>
+    ${runs.map(r => `${r.group ? `<p class="pickline pvgroup">${esc(r.group)}</p>` : ""}<div class="list pvalts" role="radiogroup" aria-label="${esc(r.group || "Which image")}">${r.items.map(choice).join("")}</div>`).join("")}` : "";
+  const more = rows.length ? `<div class="list pvrows">${rows.map(x => `<button data-sheet="${esc(x.value)}"><span class="lead">${x.icon || ""}<div><div class="name">${esc(x.name)}</div>${x.sub ? `<div class="muted small">${esc(x.sub)}</div>` : ""}</div></span><span class="chev">›</span></button>`).join("")}</div>` : "";
   const draw = async c => {
     await loadFonts(DATA.fonts);
     await new Promise(res => setTimeout(res, 0));   // let the sheet paint before the canvas work starts
@@ -1068,36 +991,46 @@ export function previewSheet({ title, lead = "", choices, more = true }) {
     return { files, url: URL.createObjectURL(await thumbnail(fig)), w, h };
   };
   let files = null, shown = null;
-  return sheet({ title, lead, body, actions: more ? [{ label: "Other images…", value: "more" }] : [], onOpen: (el, close) => {
+  return sheet({ title, lead, body: `<div class="pv">${images}${more}</div>`, onOpen: (el, close) => {
+    if (!choices.length) return;
     const box = el.querySelector(".pvimg"), send = el.querySelector("[data-pv-send]"), save = el.querySelector("[data-pv-save]");
     const ready = on => { send.disabled = !on; if (save) save.disabled = !on; };
+    const key = i => `${i}:${S.imageSize()}`;
     const show = async i => {
       shown = i; files = null; ready(false);
       el.querySelectorAll("[data-pv]").forEach(b => { const on = Number(b.dataset.pv) === i; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
-      if (!made.has(i)) { box.innerHTML = drawing(choices[i]); made.set(i, draw(choices[i])); }
+      const k = key(i);
+      if (!made.has(k)) { box.innerHTML = drawing(choices[i]); made.set(k, draw(choices[i])); }
       let r;
-      try { r = await made.get(i); } catch (e) { console.error(e); made.delete(i); if (shown === i) box.innerHTML = `<p class="muted small pvwait">${esc(e.message)}</p>`; return; }
-      if (shown !== i) return;
+      try { r = await made.get(k); } catch (e) { console.error(e); made.delete(k); if (shown === i) box.innerHTML = `<p class="muted small pvwait">${esc(e.message)}</p>`; return; }
+      if (shown !== i || key(i) !== k) return;
       files = r.files;
       box.innerHTML = `<img src="${r.url}" alt="${esc(choices[i].label)}" class="${r.h > r.w * TALL ? "tall" : ""}" data-pv-open>`;
       ready(true);
     };
     el.addEventListener("click", async ev => {
       const alt = ev.target.closest("[data-pv]");
-      if (alt) return show(Number(alt.dataset.pv));
+      // a pick far down the list is shown where it is drawn, at the top
+      if (alt) { el.scrollTo({ top: 0, behavior: stillPlease() ? "auto" : "smooth" }); return show(Number(alt.dataset.pv)); }
+      const sz = ev.target.closest("[data-pv-size]");
+      if (sz) {
+        S.setImageSize(sz.dataset.pvSize);
+        el.querySelectorAll("[data-pv-size]").forEach(b => { const on = b === sz; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+        return show(shown);
+      }
       if (ev.target.closest("[data-pv-open]")) {
-        const r = await made.get(shown);
+        const r = await made.get(key(shown));
         return viewer([{ url: r.url, blob: r.files[0], label: choices[shown].label, w: r.w, h: r.h }]);
       }
       if (!files) return;
       if (ev.target.closest("[data-pv-send]") && await sendFiles(files)) close(null);
       else if (ev.target.closest("[data-pv-save]")) { await download(files); close(null); }
     });
-    show(0);
+    show(open);
   } }).then(v => { made.forEach(p => p.then(r => URL.revokeObjectURL(r.url), () => {})); return v; });
 }
-/** A look in the sizes this phone last chose, each with "_phone" on the phone one. */
-export const sizedLooks = T => ({ full: [[T, ""]], phone: [[phone(T), "_phone"]], both: [[T, ""], [phone(T), "_phone"]] })[S.imageSize()];
+/** A look in the size this phone last chose, "_phone" on the phone one. */
+export const sizedLooks = T => S.imageSize() === "full" ? [[T, ""]] : [[phone(T), "_phone"]];
 
 // ---------------------------------------------------------------- rounds: small shared readers
 export function safeCompute(compute, r, collapse = false) {

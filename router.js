@@ -17,7 +17,6 @@ import { joinCard } from "./screens/together.js";
 import { liveScreen } from "./screens/live.js";
 import { score } from "./screens/score.js";
 import { review, attach } from "./screens/review.js";
-import { graphics, leagueImages } from "./screens/graphics.js";
 import { leagues } from "./screens/leagues.js";
 import { league } from "./screens/league.js";
 import { people, person, player } from "./screens/people.js";
@@ -32,8 +31,8 @@ import { event, newEvent } from "./screens/event.js";
 import { series, eventLink } from "./screens/series.js";
 import { addEmailLink } from "./screens/me.js";
 
-const screens = { home, welcome, signin, join, add, you, get: getApp, j: joinCard, live: liveScreen, stats, bag: bagPage, club: clubPage, range: rangeScreen, daily, arcade, board, card, play, new: newRound, loops, players, score, review, attach, graphics,
-  people, person, player, leagues, league, leagueimages: leagueImages, leagueposter: leagueImages, statsposter: leagueImages, updates, me, scan, partners, partner, admin, redeem, event, newevent: newEvent, series, ev: eventLink, addemail: addEmailLink,
+const screens = { home, welcome, signin, join, add, you, get: getApp, j: joinCard, live: liveScreen, stats, bag: bagPage, club: clubPage, range: rangeScreen, daily, arcade, board, card, play, new: newRound, loops, players, score, review, attach,
+  people, person, player, leagues, league, updates, me, scan, partners, partner, admin, redeem, event, newevent: newEvent, series, ev: eventLink, addemail: addEmailLink,
   legal: which => (which === "terms" ? terms() : privacy()) };
 
 const OPEN_SCREENS = ["welcome", "signin", "board", "card", "join", "add", "you", "legal", "get", "live", "j", "ev"];
@@ -45,7 +44,7 @@ export function route() {
   hideToast();
   arriving();
   const [name, ...args] = location.hash.replace(/^#/, "").split("/");
-  keepAwake(name === "score" || name === "daily" || (name === "arcade" && (args[0] === "grind" || args[1] !== undefined)) || (name === "live" && args[1] === "tv"));
+  keepAwake(name === "score" || name === "daily" || (name === "arcade" && (args[0] === "grind" || args[args[0] === "cart" ? 2 : 1] !== undefined)) || (name === "live" && args[1] === "tv"));
   // In any browser there is one screen: how to get Hagolf onto this device. The link screens stay open, since
   // a shared board, a card or an invite is meant to be opened by somebody who has no app yet, and the door
   // keeps its own way through for anyone it cannot actually help. The hash is left alone, so whoever walks

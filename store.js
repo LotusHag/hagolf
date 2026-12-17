@@ -700,19 +700,9 @@ export function setStatsFor(rid, kinds) {
   save();
 }
 
-/**
- * Whether the extras are drawn on the images as well as read back on screen. On by default: somebody who
- * took the trouble to write putts down on eighteen holes usually wants them on the card. One answer for
- * this phone, which the Images screen offers again per round and writes back when it is changed.
- */
-export const statsOnImages = () => state.settings.statsImages !== false;
-export function setStatsOnImages(on) { state.settings.statsImages = !!on; save(); }
-/** What the Images screen last made on this phone, `{ kinds, themes, league, size }`, offered again on the next round. */
-export const imageChoice = () => state.settings.images || {};
-export function setImageChoice(choice) { state.settings.images = { ...imageChoice(), ...choice }; save(); }
-export const IMAGE_SIZES = ["full", "phone", "both"];
-// most people look at these on a phone, so that is the size until this phone has said otherwise
-export const imageSize = () => IMAGE_SIZES.includes(imageChoice().size) ? imageChoice().size : "phone";
+// most people look at these on a phone, so that is the size until this phone has said otherwise; an old "both" reads as phone
+export const imageSize = () => (state.settings.images || {}).size === "full" ? "full" : "phone";
+export function setImageSize(size) { state.settings.images = { size }; save(); }
 
 /**
  * Whether this card has ever been asked for extras. Which kinds are open is per phone, but *whose* card keeps

@@ -777,18 +777,6 @@ b.sgdown { color: var(--sc-bogey-ink); }
 /* each name in its own theme's face, every face brought to one capital height so the grid reads as one size */
 .tchip .tn { font-family: var(--tfd), var(--ft); font-size-adjust: cap-height 0.68; font-weight: 400; font-size: 0.8125rem; margin: 0 -4px; overflow-wrap: anywhere; text-wrap: balance; }
 .tchip.on { border-color: var(--green); background: var(--green-soft); color: var(--green); }
-.progress { padding: 14px; color: var(--ink2); text-align: center; }
-.saveall { margin: 8px 0 12px; } .saveall .btn { width: 100%; margin-bottom: 6px; }
-.thumbs figure { margin: 0 0 16px; }
-.thumbs img { width: 100%; border-radius: var(--r-s); display: block; border: 1px solid var(--line); cursor: zoom-in; }
-.thumbs figcaption .btn { flex: none; white-space: nowrap; }
-.thumbs figcaption { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--ink2); margin-top: 6px; }
-.thumbs .tname { min-width: 0; overflow-wrap: anywhere; }
-.thumbs .tname .muted { white-space: nowrap; }
-.thumbs .err figcaption { color: var(--danger); overflow-wrap: anywhere; }
-.thumbs .tthumb { position: relative; display: block; max-height: 60vh; overflow: hidden; border-radius: var(--r-s); border: 1px solid var(--line); }
-.thumbs .tthumb img { border: 0; border-radius: 0; }
-.thumbs .tthumb::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
 
 /* ---- leagues */
 .stand { width: 100%; border-collapse: collapse; font-size: 0.875rem; background: var(--card); border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); }
@@ -1114,29 +1102,6 @@ a.kv:active { background: var(--card2); }
 .whochips .pchip { min-height: 40px; padding: 6px 14px; }
 .whosaid { margin: 8px 0 0; }
 
-/* ---- which images: a tile a kind, each with an example of it */
-.ggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
-.gtile { position: relative; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 6px 6px 8px; border-radius: var(--r-s); border: 2px solid var(--line); background: var(--card); color: var(--ink); font-size: 0.8125rem; font-weight: 600; line-height: 1.25; font-family: inherit; text-align: left; cursor: pointer; }
-.gtile input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.gtile .gimg { display: grid; place-items: center; aspect-ratio: 2 / 1; border-radius: var(--r-xs); overflow: hidden; background: #f4f7f4; }
-.gtile .gimg img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.gtile .gname { padding: 0 2px; }
-.gtile .gname small { color: var(--ink3); font-weight: 500; }
-.gtile .gcheck { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border-radius: 50%; background: var(--green); color: var(--green-ink); display: none; place-items: center; }
-.gtile svg { stroke: currentColor; fill: none; stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); stroke-width: calc(2px * var(--isw)); }
-.gtile .gcheck svg { width: 14px; height: 14px; stroke-width: calc(3px * var(--isw)); }
-.gtile.on { border-color: var(--green); background: var(--green-soft); color: var(--green); }
-.gtile.on .gcheck { display: grid; }
-.gtile:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
-.gmore { margin-top: 8px; }
-.gsays { display: block; margin: -2px 4px 8px; }
-/* the size is the same segmented control as an entry's fields, as tall as the look row under it, each choice
-   drawn as the shape of the sheet it makes */
-.gsize { height: 48px; border-color: var(--line); border-radius: var(--r); }
-.gsize button { display: flex; align-items: center; justify-content: center; gap: 8px; font-family: inherit; cursor: pointer; }
-.gsize button + button { border-left: 1px solid var(--line); }
-.gsize svg { flex: none; width: 22px; height: 18px; fill: none; stroke: currentColor; stroke-width: calc(1.6px * var(--isw)); stroke-linejoin: var(--ijoin); }
-
 /* the themes, folded to one row that says what is picked, the grid of them a tap away */
 .lookfold { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 0 10px; }
 .lookfold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 48px; font-weight: 600; }
@@ -1145,13 +1110,6 @@ a.kv:active { background: var(--card2); }
 .lookfold > summary::after { content: "›"; color: var(--ink3); font-size: 1.375rem; transform: rotate(90deg); transition: transform .15s var(--ease-out); }
 .lookfold[open] > summary::after { transform: rotate(-90deg); }
 .lookfold > .themes { gap: 0; padding-bottom: 6px; }
-.lookwhy { margin: -2px 2px 8px; }
-/* size, light or dark and the look: one row that says what they are set to, opened only to change them */
-.optsfold { margin-top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 0 10px; }
-.optsfold .opts { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 12px; }
-.optsfold .optlab { display: block; margin-top: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--ink2); }
-.optsfold .lookfold { background: var(--bg); }
-
 /* "Send the board": the action named after the thing, at the end of the heading over it, in words not a pill */
 .sendhead { display: flex; align-items: center; margin: 22px 0 4px; }
 .sendhead h2 { flex: 1; margin: 0; }
@@ -1159,7 +1117,8 @@ a.kv:active { background: var(--card2); }
 .sendlink:active { opacity: .7; }
 .sendrow { display: flex; justify-content: flex-end; margin: 4px 0 0; }
 
-/* the image about to be sent, drawn before the button that sends it; a tall phone sheet shows its top */
+/* the share sheet: the image about to be sent, drawn before the button that sends it (a tall phone sheet shows its
+   top), its size, then every image the place has, under the names of their groups */
 .pv .pvimg { display: grid; place-items: center; min-height: 160px; max-height: 50dvh; overflow: hidden; border-radius: var(--r-s); background: var(--card); }
 .pv .pvimg img { display: block; width: 100%; height: auto; max-height: 50dvh; object-fit: contain; cursor: zoom-in; }
 .pv .pvimg img.tall { height: 50dvh; object-fit: cover; object-position: top; mask-image: linear-gradient(to bottom, black 82%, transparent); }
@@ -1168,7 +1127,14 @@ a.kv:active { background: var(--card2); }
 .pv .pvalts .tick { visibility: hidden; color: var(--green); display: grid; place-items: center; }
 .pv .pvalts .on .tick { visibility: visible; }
 .pv .pvalts .tick svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: calc(2.4px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
-.pv .pvacts { margin-top: 12px; }
+/* the size is a setting, not an action: quieter than Send, the one picked tinted rather than filled */
+.pv .pvsize { margin-top: 10px; height: 38px; }
+.pv .pvsize button { font-family: inherit; cursor: pointer; }
+.pv .pvsize button + button { border-left: 1px solid var(--line2); }
+.pv .pvsize button.on { background: var(--green-soft); color: var(--green); }
+.pv .pvacts { margin-top: 10px; }
+.pv .pvgroup { margin-top: 18px; }
+.pv .pvrows { margin-top: 18px; border-top: 1px solid var(--line); }
 
 /* ---------------------------------------------------------------- a league, as ruled rows
    Three things across: where they are, who they are, and the one number the league is decided on.
@@ -1388,8 +1354,6 @@ a.dayl:active { color: var(--green); }
 .lockline { display: flex; gap: 6px; align-items: center; margin: 10px 0 0; }
 .lockline svg { width: 14px; height: 14px; }
 .lookimg { width: 100%; height: auto; border-radius: var(--r-xs); border: 1px solid var(--line); margin-top: 10px; }
-.brandlook { display: flex; align-items: center; gap: 12px; }
-.brandlook .fstrip { width: 34px; height: 34px; flex: none; }
 
 /* ---- the redesign (Nov 2026): Play, the three steps, the round page, Stats, the bag, and the desk */
 .linkish { background: none; border: 0; padding: 0; color: var(--green); font: inherit; font-size: 0.875rem; cursor: pointer; }
@@ -1743,6 +1707,55 @@ main.bare:has(.dh-full) { display: block; place-items: normal; padding: 0; }
 .dh-fr svg { display: block; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: calc(2px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
 .dh-gap { padding: 2px 0 2px 0.6em; color: var(--ink3); letter-spacing: 2px; }
 .dh-below .tabrow { margin: 4px 0 6px; }
+
+/* Cart Racer: the hole fills the phone, its figures are plates over the scene, and the thumb steers anywhere on it */
+.dh-full .dh-stage.cr-stage { height: 100dvh; touch-action: none; }
+.cr-top { position: absolute; z-index: 2; top: calc(10px + var(--sat)); left: 52px; right: 10px; display: flex; align-items: stretch; gap: 8px; }
+.cr-plate { display: grid; align-content: center; padding: 5px 12px 6px; border-radius: 6px; background: var(--dh-card); }
+.cr-plate:first-child { flex: 1; }
+.cr-plate b { font: 700 1.625rem/1.1 var(--fd); }
+.cr-plate span { font-size: 0.8125rem; color: var(--dh-ink2); }
+.cr-shots { min-width: 64px; text-align: center; }
+.cr-top .dh-ic { height: auto; }
+.cr-power { position: absolute; z-index: 2; top: calc(74px + var(--sat)); left: 10px; right: 10px; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 6px; background: var(--dh-card); pointer-events: none; }
+.cr-power b { width: 4.6em; font: 700 1.125rem/1 var(--fd); }
+.cr-power.gold b { color: var(--dh-you); }
+.cr-power[hidden] { display: none; }
+.cr-power span { position: relative; flex: 1; height: 10px; border-radius: 5px; overflow: hidden; background: oklch(1 0 0 / 0.16); }
+.cr-power u { position: absolute; top: 0; bottom: 0; left: 39.4%; width: 2px; background: var(--dh-ink); }
+.cr-power i { display: block; height: 100%; background: var(--dh-you); transform-origin: left; }
+.dh-full .cr-stage .dh-callout { top: calc(128px + var(--sat)); }
+.cr-map { position: absolute; z-index: 2; top: calc(122px + var(--sat)); right: 10px; border: 1px solid var(--dh-line); border-radius: 6px; pointer-events: none; }
+.cr-mark { position: absolute; z-index: 2; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.cr-mark[hidden] { display: none; }
+.cr-mark b { position: absolute; left: 0; bottom: 4px; transform: translateX(-50%); padding: 2px 8px 3px; border-radius: 4px; background: var(--dh-you); color: var(--dh-you-ink); font: 700 1rem/1.2 var(--fd); white-space: nowrap; }
+.cr-mark i { display: none; position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; background: var(--dh-you); clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%); }
+.cr-mark.off i { display: block; }
+.cr-mark.off b { bottom: auto; top: 14px; }
+.cr-drive { position: absolute; z-index: 2; left: 50%; bottom: calc(26px + var(--sab)); width: 132px; display: grid; gap: 12px; transform: translateX(-50%); pointer-events: none; }
+.cr-rush { position: absolute; z-index: 1; inset: -25%; pointer-events: none; opacity: 0; background: repeating-conic-gradient(oklch(1 0 0 / 0) 0deg 6.4deg, oklch(1 0 0 / 0.55) 6.6deg 7deg, oklch(1 0 0 / 0) 7.2deg 11deg); -webkit-mask-image: radial-gradient(closest-side, transparent 52%, #000 100%); mask-image: radial-gradient(closest-side, transparent 52%, #000 100%); }
+.cr-speed { justify-self: center; padding: 2px 10px; border-radius: 4px; background: oklch(0 0 0 / 0.45); color: var(--dh-ink); font-size: 0.8125rem; }
+.cr-speed b { font: 700 1.75rem/1 var(--fd); font-variant-numeric: tabular-nums; margin-right: 4px; }
+.cr-drive.up .cr-speed b { color: var(--dh-you); }
+.cr-boost { display: block; height: 6px; border-radius: 3px; overflow: hidden; background: oklch(0 0 0 / 0.4); }
+.cr-boost i { display: block; height: 100%; background: var(--dh-you); transform-origin: left; transform: scaleX(0); }
+.cr-steer { display: block; position: relative; height: 4px; border-radius: 2px; background: oklch(1 0 0 / 0.5); }
+.cr-steer i { position: absolute; left: calc(50% - 11px); top: -9px; width: 22px; height: 22px; border-radius: 50%; background: var(--dh-ink); }
+.cr-card { position: absolute; z-index: 4; left: 50%; bottom: calc(20px + var(--sab)); width: min(380px, calc(100% - 24px)); display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; padding: 8px; border-radius: 12px; background: var(--dh-card); transform: translateX(-50%); }
+.cr-card[hidden] { display: none; }
+.cr-card .dh-no { min-width: 56px; min-height: 60px; border-radius: 4px; font-size: 2.25rem; }
+.cr-what { display: grid; align-content: center; gap: 2px; }
+.cr-what b { font: 700 1.625rem/1.1 var(--fd); }
+.cr-what span { font-size: 0.875rem; color: var(--dh-ink2); text-wrap: pretty; }
+.cr-figs { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 4px; }
+.cr-figs div { display: grid; }
+.cr-figs span, .cr-figs small { font-size: 0.8125rem; color: var(--dh-ink2); }
+.cr-figs b { font: 700 2rem/1.1 var(--fd); }
+.cr-acts { grid-column: 1 / -1; display: flex; gap: 2px; border-radius: 4px; overflow: hidden; }
+.cr-acts button { flex: 1; min-height: 52px; border: 0; background: oklch(1 0 0 / 0.14); color: var(--dh-ink); font: 700 1.25rem var(--fd); letter-spacing: 0.04em; }
+.cr-acts .primary { background: var(--dh-you); color: var(--dh-you-ink); }
+.cr-none { color: var(--ink3); }
+
 /* the day's card: a column per hole, grouped by place; a played hole's number opens it */
 .dh-card { overflow-x: auto; margin-top: 14px; }
 .dh-card table { width: 100%; border-collapse: collapse; text-align: center; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
@@ -1924,8 +1937,6 @@ main.bare:has(.tvboard) { display: block; }
 .syncpill.fresh { animation: fade .15s var(--ease-out); }
 /* a row that moved on a board slides to its new place */
 .moved { transition: transform .25s var(--ease-out); }
-/* each finished image arrives as it is made */
-.thumbs:not(.done) > * { animation: fade .12s var(--ease-out); }
 
 /* ---- charts draw themselves once a session, the first time they are seen (charts.js). Every theme sets its own
    timing and which way a mark arrives in its motion file; these are the defaults and the ways it may choose:

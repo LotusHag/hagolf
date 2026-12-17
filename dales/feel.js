@@ -164,3 +164,24 @@ export function cheer(level) {
   const t = ctx.currentTime + 0.32;
   CHEER[Math.min(3, level)].forEach((f, k) => bell(t + k * 0.09, f, level === 1 ? 0.06 : 0.09));
 }
+
+// Cart Racer's motor and tyres run for a whole hole, unlike every sound above; null until sound is open.
+export function motor() {
+  if (!live()) return null;
+  const t = ctx.currentTime, hum = ctx.createOscillator(), humLow = ctx.createBiquadFilter(), humGain = ctx.createGain();
+  const tyres = ctx.createBufferSource(), band = ctx.createBiquadFilter(), tyreGain = ctx.createGain();
+  hum.type = "sawtooth"; humLow.type = "lowpass"; humLow.frequency.value = 500; humGain.gain.value = 0;
+  hum.connect(humLow); humLow.connect(humGain); humGain.connect(master);
+  tyres.buffer = noiseBuf; tyres.loop = true; band.type = "bandpass"; band.frequency.value = 1700; band.Q.value = 2.5; tyreGain.gain.value = 0;
+  tyres.connect(band); band.connect(tyreGain); tyreGain.connect(master);
+  hum.start(t); tyres.start(t);
+  return {
+    set(speed, slide) {
+      const now = ctx.currentTime;
+      hum.frequency.setTargetAtTime(70 + 190 * speed, now, 0.06);
+      humGain.gain.setTargetAtTime(0.02 + 0.05 * speed, now, 0.08);
+      tyreGain.gain.setTargetAtTime(0.16 * slide * Math.min(1, speed * 2), now, 0.05);
+    },
+    stop() { const now = ctx.currentTime; humGain.gain.setTargetAtTime(0, now, 0.05); tyreGain.gain.setTargetAtTime(0, now, 0.05); hum.stop(now + 0.3); tyres.stop(now + 0.3); },
+  };
+}

@@ -14,6 +14,7 @@ import { showDH } from "../dales/handicap.js";
 import { page, bind, esc, go, toast, firstName, plural, avatar, sheet, confirmSheet, emptyState, panel, app, ICONS } from "../ui.js";
 import { dailyRow, loadGame, tipsSeen, tipSeen, friendMark, arcadeBoard } from "./daily.js";
 import { donut, donutKey, pct, parOrBetter } from "./stats.js";
+import { cartTab, cartScreen } from "./cart.js";
 
 // the Worker's last /arcade answer, kept per account (a shared phone never shows one player's matches to another) and
 // shown only while signed in
@@ -127,22 +128,23 @@ function cardOf(m) {
 
 // ---------------------------------------------------------------- the tab
 
-// the Arcade is three tabs, each its own hash: the Grind (#arcade), Dale's Daily and the 1v1s
-const TABS = [["", "The Grind"], ["daily", "Dale's Daily"], ["1v1", "1v1"]];
+// the Arcade is four tabs, each its own hash: the Grind (#arcade), Dale's Daily, the 1v1s and Cart Racer
+const TABS = [["", "The Grind"], ["daily", "Dale's Daily"], ["1v1", "1v1"], ["cart", "Cart Racer"]];
 let boardWho = "all";
 
-export function arcade(id, k) {
+export function arcade(id, k, x) {
   if (id === "grind") return grindScreen();
+  if (id === "cart" && k !== undefined) return A.signedIn() ? cartScreen(k, x) : go("#arcade/cart");
   if (id && k !== undefined) return holeScreen(id, +k);
   ownerIs();
   if (id && !TABS.some(t => t[0] === id)) return match(id);
   const tab = id || "";
-  if (!A.signedIn()) return page("Arcade", emptyState("vs", "Sign in to play", "The Grind, Dale's Daily and a 1v1 with friends need an account.", `<a class="btn primary" href="#welcome">Sign in</a>`), { back: "", tabs: "arcade" });
+  if (!A.signedIn()) return page("Arcade", emptyState("vs", "Sign in to play", "The Grind, Dale's Daily, a 1v1 with friends and Cart Racer need an account.", `<a class="btn primary" href="#welcome">Sign in</a>`), { back: "", tabs: "arcade" });
   const { matches } = held(), open = matches.filter(m => m.state === "asked" || m.state === "playing");
   const waiting = open.filter(m => m.state === "asked" && m.asked === "by them").length;
   const strip = `<div class="tabrow"><div class="subtabs lsegs">${TABS.map(([v, l]) => `<a href="#arcade${v ? `/${v}` : ""}" class="${tab === v ? "on" : ""}">${l}${v === "1v1" && waiting ? `<span class="n" aria-label="${plural(waiting, "challenge")} waiting">${waiting}</span>` : ""}</a>`).join("")}</div></div>`;
   const redraw = () => { if ((here()?.id || "") === tab) arcade(id); };
-  page("Arcade", strip + (tab === "daily" ? `${dailyRow()}<div data-dboard></div>` : tab === "1v1" ? vsTab(open) : grindTab()), { back: "", tabs: "arcade" });
+  page("Arcade", strip + (tab === "daily" ? `${dailyRow()}<div data-dboard></div>` : tab === "1v1" ? vsTab(open) : tab === "cart" ? cartTab(redraw) : grindTab()), { back: "", tabs: "arcade" });
   bind(onTap(redraw));
   if (tab === "daily") { const el = app.querySelector("[data-dboard]"); if (el) arcadeBoard(el, boardWho); }
   refresh(redraw);

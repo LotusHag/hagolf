@@ -6,14 +6,14 @@ import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
-import { page, bind, esc, go, toast, plural, courseBy, noCourse, ui, sheet, confirmSheet, shareLink, avatar, firstName, fmtDate, iconBtn, ICONS, roundName, roundPlace } from "../ui.js";
+import { page, bind, esc, go, toast, plural, courseBy, noCourse, ui, sheet, confirmSheet, shareLink, shareSheet, avatar, firstName, fmtDate, iconBtn, ICONS, roundName, roundPlace } from "../ui.js";
 import { holeGrid } from "./score.js";
 import { computeLeaving, halves, fmtToPar, fmtHcp, NO_SCORE, holesWithoutPar, roundRanking, isMatchFormat, onPoints, matchWith, cardTwins, inSeatOrder } from "../model.js";
 import { runsCard, writesSeat, setsSeat, fixtureCard, lockedCard } from "./event.js";
 import { leftLine, placeText, isMajors } from "./formats.js";
 import { runsIt } from "./league.js";
 import { formatLabel } from "./home.js";
-import { sendRound, roundDoor } from "../images.js";
+import { roundImages } from "../images.js";
 import { statTap, statStep, statLine, seedStats, penAdd } from "./extras.js";
 import { mark, scoreStepper, extrasRows, stepped } from "../pad.js";
 import { dropRound } from "./players.js";
@@ -70,31 +70,25 @@ export function nineLine(M, p) {
   return `<div class="nines">${H.map(h => `<span><b>${esc(nineName(h.slug))}</b> ${h.gross === null ? "–" : `${h.gross} ${fmtToPar(h.topar)}`} · ${plural(h.pts, "pt")}</span>`).join("")}</div>`;
 }
 
-/** A card on its own, drawn and shown before it goes: mine, or the player `pid`'s. */
-export const myCard = (rid, pid = null) => sendRound(rid, "cards", pid);
-
-// ---------------------------------------------------------------- sharing a card: the one door to images
-/** ⤴: the round's image first, then sending it in Hagolf, a link anyone can open, and every other image. */
-export async function shareSheet(r) {
+// ---------------------------------------------------------------- sharing a card: the one sheet behind ⤴
+/** ⤴: the round's images, drawn and shown first, then sending it in Hagolf and a link anyone can open. */
+async function shareRound(r) {
   const canShare = S.iPlayed(r) || S.isScorer(r);
   const done = r.status === "done";
-  const door = done ? roundDoor(r.id) : null;
+  const I = done ? roundImages(r.id) : null;
   // the names on this card who are not on Hagolf yet, and are mine to send a link to
   const names = done && A.signedIn() ? r.entries.filter(e => !e.accountId && e.role !== "team")
     .map(e => S.players().find(p => p.id === (e.contactId || e.playerId) && p.owner === S.myAccount() && sendable(p))).filter(Boolean) : [];
-  const v = await sheet({ title: "Share", lead: roundName(r),
-    body: `<div class="list">
-      ${door ? `<button data-sheet="image"><span class="lead">${ICONS.image}<div><div class="name">${esc(door)}</div><div class="muted small">An image for the group chat, seen before it goes</div></div></span><span class="chev">›</span></button>` : ""}
-      ${names.map(p => `<button data-sheet="send:${esc(p.id)}"><span class="lead">${ICONS.share}<div><div class="name">Send ${esc(firstName(p.name))} their rounds</div><div class="muted small">This card and every other you kept for them</div></div></span><span class="chev">›</span></button>`).join("")}
-      ${canShare && A.signedIn() ? `<button data-sheet="friends"><span class="lead">${ICONS.friend}<div><div class="name">Send to friends</div><div class="muted small">They see the whole card in their own app</div></div></span><span class="chev">›</span></button>` : ""}
-      ${canShare && A.signedIn() && done ? `<button data-sheet="link"><span class="lead">${ICONS.link}<div><div class="name">${r.token ? "Copy the link" : "Copy a link anyone can open"}</div><div class="muted small">No sign-in needed to look</div></div></span><span class="chev">›</span></button>` : ""}
-      <button data-sheet="more"><span class="lead">${ICONS.chart}<div><div class="name">Other images…</div><div class="muted small">Every board and card, in any look and size</div></div></span><span class="chev">›</span></button>
-      ${r.token && canShare && runsCard(r) ? `<button data-sheet="unlink"><span class="lead">${ICONS.x}<div><div class="name">Turn the link off</div></div></span></button>` : ""}
-    </div>` });
+  const rows = [
+    ...names.map(p => ({ value: `send:${p.id}`, icon: ICONS.share, name: `Send ${firstName(p.name)} their rounds`, sub: "This card and every other you kept for them" })),
+    ...(canShare && A.signedIn() ? [{ value: "friends", icon: ICONS.friend, name: "Send to friends", sub: "They see the whole card in their own app" }] : []),
+    ...(canShare && A.signedIn() && done ? [{ value: "link", icon: ICONS.link, name: r.token ? "Copy the link" : "Copy a link anyone can open", sub: "No sign-in needed to look" }] : []),
+    ...(r.token && canShare && runsCard(r) ? [{ value: "unlink", icon: ICONS.x, name: "Turn the link off" }] : []),
+  ];
+  if (!I && !rows.length) return toast(done ? "Nothing on this card to share yet" : "Save the card to share it");
+  const v = await shareSheet({ lead: roundName(r), choices: I ? I.choices : [], open: I ? I.open : 0, rows });
   if (!v) return;
   if (v.startsWith("send:")) return sendTheirRounds(names.find(p => p.id === v.slice(5)));
-  if (v === "image") return sendRound(r.id);
-  if (v === "more") return go(`#graphics/${r.id}`);
   if (v === "friends") return friendsSheet(r);
   if (v === "link") {
     const ok = r.token || await confirmSheet("Make a link?", "Everyone with the link can see every player's scores on this card, without signing in. The players on it are told.", { label: "Make the link" });
@@ -195,11 +189,6 @@ export function review(rid, keep = false) {
   const scorer = S.isScorer(r);
   if (scorer) S.settleDay(r);
   const done = r.status === "done";
-  const door = done ? roundDoor(rid) : null;
-  // straight after saving, the bar that held Save holds the image instead; coming back to the card it is gone
-  if (ui.justSaved && (ui.justSaved.rid !== rid || (!keep && ui.justSaved.shown))) ui.justSaved = null;
-  const fresh = done && door && ui.justSaved && ui.justSaved.rid === rid;
-  if (fresh) ui.justSaved.shown = true;
   const fmt = r.format || "stableford";
   const unfinished = S.scoringSeats(r).filter(e => M.unfinished.includes(e.name));
   // on a card of several groups, each hands in its own: mine is the one I am in, or the one I was looking at
@@ -283,7 +272,7 @@ export function review(rid, keep = false) {
     // a society fixture's day ends when every group has handed in: its champions need every card signed
     : runsCard(r) && !fixtureCard(r) ? `<button class="btn primary" data-act="close-day">Close the day</button>`
     : `<button class="btn" disabled>Waiting for ${plural(new Set(r.entries.filter(x => !x.signed).map(S.groupOf)).size, "group")}</button>`;
-  const bar = done ? (fresh ? `<button class="btn primary" data-act="send-img">${esc(door)}</button>` : "") : scorer ? `<a class="btn" href="#score/${rid}/${c.n - 1}">‹ Scoring</a>${handIn}` : "";
+  const bar = done ? "" : scorer ? `<a class="btn" href="#score/${rid}/${c.n - 1}">‹ Scoring</a>${handIn}` : "";
   page(done ? roundName(r) : "Check the card", body, { back: done ? "#stats/rounds" : `#score/${rid}/${S.holeOf(r)}`, bar, keepScroll: keep, bell: false,
     actions: `${iconBtn("share", "share", "Share")}${iconBtn("menu", "more", "More")}` });
   if (scorer && !done && Y.enabled() && !(ui.conflictsChecked || {})[rid]) checkConflicts(r).then(n => { if (n && location.hash.startsWith(`#review/${rid}`)) review(rid, true); });
@@ -293,8 +282,7 @@ export function review(rid, keep = false) {
     const act = b.dataset.act;
     if (act !== "pen-add" && !(act === "x-inc" && b.dataset.k === "penaltyShots")) ui.penAsk = null;
     const e = r.entries.find(x => x.playerId === (b.dataset.pid || ui.expanded));
-    if (act === "share") return shareSheet(r);
-    if (act === "send-img") return sendRound(rid);
+    if (act === "share") return shareRound(r);
     if (act === "menu") return roundMenu(r, c);
     if (act === "ask-club") return askSheet({ club: r.name === "Unlisted course" ? "" : r.name });
     if (act === "expand") { ui.expanded = ui.expanded === e.playerId ? null : e.playerId; ui.selHole = null; return review(rid, true); }
@@ -320,7 +308,6 @@ export function review(rid, keep = false) {
       if (mineOut.length && !await confirmSheet("Holes with no score", `${plural(mineOut.length, "player")} ${mineOut.length === 1 ? "has" : "have"} holes with no score, which count ${NO_SCORE} strokes each.`, { label: act === "sign-group" ? "Hand it in anyway" : "Save anyway" })) return;
       if (act === "sign-group") S.signGroup(r, myGroup); else { r.status = "done"; S.saveRound(r); }
       toast(r.status === "done" ? "Saved" : `Group ${myGroup} is in. The day ends when every group is.`, 3500);
-      if (r.status === "done") ui.justSaved = { rid, shown: false };
       review(rid);
       return eloHandIn(rid);
     }
@@ -329,7 +316,6 @@ export function review(rid, keep = false) {
       if (out.length && !await confirmSheet("Close the day?", `${out.length === 1 ? `Group ${out[0]} has` : `Groups ${out.join(", ")} have`} not handed in. Their cards count as they stand.`, { label: "Close the day" })) return;
       r.status = "done"; S.saveRound(r);
       toast("The day is closed", 3500);
-      ui.justSaved = { rid, shown: false };
       review(rid);
       return eloHandIn(rid);
     }

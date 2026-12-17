@@ -5,7 +5,7 @@
 // The theme family decides the page from there: how wide, whether the headline numbers sit in a row or up
 // in the header band, and -- for the two-board sheet -- whether the boards
 // stand side by side or one under the other. What a column contains and how a row is ranked never varies.
-import { house, caps, note, posChip, outcomeBar, legend, on, rowBand, isPhone, brandTitle, brandDate } from "./draw.js";
+import { house, caps, note, posChip, outcomeBar, legend, legendWidth, on, rowBand, isPhone, brandTitle, brandDate } from "./draw.js";
 import { sheet, block, blockAxes, heading, headingIn, dense } from "./sheet.js";
 import { fmtToPar, fmtParAvg, fmtSigned, fmtHcp, fix, netBoard } from "./model.js";
 
@@ -117,7 +117,8 @@ function drawTable(ax, cols, rows, W, { rowH = 1, key = null } = {}) {
     }
     if (c.line === 1) continue;   // a second-line column is explained by the key, not by a head of its own
     ax.text(cx(c), 0.55, caps(T, c.title), { size: 9, family: "display", color: T.INK_3, ha: c.ha, va: "center" });
-    if (c.legend && house(T).legends) legend(ax, c.x0, 0.95, c.legend, 7, 0.16, 0.14, 0.1);
+    // a key wider than its column ends at the column's right edge instead, over the empty heads beside it
+    if (c.legend && house(T).legends) legend(ax, Math.max(0, Math.min(c.x0, c.x1 - legendWidth(ax, c.legend, 7, 0.16, 0.1))), 0.95, c.legend, 7, 0.16, 0.14, 0.1);
   }
   if (key) key(ax);
   ax.line(0, 0.1, W, 0.1, T.LINE, 0.8);
@@ -442,6 +443,9 @@ export function eventPoster(D, T) {
   return sheet(T, { title: D.title, kicker: D.kicker, sub: D.sub, right: null, tiles: null }, [block("chart", 0, h, draw)], { maxCols: 1, minInner: 9.4 });
 }
 
+// a count goes inside a stacked segment only when the segment as drawn (less its gap) is taller than the figures
+const fitsCount = (ax, seg, size) => ax.DY(seg - 0.016) >= size / 72 * 0.95;
+
 /** One sheet with both boards, for the clubhouse wall. Two columns wherever the family will allow them. */
 export function bothBoards(M, T) {
   const gRows = (M.gross || M).gross_board, sRows = M.stbl_board, n = M.n, N = M.field;
@@ -542,7 +546,7 @@ export function holesPoster(M, T) {
         if (c === 0) continue;
         const seg = c / h.n;
         ax.rbox(h.hole - bw / 2, y + 0.008, bw, seg - 0.016, colr, 0.02);
-        if (seg > 0.06) ax.text(h.hole, y + seg / 2, String(c), { size: 9, family: "display", color: on(T, colr), ha: "center", va: "center" });
+        if (fitsCount(ax, seg, 9)) ax.text(h.hole, y + seg / 2, String(c), { size: 9, family: "display", color: on(T, colr), ha: "center", va: "center" });
         y += seg;
       }
       ax.text(h.hole, -0.04, `avg ${fix(h.avg)}`, { size: 8.5, color: T.INK_3, ha: "center", va: "top" });
@@ -622,7 +626,7 @@ function holesPhone(M, T, fieldAvg, hardest, easiest) {
         if (c === 0) continue;
         const seg = c / h.n;
         ax.rbox(h.hole - bw / 2, y + 0.008, bw, seg - 0.016, colr, 0.02);
-        if (ax.DY(seg) > 0.13) ax.text(h.hole, y + seg / 2, String(c), { size: 10, family: "display", color: on(T, colr), ha: "center", va: "center" });
+        if (fitsCount(ax, seg, 10)) ax.text(h.hole, y + seg / 2, String(c), { size: 10, family: "display", color: on(T, colr), ha: "center", va: "center" });
         y += seg;
       }
       ax.text(h.hole, -0.04, `avg ${fix(h.avg)}`, { size: 9, color: T.INK_3, ha: "center", va: "top" });
