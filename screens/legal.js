@@ -23,6 +23,7 @@ export function privacy() {
     <ul>
       <li>A round is seen by the people on it, by the members of the societies it counts for, and by anyone you share it with. A card you make a public link for is readable by anyone with the link; the people on it are told.</li>
       <li>Your friends see your finished rounds and your stats, as you see theirs.</li>
+      <li>Dale's Daily (dales.hagolf.app) and Cart Racer (cartracer.hagolf.app), the games, use this same account, name and friends. What they keep and who sees it is in the full policy on hagolf.app/privacy.</li>
       <li>A society's table is seen by its members. Its organiser can make it readable by link or public; you can ask to appear as initials on any board that is not private.</li>
       <li>A society has one group link. Any member can get it and share it, and whoever has it can join as a player: it gives no name and no organiser role, and a society that keeps a members list still turns away an address not on it. It works until an organiser resets it. A link made for one named player works once.</li>
       <li>An event's organiser can give somebody a place by email: that address gets one mail with a link, and is kept only until the place is taken or the event is deleted.</li>
@@ -37,14 +38,14 @@ export function privacy() {
     <p>Your account and your golf are kept until you delete them. Sign-in sessions last 90 days. A link for one named player expires after 30 days; a society's group link lasts until an organiser resets it. Updates in your inbox are kept for about 90 days. A nightly copy of the database is kept for 90 days, for recovery.</p>
     <h3>Your rights</h3>
     <ul>
-      <li><b>See everything:</b> Me › Your data › Download my data gives you everything the account can see, as one file.</li>
+      <li><b>See everything:</b> Me › Your data › Download my data gives you everything the account can see, as one file. The same button in Dale's Daily and Cart Racer adds your games.</li>
       <li><b>Correct it:</b> your name, handle, index and settings are yours to change; any card you were on is yours to correct.</li>
-      <li><b>Delete it:</b> Me › Your data › Delete my account removes the account and everything that is its own, for good, and Hagolf's copy on that phone. Other people's records of rounds you played stay theirs, with your name taken off them.</li>
+      <li><b>Delete it:</b> Me › Your data › Delete my account removes the account and everything that is its own, your games in Dale's Daily and Cart Racer included, for good, and Hagolf's copy on that phone. Other people's records of rounds you played stay theirs, with your name taken off them.</li>
       <li>You can complain to the Autoriteit Persoonsgegevens if you think something is wrong.</li>
     </ul>
     <h3>On your phone</h3>
     <p>The app keeps a copy of your data in the browser's storage so it works without a signal. It uses no advertising and no tracking. Signing out removes the session and leaves the copy, unless you choose to remove everything from the phone as you sign out.</p>
-    <p class="muted small">Last changed 8 December 2026.</p></div>`, { back: back(), bell: false });
+    <p class="muted small">Last changed 24 December 2026.</p></div>`, { back: back(), bell: false });
 }
 
 export function terms() {

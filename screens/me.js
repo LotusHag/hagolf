@@ -266,7 +266,7 @@ function look() {
 // ---------------------------------------------------------------- data
 function data() {
   if (!A.account()) return go("#me");
-  sub("Your data", `<div class="card"><p class="muted small" style="margin:0 0 8px">Download: everything your account can see, as one file. Delete: the account and everything that is its own, gone for good, and Hagolf's copy on this phone with it. Other people's records of you stay theirs, with your name taken off.</p>
+  sub("Your data", `<div class="card"><p class="muted small" style="margin:0 0 8px">Download: everything your account can see, as one file. Delete: the account and everything that is its own, your games in Dale's Daily and Cart Racer included, gone for good, and Hagolf's copy on this phone with it. Other people's records of you stay theirs, with your name taken off.</p>
     <div class="two"><button class="btn" data-act="export-me">Download my data</button><button class="btn danger" data-act="erase-me">Delete my account</button></div></div>`);
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
@@ -276,7 +276,7 @@ function data() {
       return;
     }
     if (b.dataset.act !== "erase-me") return;
-    const word = await promptSheet("Delete your account?", "Your rounds, your address book, your course requests and everything else that is your account's go, on every phone, for good, and so does everything Hagolf keeps on this phone. A card somebody else played on passes to them. A society you run passes to another organiser, or to its longest-standing member if it has none; one with nobody else in it closes. Other people's records of you stay theirs, with your name taken off. Type DELETE to confirm.", { placeholder: "DELETE", label: "Delete my account" });
+    const word = await promptSheet("Delete your account?", "Your rounds, your address book, your course requests, your games in Dale's Daily and Cart Racer and everything else that is your account's go, on every phone, for good, and so does everything Hagolf keeps on this phone. A card somebody else played on passes to them. A society you run passes to another organiser, or to its longest-standing member if it has none; one with nobody else in it closes. Other people's records of you stay theirs, with your name taken off. Type DELETE to confirm.", { placeholder: "DELETE", label: "Delete my account" });
     if (word === null) return;
     try { await A.api("/account/erase", { confirm: word }); } catch (e) { return toast(e.message, 6000); }
     A.forget();

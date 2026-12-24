@@ -219,7 +219,7 @@ export function home() {
   if (refused.length) banners.push(`<button class="banner warn" data-act="refused-seen">The server refused ${plural(refused.length, "change")} from this phone: ${esc(refusalText(refused[refused.length - 1].reason))}. Got it</button>`);
   if (Y.sync.status === "signedout") banners.push(`<a class="banner warn" href="#welcome">Signed out. Everything is kept on this phone; sign in to keep syncing.</a>`);
   if (window.__updateReady) banners.push(`<button class="banner accent" data-act="update">A new version is ready. Tap to reload.</button>`);
-  if (S.state.settings.movedSeen !== 2 && rounds.length) banners.push(`<div class="banner accent moved"><b>Things moved.</b> Your rounds and numbers are under Me now, below your golfer, bag and friends; settings are a tap in from there. Dale's Daily and games against friends are in the new Arcade. <button class="btn small" data-act="moved-ok">Got it</button></div>`);
+  if (S.state.settings.movedSeen !== 3 && rounds.length) banners.push(`<div class="banner accent"><b>The games have their own apps now.</b> Dale's Daily has the day's nine holes, the Grind and your 1v1s, with this account and these friends. Cart Racer is an app by itself. <div class="btnrow"><a class="btn small" href="https://dales.hagolf.app">Dale's Daily</a><a class="btn small" href="https://cartracer.hagolf.app">Cart Racer</a><button class="btn small" data-act="moved-ok">Got it</button></div></div>`);
   const cur = open[0];
   const hero = cur
     ? `<a class="playbtn cont" href="${resumeHash(cur)}"><span class="pk">${esc(formatLabel(cur.format))} · ${esc(roundName(cur))}</span><b>${cur.status === "scoring" ? `Continue · hole ${Math.min(S.holeOf(cur) + 1, (courseBy(cur.course) || {}).n || 18)}` : "Continue"}</b>${liveLine(cur)}</a>
@@ -228,13 +228,11 @@ export function home() {
   const others = open.slice(1);
   const ask = asks(), maybe = maybeMe(), wants = A.signedIn() ? F.held().incoming : [], offers = friendOffers();
   const places = N.held().filter(n => !n.seen && ["event_spot", "event_spot_given"].includes(n.kind));
-  const games = N.held().filter(n => !n.seen && n.kind === "arcade_challenge");
   const waiting = [
     ...places.map(n => { const p = n.payload || {}, [eid, spot] = String(n.ref).split("|");
       return n.kind === "event_spot"
         ? `<div class="hrow"><span class="t"><b>${esc(p.event || "An event")}</b><span>${esc(["a place for you", p.by ? `from ${p.by}` : ""].filter(Boolean).join(" · "))}</span></span>${twoButtons("place", "noplace", `${eid}|${spot}`, ["Accept", "No"])}</div>`
         : `<a class="hrow" href="#series/${esc(eid)}" data-act="seen" data-key="${esc(N.keyOf(n))}"><span class="t"><b>You're in ${esc(p.event || "an event")}</b><span>see the rounds and the field</span></span><span class="chev">›</span></a>`; }),
-    ...games.map(n => `<div class="hrow"><span class="t"><b>${esc(n.actor_name || "A friend")}</b><span>${n.payload && n.payload.again ? "asks for another nine in the Arcade" : "challenges you to nine holes in the Arcade"}</span></span>${twoButtons("game", "nogame", n.match_id, ["Accept", "No"])}</div>`),
     ...ask.map(n => noteLine(n)),
     ...wants.map(p => `<div class="hrow"><span class="t"><b>${esc(p.name)}</b><span>wants to be your friend</span></span>${twoButtons("accept", "decline", p.id, ["Accept", "No"])}</div>`),
     ...maybe.map(x => `<div class="hrow"><span class="t"><b>Is this you? ${esc(x.name)}</b><span>${esc([`${plural(x.cards.filter(c => !c.taken).length, "card")}${x.by ? ` kept by ${x.by}` : ""}`, BECAUSE[x.why[0]]].filter(Boolean).join(" · "))}</span></span>${twoButtons("maybe", "notme", x.golfer, ["Look", "Not me"])}</div>`),
@@ -262,7 +260,7 @@ export function home() {
     if (act === "play") return formatSheet();
     if (act === "retry") { await Y.pushAndPull(); return home(); }
     if (act === "update") { if (window.__updateWorker) window.__updateWorker.postMessage("skipWaiting"); return; }
-    if (act === "moved-ok") { S.setSetting("movedSeen", 2); return home(); }
+    if (act === "moved-ok") { S.setSetting("movedSeen", 3); return home(); }
     if (act === "refused-seen") { S.seeRefusals(); return home(); }
     if (act === "have-link") return haveLink();
     if (act === "new-event") return newEvent();
@@ -287,12 +285,6 @@ export function home() {
         if (e.status === 404) { N.drop(key); return home(); }
       }
       return act === "place" && S.getEvent(eid) ? go(`#series/${eid}`) : home();
-    }
-    if (act === "game" || act === "nogame") {
-      b.disabled = true;
-      try { await A.api(`/arcade/${encodeURIComponent(b.dataset.g)}/${act === "game" ? "accept" : "decline"}`, {}); } catch (e) { toast(e.message, 5000); }
-      N.drop(`arcade_challenge|${b.dataset.g}`);
-      return act === "game" ? go(`#arcade/${b.dataset.g}`) : home();
     }
     if (act === "seen") { N.markSeen([b.dataset.key]); return; }
     if (act === "nofriend") { S.setSetting("friendNo", [...new Set([...(S.state.settings.friendNo || []), b.dataset.g])].slice(-200)); return home(); }

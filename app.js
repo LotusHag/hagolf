@@ -11,12 +11,12 @@ import { home } from "./screens/home.js";
 
 const onHome = () => !location.hash || location.hash === "#home";
 
-// a redraw is rude in the middle of typing, scoring, an open sheet, or a hole of Dale's Daily
+// a redraw is rude in the middle of typing, scoring, or an open sheet
 // the score screen takes another scorer's numbers too, but never under a thumb that is still tapping
 let lastTap = 0;
 document.addEventListener("pointerdown", () => { lastTap = Date.now(); }, true);
 const undisturbed = () => !(document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName))
-  && !(document.querySelector(".sheet-wrap, .dh-stage") || location.hash.startsWith("#join/"))
+  && !(document.querySelector(".sheet-wrap") || location.hash.startsWith("#join/"))
   && !(location.hash.startsWith("#score/") && Date.now() - lastTap < 2500);
 
 // A change held back while a sheet is open or a box is being typed in is drawn once that is over: the sheet closing
@@ -78,7 +78,7 @@ A.onChange(s => S.takeAccountKeep(s.account));
 S.takeAccountKeep(A.account());
 
 // What is waiting is asked for after every sync; the home screen and the bell redraw when it changes.
-N.onChange(() => { if (onHome() || location.hash === "#updates" || /^#arcade(\/(daily|1v1))?$/.test(location.hash)) route(); else { const b = document.querySelector(".top .iconbtn[href='#updates']"); if (b) route(); } });
+N.onChange(() => { if (onHome() || location.hash === "#updates") route(); else { const b = document.querySelector(".top .iconbtn[href='#updates']"); if (b) route(); } });
 // Notices and friends change on the server without any synced row changing (a place sent to my address, a friend
 // accepted elsewhere, an event called off), so they are asked after every pull and on coming back to the app, at
 // most twice a minute unless rows changed.
