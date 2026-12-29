@@ -1919,9 +1919,14 @@ export const eloSetting = x => ({ k: pickOf(ELO_KS, x && x.k, ELO.k), points: pi
   strokes: pickOf(ELO_WINS.strokes, x && x.strokes, ELO_TYPICAL.gross), holes: pickOf(ELO_WINS.holes, x && x.holes, ELO_TYPICAL.match) });
 /** The typical margin of each game under a society's setting, as eloMarginParts reads it. */
 export const eloTypical = e => ({ points: e.points, gross: e.strokes, net: e.strokes, netmatch: e.holes, match: e.holes, played: e.holes });
-// The combined table: Stableford 0.5 and stroke play 0.3, the net and the gross match 0.1 each; the handicap counts in
-// Stableford and the net match, so it helps without deciding everything.
-export const ELO_WEIGHTS = { points: 0.5, gross: 0.3, netmatch: 0.1, match: 0.1 };
+// The combined table: Stableford 0.6 and stroke play 0.2, the net and the gross match 0.1 each, so the games with the
+// handicap count 0.7 and the ones without 0.3 (DESIGN-RULES, 29 Dec 2026).
+export const ELO_WEIGHTS = { points: 0.6, gross: 0.2, netmatch: 0.1, match: 0.1 };
+// In the combined table a game without the handicap counts at most a normal win (M's m held to this), however big:
+// between a 23 and a 43 handicap ten strokes is an ordinary day, and at 2 stroke play outweighed Stableford.
+// The one-game tables keep 2, since there every game is settled the same way.
+export const ELO_GROSS_CAP = 1;
+export const ELO_GROSS_GAMES = ["gross", "match", "played"];
 // A match play round in the combined table: one way of comparing two golfers, so a little under a round's four.
 export const ELO_MATCH_ROUND = 0.75;
 // The tables a match play round registers in (screens/formats.js, and a society's site); every other table never sees one.
@@ -2050,16 +2055,16 @@ export const ELO_TYPICAL = { points: 4, gross: 3.5, net: 3.5, netmatch: 2, match
 
 /**
  * How much a margin counts. `d` is read against the game's typical margin for the holes played, on a log curve from
- * ½ (a draw or a narrow win) to 2 (five times typical or more). `lead` is the winner's rating minus the loser's: a
+ * ½ (a draw or a narrow win) to `most`: 2 (five times typical or more), or ELO_GROSS_CAP where the combined table asks. `lead` is the winner's rating minus the loser's: a
  * favourite winning big is what the ratings expected, an underdog winning big is not, so M shrinks or grows by
  * 2.2 / (lead / 1000 + 2.2), as FiveThirtyEight's football ratings do, with the lead held to ±1000.
  */
-export function eloMarginParts(d, basis = "points", holes = 18, lead = 0, typical = ELO_TYPICAL) {
-  if (d === null) return { t: null, m: 1, f: 1, M: 1 };
+export function eloMarginParts(d, basis = "points", holes = 18, lead = 0, typical = ELO_TYPICAL, most = 2) {
+  if (d === null) return { t: null, m: 1, f: 1, M: 1, most };
   const t = (typical[basis] ?? 4) * (holes || 18) / 18;
-  const m = Math.min(2, Math.max(0.5, Math.log(1 + 3 * Math.abs(d) / t) / Math.log(4)));
+  const m = Math.min(most, Math.max(0.5, Math.log(1 + 3 * Math.abs(d) / t) / Math.log(4)));
   const f = 2.2 / (Math.max(-1000, Math.min(1000, lead)) * 0.001 + 2.2);
-  return { t, m, f, M: m * f };
+  return { t, m, f, M: m * f, most };
 }
 export const eloMargin = (...a) => eloMarginParts(...a).M;
 export const eloExpected = (ra, rb) => 1 / (1 + 10 ** ((rb - ra) / ELO.scale));
@@ -2175,12 +2180,13 @@ export function eloStandings(results, memberIds, basis = "all", trace = null, ma
           const shown = [];
           const gap = ra.rating - rows.get(them).rating;
           for (const x of games) {
-            const P = eloMarginParts(x.d, x.b, x.n, x.s === 1 ? gap : x.s === 0 ? -gap : 0, typical);
+            const most = basis === "all" && ELO_GROSS_GAMES.includes(x.b) ? ELO_GROSS_CAP : 2;
+            const P = eloMarginParts(x.d, x.b, x.n, x.s === 1 ? gap : x.s === 0 ? -gap : 0, typical, most);
             const L = x.s < E ? ELO.loss : 1;
             const v = x.w * P.M * L * (x.s - E) / w;
             sum += v;
             own[x.b] = (own[x.b] || 0) + v;
-            if (seen) shown.push({ b: x.b, w: x.w / w, s: x.s, d: x.d, n: x.n, t: P.t, m: P.m, f: P.f, M: P.M, L, v, margin: x.margin ?? null });
+            if (seen) shown.push({ b: x.b, w: x.w / w, s: x.s, d: x.d, n: x.n, t: P.t, m: P.m, f: P.f, M: P.M, most, L, v, margin: x.margin ?? null });
           }
           if (seen) {
             // the two cards as they were handed in, so the working can start from the golf rather than the sums

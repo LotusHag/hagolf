@@ -80,13 +80,13 @@ function slides(W, me, nameOf) {
       const leans = g.d !== null && Math.abs(g.f - 1) > 0.005;
       const cost = g.L !== undefined && g.L !== 1;
       const rS = step(), mS = step(), lS = leans ? step() : 0, wS = g.w !== 1 ? step() : 0, cS = cost ? step() : 0, fS = step(), vS = step();
-      const d = g.d === null ? null : Math.abs(g.d), raw = d === null ? 1 : Math.log(1 + 3 * d / g.t) / Math.log(4);
+      const d = g.d === null ? null : Math.abs(g.d), raw = d === null ? 1 : Math.log(1 + 3 * d / g.t) / Math.log(4), most = g.most ?? 2;
       const unit = UNITS[g.b] || "";
       return `<p class="es-lead">${verdict(g, me, them)}</p>
         <div class="es-lets">
           <div><b>R</b> = ${sl(rS, "R", R(g.s))} <small>${Rword(g.s)} for ${me}</small></div>
           <div><b>M</b> = ${d === null ? `${sl(mS, "M", "1")} <small>no margin with a card missing</small>`
-            : `ln(1 + 3 × ${sl(mS, "d", d)} ÷ ${sl(mS, "t", frac(g.t))}) ÷ ln 4 = ${sl(mS, "M", frac(leans ? g.m : g.M))} <small>won by d; ${frac(g.t)} ${unit} is a normal win${g.n !== 18 ? ` on ${g.n} holes` : ""}${raw > 2 ? ", and 2 is the most" : raw < 0.5 ? ", and ½ the least" : ""}</small>`}</div>
+            : `ln(1 + 3 × ${sl(mS, "d", d)} ÷ ${sl(mS, "t", frac(g.t))}) ÷ ln 4 = ${sl(mS, "M", frac(leans ? g.m : g.M))} <small>won by d; ${frac(g.t)} ${unit} is a normal win${g.n !== 18 ? ` on ${g.n} holes` : ""}${raw > most ? `, and ${frac(most)} is the most${most !== 2 ? " without the handicap" : ""}` : raw < 0.5 ? ", and ½ the least" : ""}</small>`}</div>
           ${leans ? `<div>× ${sl(lS, "", frac(g.f))} = <b>${sl(lS, "", frac(g.M))}</b> <small>${g.f < 1 ? "the favourite won, so it counts a little less" : "the underdog won, so it counts a little more"}</small></div>` : ""}
           ${wS ? `<div><b>w</b> = ${sl(wS, "w", frac(g.w))} <small>its share of the game</small></div>` : ""}
           <div><b>E</b> = ${o.E.toFixed(2)} <small>from the slide before</small></div>
