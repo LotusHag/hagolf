@@ -5,6 +5,7 @@ import * as A from "../auth.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, ui, plural, courseBy, subtabs, tip, paint, themeNamed, appTheme, fmtDate } from "../ui.js";
 import { buildRound, boardRounds, fmtToPar, fmtHcp, outcome, isMatchFormat, decidesMajor, tableMembers } from "../model.js";
+import { publicReport, reportSheet } from "./report.js";
 import { FORMAT_NAMES, formatNote, standingsFor, standingsTable, readsMatches, shownSeason, inSeason, seasonName, seasonBar, pickSeason, leftOut, leftLine } from "./formats.js";
 
 export const courseOf = (slug, list) => courseBy(slug) || (() => { const k = (list || []).find(x => x.slug === slug); return k && k.data ? { ...k.data, slug } : null; })();
@@ -31,11 +32,12 @@ export async function board(token) {
       ${leftLine(leftOut(Ms, members, pick))}
       ${tip(formatNote(pick, g), "How this table is scored")}`
     : `<p class="muted center" style="margin:30px 0 14px">No finished rounds on this board${season === null ? "" : " this season"} yet.</p>`);
-  page(g.name, `${body}<p class="muted small center" style="margin-top:18px">${P.league.showHandicaps ? "" : "Handicaps are not shown on this board. "}Shared from Hagolf.${signInLine()}</p>`,
+  page(g.name, `${body}<p class="muted small center" style="margin-top:18px">${P.league.showHandicaps ? "" : "Handicaps are not shown on this board. "}Shared from Hagolf.${signInLine()}${publicReport()}</p>`,
     { back: "#home", brand: true, bell: false, sub: `${season === null ? "" : `Season ${seasonName(g, season)} · `}${plural(rounds.length, "round")} · ${g.formats.map(f => FORMAT_NAMES[f]).join(", ")}` });
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (b && b.dataset.act === "bfmt") { ui.boardFmt = b.dataset.f; board(token); }
+    if (b && b.dataset.act === "report") return reportSheet({ kind: "society", token }, g.name);
     if (b && b.dataset.act === "season" && await pickSeason(g, P.rounds)) board(token);
   });
 }
@@ -63,7 +65,7 @@ export async function card(token) {
         <div class="nums"><span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross${p.topar !== null ? " " + fmtToPar(p.topar) : ""}</small></span><span><b class="num">${p.net === null ? "NR" : p.net}</b><small>net</small></span><span class="acc"><b class="num">${p.pts}</b><small>pts</small></span></div></button>
       ${ui.expanded === p.id ? `<div class="chips">${chips(p)}</div>` : ""}</div>`).join("");
   page(P.round.name, `<p class="muted small" style="margin:4px 4px 8px">${esc(fmtDate(P.round.date))} · ${esc(c.loop ? `${c.name} · ${c.loop}` : c.name)} · ${plural(M.field, "player")}</p>${rows}${leftLine(M.left)}
-    <p class="muted small center" style="margin-top:18px">Shared from Hagolf. Tap a player for their holes.${signInLine()}</p>`,
+    <p class="muted small center" style="margin-top:18px">Shared from Hagolf. Tap a player for their holes.${signInLine()}${publicReport()}</p>`,
     { back: "#home", brand: true, bell: false, sub: "Shared card" });
-  bind(ev => { const b = ev.target.closest("[data-act=expand]"); if (b) { ui.expanded = ui.expanded === b.dataset.pid ? null : b.dataset.pid; card(token); } });
+  bind(ev => { if (ev.target.closest("[data-act=report]")) return reportSheet({ kind: "card", token }, P.round.name); const b = ev.target.closest("[data-act=expand]"); if (b) { ui.expanded = ui.expanded === b.dataset.pid ? null : b.dataset.pid; card(token); } });
 }

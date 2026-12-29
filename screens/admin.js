@@ -5,12 +5,13 @@ import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import { DATA } from "../data.js";
-import { page, bind, esc, go, toast, ui, plural, fmtDate, ago, sheet, saveFiles, slugFile, subtabs, sect, roundWhere } from "../ui.js";
+import { page, bind, esc, go, toast, ui, plural, leagueBadge, fmtDate, ago, sheet, confirmSheet, saveFiles, slugFile, subtabs, sect, roundWhere } from "../ui.js";
 import { previewPage } from "./gate.js";
 import { KIND_WORD } from "./partner.js";
 import { refusalText } from "./home.js";
+import { REASONS } from "../reasons.js";
 
-const DESK = [["requests", "Course requests"], ["people", "Look up"], ["scans", "Scans"], ["partners", "Partners"], ["enquiries", "Enquiries"], ["phone", "This phone"]];
+const DESK = [["requests", "Course requests"], ["reports", "Reports"], ["people", "Look up"], ["scans", "Scans"], ["partners", "Partners"], ["enquiries", "Enquiries"], ["phone", "This phone"]];
 const STATUS = { open: "Waiting", done: "Done", declined: "Declined" };
 
 export async function admin(tab = "requests") {
@@ -19,9 +20,13 @@ export async function admin(tab = "requests") {
   if (!A.signedIn()) return previewPage("Admin", `<h3>Hagolf's admin desk</h3><p class="muted">Sign in with an admin's account.</p>`, `#admin/${tab}`);
   if (!(A.account() || {}).admin) return page("Admin", `<div class="banner warn">This account is not an admin.</div>`, { back: "#me/settings", wide: true });
   if (tab === "phone") return thisPhone();
-  page("Admin", `${tabRow(tab)}<div id="dpane"><p class="muted center" style="margin:30px 0">Loading…</p></div>`, { back: "#me/settings", wide: true, bell: false });
+  page("Admin", `${tabRow(tab)}<div id="dcopy"></div><div id="dpane"><p class="muted center" style="margin:30px 0">Loading…</p></div>`, { back: "#me/settings", wide: true, bell: false });
   bindTabs();
-  const pane = document.getElementById("dpane");
+  const pane = document.getElementById("dpane"), copy = document.getElementById("dcopy");
+  A.api("/admin/backup").then(({ last, lateErasures, unsureErasures }) => {
+    const late = !last || Date.now() - Date.parse(last.at) > 36 * 3600000;
+    copy.innerHTML = `<div class="${late ? "banner warn" : "muted small"}">Last nightly copy: ${last ? `${esc(fmtDate(last.day))}, ${plural(last.rows, "row")}` : "none"}</div>${lateErasures ? `<div class="banner warn">${plural(lateErasures, "account deletion")} unfinished for more than a day</div>` : ""}${unsureErasures ? `<div class="banner warn">${plural(unsureErasures, "account deletion")} to check by hand: the record was damaged and names may be left</div>` : ""}`;
+  }).catch(() => {});
   try { await (DESKS[tab] || DESKS.requests)(pane); } catch (e) { pane.innerHTML = `<div class="banner warn">${esc(e.message)}</div>`; }
 }
 
@@ -46,6 +51,29 @@ const DESKS = {
       b.disabled = true;
       try { await A.api(`/admin/requests/${f.dataset.id}`, { reply: f.reply.value, ...(b.dataset.status ? { status: b.dataset.status } : {}) }); toast("Sent"); admin("requests"); }
       catch (e) { b.disabled = false; toast(e.message, 5000); }
+    };
+  },
+
+  async reports(pane) {
+    const { reports } = await A.api("/admin/reports");
+    const KIND = { person: "a person", society: "a society", card: "a card" };
+    const mail = (name, email) => `${esc(name || "No name")}${email ? ` · <a href="mailto:${esc(email)}">${esc(email)}</a>` : ""}`;
+    pane.innerHTML = reports.length ? reports.map(r => `<div class="card ${r.status === "open" ? "" : "muted"}">
+        <div class="name">${r.kind === "society" && r.now ? `${leagueBadge(r.now)} ` : ""}${esc(r.shown || "No name")} <span class="muted small">· ${KIND[r.kind]} · ${STATUS[r.status]}</span></div>
+        <div class="small">${esc(REASONS[r.reason] || r.reason)}</div>
+        ${r.note ? `<p class="small" style="white-space:pre-wrap">${esc(r.note)}</p>` : ""}
+        <div class="muted small">${!r.now ? "Gone since" : r.kind === "person" ? `Now ${mail(r.now.name, r.now.email)}` : `${r.now.name === r.shown ? "" : `Now ${esc(r.now.name)} · `}${r.now.date ? `${esc(fmtDate(r.now.date))} · ` : ""}run by ${mail(r.now.owner, r.now.email)}`}</div>
+        ${r.now && r.now.names && r.now.names.length ? `<div class="muted small">On it: ${esc(r.now.names.join(", "))}</div>` : ""}
+        <div class="muted small">Reported ${esc(fmtDate(r.updated.slice(0, 10)))} by ${r.by_name || r.by_email ? mail(r.by_name, r.by_email) : "somebody whose account is gone"}</div>
+        <div class="btnrow">${r.status === "open" ? `<button class="btn small primary" data-id="${esc(r.id)}" data-status="done">Done</button><button class="btn small" data-id="${esc(r.id)}" data-status="declined">Decline</button>${r.kind === "person" && r.now && r.now.name ? `<button class="btn small danger" data-id="${esc(r.id)}" data-status="reset" data-name="${esc(r.now.name)}">Take the name off</button>` : ""}` : `<button class="btn small" data-id="${esc(r.id)}" data-status="open">Open again</button>`}</div></div>`).join("")
+      : `<p class="muted center" style="margin:30px 0">Nothing has been reported.</p>`;
+    pane.onclick = async ev => {
+      const b = ev.target.closest("[data-status]");
+      if (!b) return;
+      const reset = b.dataset.status === "reset";
+      if (reset && !await confirmSheet(`Take "${b.dataset.name}" off this account?`, "It goes from the boards and cards, though not from an event's finished cards or a society site's. This account can't take it again and is asked for another. Nobody tells them why, so mail them.", { label: "Take the name off", danger: true })) return;
+      b.disabled = true;
+      try { await A.api(`/admin/reports/${b.dataset.id}`, reset ? { resetName: true } : { status: b.dataset.status }); admin("reports"); } catch (e) { b.disabled = false; toast(e.message, 5000); }
     };
   },
 

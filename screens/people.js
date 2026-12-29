@@ -4,7 +4,8 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
-import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName, ordinal, fmtDate, shortDate, avatar, sheet, confirmSheet, shareLink, qrHtml, appBase, ICONS, emptyState, roundClub, roundLoop, safeCompute, subtabs, courseBy, courseTitle, iconBtn, figRow, plainTips } from "../ui.js";
+import * as N from "../notify.js";
+import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName, ordinal, fmtDate, shortDate, avatar, sheet, confirmSheet, shareLink, qrHtml, ICONS, emptyState, roundClub, roundLoop, safeCompute, subtabs, courseBy, courseTitle, iconBtn, figRow, plainTips } from "../ui.js";
 import { computeLeaving, fmtIndex, fmtToPar, fix, statSummary, isMatchFormat, isTeamFormat, apartRemoved, inSeatOrder } from "../model.js";
 import { statLine, statHolesOf } from "./extras.js";
 import { playerRounds, ninesPlayerBlock, gameOf, gameBody, donut, donutKey, pct, parOrBetter } from "./stats.js";
@@ -14,6 +15,7 @@ import { shotsBody } from "./shots.js";
 import { leagueResults, standingsFor, standingValue, placeOrdinal, REMOVED } from "./formats.js";
 import { matchFor } from "./mine.js";
 import { parseHI, hiOk } from "../ui.js";
+import { reportSheet } from "./report.js";
 
 let searchTimer = null;
 
@@ -95,8 +97,8 @@ export function people() {
       if (act === "accept") { await F.accept(id); toast("You are now friends"); }
       if (act === "decline") { await F.decline(id); }
       if (act === "unblock") { b.disabled = true; await F.unblock(id); toast(`${firstName(b.dataset.name)} is unblocked`); }
-      if (act === "mylink") return shareLink(myLink(), "Add me on Hagolf", "Add me on Hagolf");
-      if (act === "myqr") return sheet({ title: "Your friend link", lead: "Whoever scans this and taps Add is your friend straight away.", body: `${qrHtml(myLink())}<div class="linkbox">${esc(myLink())}</div>`, actions: [{ label: "Done", value: "ok", kind: "primary" }] });
+      if (act === "mylink") return sendMyLink();
+      if (act === "myqr") return showMyLink();
     } catch (e) { toast(e.message, 5000); }
     people();
   });
@@ -104,7 +106,22 @@ export function people() {
   if (acct) F.refresh().then(next => { if (location.hash === "#people" && JSON.stringify(next) !== before) redraw(); });
 }
 
-export const myLink = () => `${appBase()}#add/${(A.account() || {}).handle || ""}`;
+/** My friend link to send, or as a QR code, where it can also be replaced by a new one. */
+export async function sendMyLink() {
+  if (!F.held().code) await F.refresh();
+  return shareLink(F.myLink(), "Add me on Hagolf", "Add me on Hagolf");
+}
+export async function showMyLink() {
+  await F.refresh();
+  const renew = F.held().code ? [{ label: "Make a new link", value: "new" }] : [];
+  const v = await sheet({ title: "Your friend link", lead: "Whoever scans this and taps Add is your friend straight away.", body: `${qrHtml(F.myLink())}<div class="linkbox">${esc(F.myLink())}</div>`,
+    actions: [{ label: "Done", value: "ok", kind: "primary" }, ...renew] });
+  if (v !== "new") return;
+  if (await confirmSheet("Make a new link?", "Whoever opens the old one can then only ask to be your friend.", { label: "Make a new link" })) {
+    try { await F.newLink(); toast("New link made"); } catch (e) { toast(e.message, 5000); }
+  }
+  return showMyLink();
+}
 
 // ---------------------------------------------------------------- a friend's game
 const GAME_KEY = id => `hagolf-game-${id}`;
@@ -147,9 +164,9 @@ export async function person(id, topic) {
   if (id === me) return go("#me");
   const f = F.friendById(id);
   const held = F.held();
-  const incoming = held.incoming.find(p => p.id === id), outgoing = held.outgoing.find(p => p.id === id);
+  const incoming = held.incoming.find(p => p.id === id), outgoing = held.outgoing.find(p => p.id === id), blocked = held.blocked.some(p => p.id === id);
   const contacts = S.players().filter(p => p.linkedAccount === id);
-  const name = f ? f.name : incoming ? incoming.name : outgoing ? outgoing.name : contacts[0] ? contacts[0].name : "Somebody";
+  const name = F.nameOf(id) || (N.held().find(n => n.account_id === id && n.name) || {}).name || "Somebody";
   const first = firstName(name);
   const on = TOPICS.some(([k]) => k === topic) ? topic : "scoring";
   const mine = S.me();
@@ -162,9 +179,9 @@ export async function person(id, topic) {
     return `<a href="#review/${r.id}"><div><div class="name">${esc(roundClub(r))}</div><div class="muted small">${loop ? `${esc(loop)} · ` : ""}${esc(fmtDate(r.date))}${them ? ` · ${esc(first)} ${them.pts} pts` : ""}${us ? ` · you ${us.pts} pts` : ""}</div></div><span class="chev">›</span></a>`;
   };
   const draw = (G, keep) => page(name, `
-    <div class="person">${avatar(name, "big", F.lookOf(id))}<div class="who"><div class="name">${esc(name)}</div><div class="handle">${f ? esc(friendSub(f)) : incoming ? "wants to be your friend" : outgoing ? "asked, waiting for them" : "not a friend yet"}</div></div></div>
+    <div class="person">${avatar(name, "big", F.lookOf(id))}<div class="who"><div class="name">${esc(name)}</div><div class="handle">${f ? esc(friendSub(f)) : incoming ? "wants to be your friend" : outgoing ? "asked, waiting for them" : blocked ? "blocked" : "not a friend yet"}</div></div></div>
     ${incoming ? `<div class="btnrow"><button class="btn primary" data-act="accept">Accept</button><button class="btn" data-act="decline">No</button></div>` : ""}
-    ${!f && !incoming && !outgoing && A.signedIn() ? `<div class="btnrow"><button class="btn primary" data-act="request">${ICONS.friend} Add as a friend</button></div>` : ""}
+    ${!f && !incoming && !outgoing && !blocked && A.signedIn() ? `<div class="btnrow"><button class="btn primary" data-act="request">${ICONS.friend} Add as a friend</button></div>` : ""}
     ${f ? `${subtabs(TOPICS.map(([k, label]) => `<button data-act="tab" data-t="${k}" class="${k === on ? "on" : ""}">${label}</button>`).join(""))}
       ${G ? gameBody(friendGame(id, name, G), on, first) : `<p class="muted center" style="margin:30px 0">Loading ${esc(first)}'s rounds…</p>`}
       ${on === "scoring" && G ? latestRounds(G, id) : ""}` : ""}
@@ -173,7 +190,8 @@ export async function person(id, topic) {
       <button data-act="invite"><span class="lead">${ICONS.trophy}<div><div class="name">Invite to a society</div></div></span><span class="chev">›</span></button>
       <button data-act="sharecard"><span class="lead">${ICONS.card}<div><div class="name">Send ${esc(first)} a card</div></div></span><span class="chev">›</span></button>
     </div>` : ""}
-    ${f || outgoing ? `<div class="btnrow" style="margin-top:24px">${f ? `<button class="btn danger" data-act="remove">Remove friend</button>` : `<button class="btn" data-act="decline">Cancel</button>`}<button class="btn danger" data-act="block">Block</button></div>` : ""}`,
+    ${A.signedIn() ? `<div class="btnrow" style="margin-top:24px">${f ? `<button class="btn danger" data-act="remove">Remove friend</button>` : outgoing ? `<button class="btn" data-act="decline">Cancel</button>` : ""}
+      ${blocked ? `<button class="btn" data-act="unblock">Unblock</button>` : `<button class="btn danger" data-act="block">Block</button>`}<button class="btn" data-act="report">Report</button></div>` : ""}`,
     { back: "#people", keepScroll: keep });
   const onClick = async ev => {
     const b = ev.target.closest("[data-act]");
@@ -184,8 +202,10 @@ export async function person(id, topic) {
       if (act === "request") { const r = await F.request(id); toast(r.state === "accepted" ? "You are now friends" : "Asked"); return person(id); }
       if (act === "accept") { await F.accept(id); toast("You are now friends"); return person(id); }
       if (act === "decline") { await F.decline(id); return person(id); }
-      if (act === "remove") { if (await confirmSheet(`Remove ${first}?`, "You stop seeing each other's numbers. You can add each other again any time.", { label: "Remove", danger: true })) { await F.remove(id); go("#people"); } return; }
-      if (act === "block") { if (await confirmSheet(`Block ${first}?`, "They cannot find you, ask you or share cards with you. They are not told. Societies you are both in are unchanged.", { label: "Block", danger: true })) { await F.block(id); go("#people"); } return; }
+      if (act === "remove") { if (await confirmSheet(`Remove ${first}?`, "You stop seeing each other's numbers. You can add each other again any time. Your old friend link then only asks you.", { label: "Remove", danger: true })) { await F.remove(id); go("#people"); } return; }
+      if (act === "block") { if (await confirmSheet(`Block ${first}?`, "They cannot find you, ask you or share cards with you. Neither of you can join the other's events or cards. They are not told. Rounds you played together and societies you are both in are unchanged. Your old friend link then only asks you.", { label: "Block", danger: true })) { await F.block(id); go("#people"); } return; }
+      if (act === "unblock") { b.disabled = true; await F.unblock(id); toast(`${first} is unblocked`); return person(id); }
+      if (act === "report") return reportSheet({ kind: "person", id }, name);
       if (act === "invite") {
         const gs = S.leagues();
         if (!gs.length) return toast("You have no society to invite them to yet");

@@ -440,7 +440,7 @@ export function page(title, body, { back = "#home", bar = "", sub = "", tabs = n
   // bell and the gear. Everything reached from one keeps the back arrow and a title on the left.
   const head = !back && tabs
     ? `<header class="top mast"><div class="acts">${bellBtn}</div>
-      <div class="ttl">${brand ? `<div class="wordmark">Hagolf</div>` : `<h1>${esc(title)}</h1>`}${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
+      <div class="ttl">${brand ? `<div class="wordmark" role="heading" aria-level="1">Hagolf</div>` : `<h1>${esc(title)}</h1>`}${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
       <div class="acts end">${actions}${gearBtn}</div></header>`
     : `<header class="top">${back ? `<button class="back" data-goback="${esc(back)}" aria-label="Back">‹</button>` : "<span class='back none'></span>"}
       <div class="ttl">${brand ? `<div class="brand">Hagolf</div>` : `<h1>${esc(title)}</h1>`}${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
@@ -593,13 +593,21 @@ export function sheet({ title = "", lead = "", body = "", actions = [], onOpen =
   return new Promise(resolve => {
     const wrap = document.createElement("div");
     wrap.className = "sheet-wrap";
-    wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">
+    wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1">
       <div class="sheethead"><span class="grip"></span><button class="sheetx" data-sheet-x aria-label="Close">&times;</button></div>
       ${title ? `<h3>${esc(title)}</h3>` : ""}${lead ? `<p class="lead">${esc(lead)}</p>` : ""}${body}
       <p class="banner warn sheeterr" role="alert" hidden></p>
       ${actions.length ? `<div class="acts">${actions.map(a => `<button class="btn ${a.kind || ""}" data-sheet="${esc(a.value)}">${esc(a.label)}</button>`).join("")}</div>` : ""}</div>`;
+    const box = wrap.querySelector(".sheet"), from = document.activeElement;
     let gone = false, picked = null, follow = null, typed = false, asking = false;
-    const shut = () => { if (gone) return; gone = true; leaveSoftly(wrap); document.removeEventListener("keydown", onKey); resolve(picked); if (follow) go(follow); };
+    const shut = () => {
+      if (gone) return;
+      gone = true;
+      const inside = wrap.contains(document.activeElement);
+      leaveSoftly(wrap); document.removeEventListener("keydown", onKey);
+      if (inside && from && from.isConnected) from.focus({ preventScroll: true });   // back to the button that opened it
+      resolve(picked); if (follow) go(follow);
+    };
     const leave = backShuts(shut);
     const close = v => {
       if (gone) return;
@@ -618,7 +626,16 @@ export function sheet({ title = "", lead = "", body = "", actions = [], onOpen =
       }
       close(null);
     };
-    const onKey = e => { if (e.key === "Escape") dismiss(); };
+    const onKey = e => {
+      if (e.key === "Escape") return dismiss();
+      if (e.key !== "Tab" || [...document.querySelectorAll(".sheet-wrap")].pop() !== wrap) return;
+      // round and round inside the sheet, never onto the page behind it
+      const stops = [...box.querySelectorAll("a[href], button, input, select, textarea, summary")].filter(x => !x.disabled && x.getClientRects().length);
+      const at = document.activeElement, first = stops[0], last = stops[stops.length - 1];
+      if (!first || (box.contains(at) && at !== box && at !== (e.shiftKey ? first : last))) return;
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    };
     const touched = ev => { if (ev.isTrusted && ev.target.matches("input, select, textarea")) typed = true; };
     wrap.addEventListener("input", touched);
     wrap.addEventListener("change", touched);
@@ -635,7 +652,10 @@ export function sheet({ title = "", lead = "", body = "", actions = [], onOpen =
     });
     document.addEventListener("keydown", onKey);
     document.body.appendChild(wrap);
-    if (onOpen) onOpen(wrap.querySelector(".sheet"), close);
+    if (onOpen) onOpen(box, close);
+    const head = box.querySelector("h2, h3");
+    box.setAttribute("aria-label", title || (head ? head.textContent.trim() : "Options"));
+    if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
   });
 }
 /** Yes or no, with the destructive button drawn as such. Resolves true or false. */

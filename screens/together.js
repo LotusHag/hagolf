@@ -152,7 +152,7 @@ async function joinBeforeSignIn(code, pick) {
   }
   const seat = pick && pick !== "me" ? info.seats.find(s => s.id === pick) : null;
   if (!pick) {
-    page("Join a card", `<div class="gate"><div class="gatemark">Hagolf</div>${cardHead(info.round)}${seatPicker(info.seats)}
+    page("Join a card", `<div class="gate"><div class="gatemark" role="heading" aria-level="1">Hagolf</div>${cardHead(info.round)}${seatPicker(info.seats)}
       <p class="muted small center">Then sign in once, and you score this card with them, live.</p></div>`, { bare: true });
     return bind(ev => {
       const b = ev.target.closest("[data-act]");

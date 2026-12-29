@@ -4,8 +4,9 @@
 import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
+import { LEGAL_CHANGED } from "./legal.js";
 import * as F from "../social.js";
-import { page, bind, toast, esc, go, ui, parseHI, hiOk, sheet, firstName, avatar, plural, takeIntent, peekIntent, rememberIntent, appBase, qrHtml, atDoor, installRoute, isAndroid, shortDate, courseBy, courseTitle, redraw } from "../ui.js";
+import { page, bind, toast, esc, go, ui, parseHI, hiOk, sheet, firstName, avatar, plural, takeIntent, peekIntent, rememberIntent, appBase, qrHtml, promptSheet, atDoor, installRoute, isAndroid, shortDate, courseBy, courseTitle, redraw } from "../ui.js";
 import { fmtIndex } from "../model.js";
 import { courseOf } from "./public.js";
 import { buildRound } from "../model.js";
@@ -33,7 +34,7 @@ function settle(a) {
 
 export function welcome() {
   const acct = A.account();
-  if (!Y.config()) return page("Hagolf", `<div class="gate"><div class="gatemark">Hagolf</div><p class="tag">This phone is not connected to Hagolf's server.</p><a class="btn" href="#admin/phone">Connect</a></div>`, { bare: true });
+  if (!Y.config()) return page("Hagolf", `<div class="gate"><div class="gatemark" role="heading" aria-level="1">Hagolf</div><p class="tag">This phone is not connected to Hagolf's server.</p><a class="btn" href="#admin/phone">Connect</a></div>`, { bare: true });
   if (!acct) return gate();
   onboarding(acct);
 }
@@ -78,7 +79,7 @@ function door() {
     ? `<a class="btn primary wide big" href="${esc(ANDROID_APK)}" download>Download Hagolf</a>`
     : `<button class="btn primary wide big" data-act="get">${kind === "desktop" ? "Put it on your phone" : "Add to home screen"}</button>`;
   page("Hagolf", `<div class="gate">
-      <div class="gatemark">Hagolf</div>
+      <div class="gatemark" role="heading" aria-level="1">Hagolf</div>
       <p class="tag">Score rounds, keep societies with friends, make the posters.</p>
       <div class="card install">
         <h3>Hagolf on your phone</h3>
@@ -127,13 +128,22 @@ function howTo(kind) {
 /** The gate: the mark, one line, one button. */
 function gate() {
   page("Hagolf", `<div class="gate">
-      <div class="gatemark">Hagolf</div>
+      <div class="gatemark" role="heading" aria-level="1">Hagolf</div>
       <p class="tag">Score rounds, keep societies with friends, make the posters.</p>
       ${signinCard()}
       <p class="legal">By continuing you agree to the <a href="#legal/terms">terms</a> and the <a href="#legal/privacy">privacy policy</a>. Only your name is ever shown to other people.</p>
       ${atDoor() ? `<p class="small"><a href="#get">Put Hagolf on this phone ›</a></p>` : ""}
     </div>`, { bare: true });
   bindSignin(settle, gate, peekIntent());
+  let taps = 0;
+  document.querySelector(".gatemark").addEventListener("click", () => { if (++taps === 7) { taps = 0; reviewSheet(); } });
+}
+
+/** Seven taps on the name: where a store's reviewer types the code they were given. Nobody else is told of it. */
+async function reviewSheet() {
+  const code = await promptSheet("Store review", "", { placeholder: "Code", label: "Sign in" });
+  if (!code) return;
+  try { settle(await A.signInWithCode(code)); } catch (e) { toast(e.message, 5000); }
 }
 
 /** The ways in, on the gate and on a link's own page: Google's and Apple's buttons where offered, and the emailed code. */
@@ -154,7 +164,7 @@ function bindSignin(settleFn, redraw, next) {
     ev.preventDefault();
     const b = signinf.querySelector("button"), email = ev.target.email.value.trim();
     b.disabled = true;
-    try { await A.request(email, onward(next) ? next : null); } catch (e) { b.disabled = false; return toast(`Could not send it: ${e.message}`, 6000); }
+    try { await A.request(email, onward(next) ? next.replace(/^(#add\/[^/]+)\/.*/, "$1") : null); } catch (e) { b.disabled = false; return toast(`Could not send it: ${e.message}`, 6000); }
     if (onward(next)) rememberIntent(next);
     ui.signinEmail = email;
     redraw();
@@ -194,7 +204,7 @@ function onboarding(acct) {
     const raw = f.hi.value.trim();
     const hi = raw ? parseHI(raw) : null;
     if (raw && !hiOk(hi)) return toast("Handicap index between +10 and 54, e.g. 18,4");
-    if (!acct.name) S.setSetting("movedSeen", 3);   // a new account has nothing that moved
+    if (!acct.name) { S.setSetting("movedSeen", 3); S.setSetting("legalSeen", LEGAL_CHANGED); }   // a new account has nothing that moved, and has just agreed to these
     try { settle(await A.update({ name, hi, gender: f.gender.value })); } catch (e) { toast(e.message, 5000); }
   });
   bind(async ev => {
@@ -316,7 +326,7 @@ export async function signin(token, next) {
   if (!token) return welcome();
   if (token === signingWith) return;
   signingWith = token;
-  if (onward(next)) rememberIntent(next);
+  if (onward(next) && !(peekIntent() || "").startsWith(`${next}/`)) rememberIntent(next);   // a friend link's code stays out of the mail
   page("Signing in…", `<p class="muted center">One moment…</p>`, { back: "" });
   let a;
   try { a = await A.finish(token); } catch (e) { signingWith = null; toast(`Could not sign in: ${e.message}`, 6000); return go("#welcome"); }
@@ -330,7 +340,7 @@ export async function signin(token, next) {
 export function previewPage(title, body, intent) {
   const draw = () => {
     const how = ui.authMethods.includes("email") ? "an email address" : isNative() ? "your Apple ID" : "a Google account";
-    page(title, `<div class="gate"><div class="gatemark">Hagolf</div><div class="card preview">${body}</div>
+    page(title, `<div class="gate"><div class="gatemark" role="heading" aria-level="1">Hagolf</div><div class="card preview">${body}</div>
       ${signinCard()}
       <p class="legal">You only need ${how} and a name. <a href="#legal/privacy">Privacy</a></p></div>`, { bare: true });
     bindSignin(a => {
@@ -434,17 +444,17 @@ export async function claimSheet(leagueId, candidates) {
   } catch (e) { toast(e.message, 5000); }
 }
 
-/** `#add/<handle>`: somebody's friend link. Handing it out was their yes, so opening it makes you friends. */
-export async function add(handle) {
+/** `#add/<handle>/<code>`: somebody's friend link. The code in it is their yes; without one, or with an old one, it asks them. */
+export async function add(handle, code = null) {
   if (!handle) return go("#people");
   page("Add a friend", `<p class="muted center">Looking…</p>`, { bare: !A.signedIn() });
   let p;
   try { p = (await F.previewHandle(handle)).person; } catch (e) { if (!A.signedIn()) return previewPage("Add a friend", `<h3>Nobody by that link</h3>`, "#people"); toast("Nobody by that link", 4000); return go("#people"); }
   const who = `<div class="person">${avatar(p.name, "big", p.look)}<div class="who"><div class="name">${esc(p.name)}</div><div class="handle">wants to be your friend on Hagolf</div></div></div>`;
-  if (!A.signedIn()) return previewPage("Add a friend", who, `#add/${handle}`);
+  if (!A.signedIn()) return previewPage("Add a friend", who, `#add/${handle}${code ? `/${code}` : ""}`);
   if (F.held().friends.some(f => f.handle === p.handle)) { toast(`${firstName(p.name)} is already a friend`); return go("#people"); }
   const v = await sheet({ title: `Add ${firstName(p.name)}?`, body: who, actions: [{ label: "Add as a friend", value: "ok", kind: "primary" }, { label: "Not now", value: "no" }] });
-  if (v === "ok") { try { await F.linkFriend(handle); toast(`You and ${firstName(p.name)} are friends`); } catch (e) { toast(e.message, 5000); } }
+  if (v === "ok") { try { const r = await F.linkFriend(handle, code); toast(r.state === "requested" ? `Asked ${firstName(p.name)} to be your friend` : `You and ${firstName(p.name)} are friends`); } catch (e) { toast(e.message, 5000); } }
   go("#people");
 }
 

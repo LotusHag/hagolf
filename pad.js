@@ -54,7 +54,7 @@ const penAsk = i => `<div class="xst"><span class="xlab">Pen</span><div class="x
   <button class="xfwb" data-act="pen-add" data-v="other" data-i="${i}" aria-label="Other penalty">Other</button></div></div>`;
 const wetMark = (pen, water) => { const w = waterOf(pen, water) ?? 0; return w ? `<i class="xwet" aria-label="${w} in the water">${DROP}${w}</i>` : ""; };
 
-/** Every extra this card keeps, for one player, in one row of tiles: three counts and the fairway, which a par 3 has none of. */
+/** Every extra this card keeps, for one player, as tiles: three counts and the fairway, which a par 3 has none of. */
 export function extrasRows(c, e, i, h, kinds, asking = false) {
   if (!e.trackStats) return "";
   const x = e.stats[h] || {};
@@ -77,7 +77,7 @@ export function extrasRows(c, e, i, h, kinds, asking = false) {
   // the fairway is the one answer that is a side rather than a count, so it keeps three chips -- but in a tile
   // the shape of the others rather than a row of its own, which cost a whole line per player
   const cur = x.fairway ?? STAT_START.fairway;
-  const opt = (val, glyph, label) => `<button class="xfwb ${cur === val ? (x.fairway === null ? "on soft" : "on") : ""}" data-act="st-fw" data-v="${val}" data-i="${i}" aria-label="${label}" aria-pressed="${x.fairway === val}">${glyph}</button>`;
+  const opt = (val, glyph, label) => `<button class="xfwb ${cur === val ? ((x.fairway ?? null) === null ? "on soft" : "on") : ""}" data-act="st-fw" data-v="${val}" data-i="${i}" aria-label="${label}" aria-pressed="${x.fairway === val}"><span>${glyph}</span></button>`;
   return `<div class="pxtra">
     ${on.map(step).join("")}
     ${fw ? `<div class="xfw"><span class="xlab">Fairway</span><div class="xrow3">${opt("left", "←", "Missed left")}${opt("hit", "✓", "Fairway hit")}${opt("right", "→", "Missed right")}</div></div>` : ""}</div>`;

@@ -181,6 +181,12 @@ export async function signInWithApple(identityToken, name, nonce) {
   return session.account;
 }
 
+/** A store reviewer's code, for the one invented account it opens (the Worker's review.js). */
+export async function signInWithCode(code) {
+  take(await call("/auth/review", { code, deviceId: S.state.settings.deviceId }));
+  return session.account;
+}
+
 // ---------------------------------------------------------------- passkeys
 // The phone's own lock as the second way in, after the first email. The options and the answer travel as
 // base64url, since that is what JSON carries and what the Worker reads.

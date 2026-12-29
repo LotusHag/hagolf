@@ -14,15 +14,15 @@ export function rosterJoin(g, roster) {
   const says = `<p class="muted small says">Who is in ${esc(g.name)} is kept on its members list on ${esc(host(roster))}. A founder puts the address somebody signs in with on the list, and signing in with it puts them in, here and on the site. Taking it off takes them out; their cards stay. An invite link only lets in an address on the list.</p>`;
   if (!roster.founder) return `${sect("Joining")}${says}`;
   const row = r => `<div><span class="lead"><div><div class="name">${esc(r.name)}${r.founder ? ` <span class="muted small">Founder</span>` : ""}</div>
-    <div class="muted small">${esc(r.email)} · ${r.account ? `signs in as ${esc(r.account)}` : "not signed in yet"}</div></div></span>
+    <div class="muted small">${r.former ? "Deleted their account" : `${esc(r.email)} · ${r.account ? `signs in as ${esc(r.account)}` : "not signed in yet"}`}</div></div></span>
     ${r.founder ? "" : `<button class="btn small" data-act="roster-out" data-email="${esc(r.email)}" data-name="${esc(r.name)}">Remove</button>`}</div>`;
-  return `${sect("Joining", `<span class="muted small">${plural(roster.list.length, "address", "addresses")}</span>`)}${says}
+  return `${sect("Joining", `<span class="muted small">${plural(roster.list.filter(r => !r.former).length, "address", "addresses")}</span>`)}${says}
     <div class="list">${roster.list.map(row).join("")}</div>
     <button class="btn wide" data-act="roster-add">Add a member</button>`;
 }
 
 /** Leaving a roster society is resigning; a founder stays a member, as the rules name them. */
-export const rosterLeave = roster => roster.founder ? "" : `<div class="center lfoot"><button class="btn ghost quietdanger" data-act="leave">Resign</button></div>`;
+export const rosterLeave = roster => roster.founder && !roster.standIn ? "" : `<div class="center lfoot"><button class="btn ghost quietdanger" data-act="leave">Resign</button></div>`;
 export const resignWords = g => ["Resign?", `Your address comes off the members list and you leave ${g.name}. Your rounds stay on its cards.`];
 
 /** The list's own buttons. Resolves true once the list changed, so the page draws it again. */

@@ -59,17 +59,21 @@ const readable = (fill, over, ink, target = 4.5) => { for (const t of [0, .15, .
 export function screenPalette(t) {
   const bg = t.BG, ink = t.INK, dark = luminance(bg) < 0.45;
   const on = fill => luminance(fill) > 0.30 ? t.TEXT_ON_LIGHT : t.TEXT_ON_DARK;
+  const accentInk = [on(t.ACCENT), t.TEXT_ON_LIGHT, t.TEXT_ON_DARK].find(c => contrast(c, t.ACCENT) >= 4.5) || on(t.ACCENT);
+  const fill = readable(t.ACCENT, accentInk, luminance(accentInk) > 0.30 ? "#000000" : "#FFFFFF"), soft = mix(t.ACCENT, bg, 0.86);
   const legible = c => readable(c, [bg, t.PANEL, t.PANEL_2].reduce((a, s) => contrast(c, s) < contrast(c, a) ? s : a), ink);
   const ui = Object.fromEntries(Object.entries(FIXED).map(([k, v]) => [k, dark ? mix(v, ink, 0.32) : v]));
   for (const k of STEPS) ui[`sc-${k}`] = t.ui[`sc-${k}`];
   return Object.assign(ui, {
     bg, card: t.PANEL, card2: t.PANEL_2, line: t.LINE, line2: mix(t.LINE, ink, 0.14), ink, ink2: t.INK_2, ink3: legible(t.INK_3),
     "sc-birdie-ink": legible(ui["sc-birdie"]), "sc-bogey-ink": legible(ui["sc-bogey"]),
-    green: t.ACCENT, green2: t.ACCENT_2 || t.ACCENT, "green-dark": mix(t.ACCENT, "#000000", 0.20), "green-soft": mix(t.ACCENT, bg, 0.86), "green-ink": on(t.ACCENT),
-    "green-hi": readable(t.ACCENT_HI || ui.gold, t.ACCENT, on(t.ACCENT)), bronze: t.BRONZE, "on-bronze": on(t.BRONZE),
+    green: t.ACCENT, green2: t.ACCENT_2 || t.ACCENT, "green-dark": mix(t.ACCENT, "#000000", 0.20), "green-soft": soft, "green-ink": accentInk,
+    "green-fill": fill, "green-text": readable(t.ACCENT, contrast(t.ACCENT, t.PANEL) < contrast(t.ACCENT, soft) ? t.PANEL : soft, ink),
+    "green-hi": readable(t.ACCENT_HI || ui.gold, fill, accentInk), bronze: t.BRONZE, "on-bronze": on(t.BRONZE),
     "on-ink": on(ink), "on-gold": on(ui.gold),
     "gold-soft": mix(FIXED.gold, bg, 0.86), "gold-ink": dark ? ui.gold : mix(FIXED.gold, "#000000", 0.55),
-    "danger-soft": mix(FIXED.danger, bg, 0.88), scheme: dark ? "only dark" : "only light",
+    "danger-soft": mix(FIXED.danger, bg, 0.88), "danger-text": legible(ui.danger),
+    "on-danger": [t.TEXT_ON_DARK, t.TEXT_ON_LIGHT, "#FFFFFF", "#000000"].find(c => contrast(c, ui.danger) >= 4.5), scheme: dark ? "only dark" : "only light",
   });
 }
 

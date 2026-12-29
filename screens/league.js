@@ -17,6 +17,7 @@ import { societyImages } from "../images.js";
 import { comingUp, eventRow, newEvent, settingUp } from "./event.js";
 import { inPlayoff, playoffSheet } from "./playoff.js";
 import { playedMajor, planMark } from "./series.js";
+import { reportRow, reportWhat, accountsOn } from "./report.js";
 import { rosterJoin, rosterLeave, rosterAct, resignWords, withList } from "./roster.js";
 
 /** Whether this phone's account runs the league. */
@@ -143,12 +144,16 @@ const headActions = () => iconBtn("share-board", "share", "Share") + iconBtn("lg
 /** ⋯: inviting and the settings, kept off the page. */
 async function leagueMenu(C) {
   const { g } = C;
+  const others = accountsOn([...((heldMembers.get(C.gid) || {}).members || []).map(m => ({ account: m.id, name: m.name || "Somebody" })),
+    ...C.Ms.flatMap(M => (S.getRound(M.id) || { entries: [] }).entries).map(e => ({ account: e.accountId, name: e.name }))]), theirs = !!g.owner && g.owner !== S.myAccount();
   const v = await sheet({ title: g.name, body: `<div class="list">
       ${C.runs || !isMajors(g) ? `<button data-sheet="invite"><span class="lead">${ICONS.friend}<div><div class="name">Invite people</div><div class="muted small">To their inbox, or the group link</div></div></span><span class="chev">›</span></button>` : ""}
       ${C.runs ? `<button data-sheet="settings"><span class="lead">${ICONS.settings}<div><div class="name">Settings</div><div class="muted small">Name, scoring, Elo, majors, who can read it, look</div></div></span><span class="chev">›</span></button>` : ""}
+      ${reportRow(theirs || others.length)}
     </div>`, actions: [{ label: "Close", value: "no" }] });
   if (v === "invite") return inviteSheet(g);
   if (v === "settings") return go(`#league/${C.gid}/admin`);
+  if (v === "report") return reportWhat(theirs && { kind: "society", id: C.gid, name: g.name }, others);
 }
 
 /**

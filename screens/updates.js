@@ -16,7 +16,7 @@ function hrefOf(n) {
   if (n.kind === "event_draw") return `#event/${n.round_id}`;
   if (n.kind === "round_seated") return S.getRound(n.round_id) ? resumeHash(S.getRound(n.round_id)) : null;
   if (["league_joined", "league_round", "claim_made"].includes(n.kind)) return n.league_id ? `#league/${n.league_id}` : null;
-  if (["friend_request", "friend_accepted", "contact_linked"].includes(n.kind)) return n.account_id ? `#person/${n.account_id}` : null;
+  if (["friend_request", "friend_accepted", "contact_linked", "event_spot"].includes(n.kind)) return n.account_id ? `#person/${n.account_id}` : null;
   if (n.kind === "friends_stats") return "#people";
   if (n.kind === "course_request") return "#me/courses";
   if (["event_spot_given", "event_taken"].includes(n.kind)) return `#series/${encodeURIComponent(String(n.ref).split("|")[0])}`;

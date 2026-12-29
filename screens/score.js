@@ -255,7 +255,7 @@ export function score(rid, hArg) {
     : `<div class="hmeta"><b>Par ${c.par[h]}</b>${metres ? ` · ${S.lengthIn(metres[h])} ${S.units()}` : ""} · SI ${c.stroke_index[h]}</div>`;
   const body = `
     <div class="holebar"><span class="hnum num">${c.first_hole + h}</span>${meta}${syncPill(rid)}</div>
-    <div class="holestrip" style="grid-template-columns:repeat(${Math.ceil(n / rows)},1fr)">${strip}</div>
+    <div class="holestrip" style="--n:${Math.ceil(n / rows)}">${strip}</div>
     ${gf ? `<button class="gfchip" data-act="board">Group ${gf} · all groups ›</button>` : ""}${r.event ? `<a class="gfchip" href="#event/${rid}">Tee sheet ›</a>` : ""}
     ${bye ? `<p class="muted center">You have a bye: nobody to play in this round, so you go through with no card to score. Nothing to do here.</p>
       <p class="center"><a class="btn" href="${r.eventId && S.getEvent(r.eventId) ? `#series/${r.eventId}` : `#event/${rid}`}">Back to the event ›</a></p>`

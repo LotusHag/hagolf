@@ -5,7 +5,7 @@ import { brandForCourse } from "../brand.js";
 import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
-import { page, bind, esc, go, toast, plural, courseTitle, tip, ICONS, ui, parseHI, hiOk } from "../ui.js";
+import { page, bind, esc, go, toast, sheet, plural, courseTitle, tip, ICONS, ui, parseHI, hiOk } from "../ui.js";
 import { fmtIndex, UNLISTED_TEE } from "../model.js";
 
 /** What a failed scan means to the golfer holding the phone, from the Worker's status and words. */
@@ -45,6 +45,10 @@ async function downscale(file, max = 1400) {
 }
 
 // ---------------------------------------------------------------- scan an old scorecard
+/** Whether this account lets its photos go to be read: true, false, or null when it was never asked on this phone. */
+export const scanAnswer = () => { const a = S.state.settings.scanPhotos; return a && a.by === S.myAccount() ? a.ok : null; };
+export const answerScan = ok => S.setSetting("scanPhotos", { by: S.myAccount(), ok });
+
 // Everything typed or picked lives here, never only in the page, since any change of course or holes draws it again.
 const fresh = () => ({ cards: [], busy: false, courseSlug: null, date: null, name: null, brand: undefined });
 const scanState = fresh();
@@ -173,16 +177,28 @@ export function scan() {
     ${tip(`<p>The rows are in the order they sit on the card, and a number the reader was unsure of is marked in amber.</p><p>Walked 18 as two cards of nine? Pick the same player on both and the two halves become one round for them. Untick a row to leave that player out.</p>`, "Reading a photographed card")}
     ${st.cards.map(cardBlock).join("")}` : "";
   const label = st.busy ? "Reading the card…" : !st.cards.length ? "Take or choose a photo" : missing > 0 ? `Card ${st.cards.length + 1}: take or choose` : "Scan another photo";
-  const sc = (A.account() || {}).scans;
+  const sc = (A.account() || {}).scans, off = scanAnswer() === false;
   page("Scan a scorecard", `
     <p class="muted small">An old paper scorecard, laid flat and in good light: photograph it now, or pick a photo you already have. Two cards of nine for one 18-hole round? One after the other.</p>
-    <label class="btn primary big" style="display:flex">${ICONS.camera} ${label}<input id="photo" type="file" accept="image/*" hidden ${st.busy ? "disabled" : ""}></label>
-    ${sc ? `<p class="muted small center">${Math.max(0, sc.quota - sc.used)} of ${sc.quota} scans left this month</p>` : ""}
+    ${off ? `<div class="banner">Reading photos is off. Turn it on under <a href="#me/privacy">Privacy</a>, or type the scores in.</div><a class="btn primary big" href="#new">Type the scores in</a>`
+      : `<label class="btn primary big filebtn" style="display:flex">${ICONS.camera} ${label}<input id="photo" class="sr" type="file" accept="image/*" ${st.busy ? "disabled" : ""}></label>`}
+    ${sc && !off ? `<p class="muted small center">${Math.max(0, sc.quota - sc.used)} of ${sc.quota} scans left this month</p>` : ""}
     ${st.cards.length ? `<button class="btn small" data-act="scan-reset" style="margin-top:8px">Start again</button>` : ""}
     ${body}`, { back: "#play", bar: st.cards.length ? `<button class="btn primary" data-act="scan-create" ${missing === 0 ? "" : "disabled"}>Create round ›</button>` : "" });
-  document.getElementById("photo").addEventListener("change", async ev => {
+  const photo = document.getElementById("photo");
+  if (photo) photo.addEventListener("click", async ev => {
+    if (scanAnswer()) return;
+    ev.preventDefault();
+    const v = await sheet({ title: "Send the photo to be read?", lead: "The photo, with the names on it, and the names in your address book go to Anthropic, whose AI reads the scores. Hagolf does not keep the photo.",
+      actions: [{ label: "Send my photos", value: "yes", kind: "primary" }, { label: "No, I will type them in", value: "no" }] });
+    if (!v) return;
+    answerScan(v === "yes");
+    if (v === "yes") photo.click(); else go("#new");
+  });
+  if (photo) photo.addEventListener("change", async ev => {
     const f = ev.target.files[0];
     if (!f) return;
+    if (!scanAnswer()) return scan();   // answered no elsewhere, or another account, while the photo was being picked
     st.busy = true; scan();
     try {
       const { b64, blob } = await downscale(f);

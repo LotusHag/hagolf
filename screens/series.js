@@ -15,6 +15,7 @@ import { seatOnEvent, askTeams, teamTable, hasBye, fixtureEvent, stillToDo } fro
 import { previewPage } from "./gate.js";
 import { eventPlayoffs, playoffSheet } from "./playoff.js";
 import { eventImages } from "../images.js";
+import { accountsOn, reportWhat } from "./report.js";
 import { leftLine, nameHtml, isMajors, marksMajors, siteOf } from "./formats.js";
 
 const OPEN = { none: "Nobody: I fill every place", society: "Members of the society tap I'm in", link: "Anyone I send the link to" };
@@ -1073,10 +1074,11 @@ export function series(id, tab = null) {
       ${!P.major && (P.teams.length || P.flights.some(Fl.isMatch)) ? row("teams", "Teams", P.teams.length ? `${P.teams.join(" v ")}: every match scores for them` : "none: every match stands alone") : ""}
     </div><p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : "";
   const images = anyLive || P.flights.length > 1;
+  const others = accountsOn([...field, { account: e.owner, name: F.nameOf(e.owner) }].filter(x => x.name));
 
   const days = Fl.daysOf(P), span = days.length ? `${fmtDate(days[0].date)}${days.length > 1 ? ` – ${fmtDate(days[days.length - 1].date)}` : ""}` : "";
   page(e.name, `${me}${tabs}${body}${run}`,
-    { back: g ? `#league/${g.id}/days` : "#home", sub: [span, P.rounds.length || !P.days ? plural(P.rounds.length, P.days ? "stage" : "round") : "", g ? g.name : ""].filter(Boolean).join(" · "), bell: false, actions: images ? iconBtn("images", "share", "Share") : "" });
+    { back: g ? `#league/${g.id}/days` : "#home", sub: [span, P.rounds.length || !P.days ? plural(P.rounds.length, P.days ? "stage" : "round") : "", g ? g.name : ""].filter(Boolean).join(" · "), bell: false, actions: (images ? iconBtn("images", "share", "Share") : "") + (A.signedIn() && others.length ? iconBtn("report", "flag", "Report or block") : "") });
   watchFlow();
   if (ui.seriesNew === id) { ui.seriesNew = null; addToField(e).then(() => series(id)); }
   bind(async ev => {
@@ -1117,6 +1119,7 @@ export function series(id, tab = null) {
     if (act === "playoff") { const L = eventPlayoffs(e)[Number(b.dataset.id)]; if (L) await playoffSheet(e.leagueId, L.c, L.B, L.B.run.holes.length); }
     if (act === "cut") { const t = Fl.cutTies(e, Pn).find(x => x.key === b.dataset.id); if (t) await cutSheet(e, Pn, t); }
     if (act === "place") return go(`#event/${b.dataset.id}`);
+    if (act === "report") return reportWhat(null, others);
     if (act === "images") { const I = eventImages(id); return I ? shareSheet({ lead: e.name, ...I }) : toast("Nothing to draw yet"); }
     if (act === "join") b.disabled = true;
     if (act === "join") {

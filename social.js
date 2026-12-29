@@ -2,9 +2,11 @@
 // at once and offline. Not a synced table: friendship is state the server decides, with actions, like
 // membership, and there is no newest-wins to thread through sync.js.
 import * as A from "./auth.js";
+import * as S from "./store.js";
+import { appBase } from "./ui.js";
 
 const KEY = "hagolf-friends";
-const EMPTY = { friends: [], incoming: [], outgoing: [], blocked: [] };
+const EMPTY = { friends: [], incoming: [], outgoing: [], blocked: [], code: null };
 
 export function held() {
   try { return { ...EMPTY, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch (e) { return { ...EMPTY }; }
@@ -17,7 +19,7 @@ const emit = () => listeners.forEach(fn => fn());
 
 /** Asks the backend. Quiet about failure: the cached copy stands. */
 export async function refresh() {
-  if (!A.signedIn()) { try { localStorage.removeItem(LOOKS); } catch (e) { /* blocked */ } if (held().friends.length) { keep(EMPTY); emit(); } return held(); }
+  if (!A.signedIn()) { try { localStorage.removeItem(LOOKS); } catch (e) { /* blocked */ } if (held().friends.length || held().code) { keep(EMPTY); emit(); } return held(); }
   try {
     const r = await A.api("/friends");
     const next = { ...EMPTY, ...r };
@@ -33,6 +35,16 @@ export function lookOf(id) {
   if (me && me.id === id) return me.look || null;
   const h = held();
   return ([...h.friends, ...h.incoming, ...h.outgoing].find(p => p.id === id) || {}).look || memberLooks()[id] || null;
+}
+
+/** What an account is called, from whatever this phone holds of it: a friend, a contact, a member, a seat on a card or an event's place. */
+const memberNames = new Map();
+export function nameOf(id) {
+  const h = held(), p = [...h.friends, ...h.incoming, ...h.outgoing, ...h.blocked].find(x => x.id === id) || S.players().find(x => x.linkedAccount === id);
+  if (p) return p.name;
+  if (memberNames.has(id)) return memberNames.get(id);
+  for (const r of S.rounds()) { const e = r.entries.find(x => x.accountId === id); if (e) return e.name; }
+  return (S.state.eventSpots.find(s => s.account === id && !s.deleted) || {}).name || null;
 }
 
 // society members' golfers, as the members list last gave them, so a board draws them at once and offline
@@ -51,10 +63,16 @@ function keepLooks(members) {
 
 export const search = q => A.api(`/friends/search?q=${encodeURIComponent(q)}`);
 export const game = id => A.api(`/friends/${encodeURIComponent(id)}/game`);
-export async function linkFriend(handle) {
-  const r = await A.api("/friends/link", { handle });
+export async function linkFriend(handle, code) {
+  const r = await A.api("/friends/link", { handle, code });
   await refresh();
   return r;
+}
+/** My friend link. A Worker from before the codes gives none, and the link then goes without. */
+export const myLink = () => `${appBase()}#add/${(A.account() || {}).handle || ""}${held().code ? `/${held().code}` : ""}`;
+export async function newLink() {
+  const { code } = await A.api("/friends/new-link", {});
+  keep({ ...held(), code });
 }
 
 /** Every action re-reads the list afterwards, so the screen shows what the server holds and not what was hoped. */
@@ -69,6 +87,7 @@ export const decline = id => act("decline", id);
 export const remove = id => act("remove", id);
 export const block = id => act("block", id);
 export const unblock = id => act("unblock", id);
+export const report = body => A.api("/account/reports", body);
 
 // ---------------------------------------------------------------- a name on my cards, and its golfer
 export const contactLink = contactId => A.api(`/contact/${encodeURIComponent(contactId)}/link`, {});
@@ -103,6 +122,7 @@ export const handOver = (leagueId, accountId) => A.api(`/league/${encodeURICompo
 export async function membersOf(leagueId) {
   const r = await A.api(`/league/${encodeURIComponent(leagueId)}/members`);
   r.looksChanged = keepLooks(r.members || []);
+  for (const m of r.members || []) if (m.name) memberNames.set(m.id, m.name);
   return r;
 }
 export const candidatesOf = leagueId => A.api(`/league/${encodeURIComponent(leagueId)}/candidates`);

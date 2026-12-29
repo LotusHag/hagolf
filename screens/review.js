@@ -19,6 +19,7 @@ import { mark, scoreStepper, extrasRows, stepped } from "../pad.js";
 import { dropRound } from "./players.js";
 import { nineName } from "./play.js";
 import { sendTheirRounds, sendable } from "./people.js";
+import { reportRow, reportWhat, accountsOn } from "./report.js";
 
 // ---------------------------------------------------------------- what changed on a card, and who changed it
 const FIELD_WORDS = {
@@ -131,18 +132,21 @@ async function roundMenu(r, c) {
   const me = S.myAccount(), seat = S.mySeat(r);
   // not on an event's card or a fixture's: their place goes with Out, and the seat with it
   const handBack = me && seat && seat.accountId === me && r.owner && r.owner !== me && !r.eventId;
+  const others = accountsOn(r.entries.map(e => ({ account: e.accountId, name: e.name }))), theirs = !!r.owner && r.owner !== me;
   const v = await sheet({ title: roundName(r), body: `<div class="list">
       ${scorer && runsCard(r) && !fixtureCard(r) ? `<button data-sheet="details"><span class="lead">${ICONS.edit}<div><div class="name">Name and date</div><div class="muted small">${esc(r.name)} · ${esc(fmtDate(r.date) || "no date")}</div></div></span><span class="chev">›</span></button>` : ""}
       ${scorer && !lockedCard(r) ? `<button data-sheet="players"><span class="lead">${ICONS.people}<div><div class="name">Players, sides and handicaps</div></div></span><span class="chev">›</span></button>` : ""}
       ${c.unlisted || !scorer ? "" : `<button data-sheet="attach"><span class="lead">${ICONS.trophy}<div><div class="name">Counts for</div><div class="muted small">${lg.length ? esc(lg.map(g => g.name).join(", ")) : "no society"}</div></div></span><span class="chev">›</span></button>`}
       ${Y.enabled() ? `<button data-sheet="history"><span class="lead">${ICONS.inbox}<div><div class="name">What was changed</div><div class="muted small">Every correction, and who made it</div></div></span><span class="chev">›</span></button>` : ""}
       ${handBack ? `<button data-sheet="notme"><span class="lead">${ICONS.x}<div><div class="name">${esc(seat.name)} is not me</div><div class="muted small">Hand the seat back; the card stays with whoever scored it</div></div></span></button>` : ""}
+      ${reportRow(theirs || others.length)}
     </div>`, actions: [...(runsCard(r) && !fixtureCard(r) && !r.keptFrom ? [{ label: r.status === "done" ? "Delete this round" : "Discard this round", value: "drop", kind: "danger" }] : []), { label: "Close", value: "no" }] });
   if (v === "details") return detailsSheet(r);
   if (v === "players") return go(`#players/${r.id}`);
   if (v === "attach") return go(`#attach/${r.id}`);
   if (v === "history") return historySheet(r, c);
   if (v === "drop") return dropRound(r.id);
+  if (v === "report") return reportWhat(theirs && { kind: "card", id: r.id, name: r.name }, others);
   if (v === "notme") {
     if (!await confirmSheet(`${seat.name} is not you?`, "The seat goes back to the card as a name, and this round leaves your rounds and stats.", { label: "Hand it back", danger: true })) return;
     const here = location.hash;

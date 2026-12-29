@@ -3,6 +3,7 @@
 import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
+import { LEGAL_CHANGED } from "./legal.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, ui, plural, firstName, ordinal, courseTitle, courseBy, roundStatus, resumeHash, panel, leagueBadge, sheet, toast, atDoor, ICONS, shortDate, monthShort, roundName, roundPlace } from "../ui.js";
@@ -220,6 +221,7 @@ export function home() {
   if (Y.sync.status === "signedout") banners.push(`<a class="banner warn" href="#welcome">Signed out. Everything is kept on this phone; sign in to keep syncing.</a>`);
   if (window.__updateReady) banners.push(`<button class="banner accent" data-act="update">A new version is ready. Tap to reload.</button>`);
   if (S.state.settings.movedSeen !== 3 && rounds.length) banners.push(`<div class="banner accent"><b>The games have their own apps now.</b> Dale's Daily has the day's nine holes, the Grind and your 1v1s, with this account and these friends. Cart Racer is an app by itself. <div class="btnrow"><a class="btn small" href="https://dales.hagolf.app">Dale's Daily</a><a class="btn small" href="https://cartracer.hagolf.app">Cart Racer</a><button class="btn small" data-act="moved-ok">Got it</button></div></div>`);
+  if (A.signedIn() && S.state.settings.legalSeen !== LEGAL_CHANGED) banners.push(`<div class="banner accent">The terms and the privacy policy changed on ${LEGAL_CHANGED}. <div class="btnrow"><a class="btn small" href="#legal/terms">Terms</a><a class="btn small" href="#legal/privacy">Privacy</a><button class="btn small" data-act="legal-ok">Got it</button></div></div>`);
   const cur = open[0];
   const hero = cur
     ? `<a class="playbtn cont" href="${resumeHash(cur)}"><span class="pk">${esc(formatLabel(cur.format))} · ${esc(roundName(cur))}</span><b>${cur.status === "scoring" ? `Continue · hole ${Math.min(S.holeOf(cur) + 1, (courseBy(cur.course) || {}).n || 18)}` : "Continue"}</b>${liveLine(cur)}</a>
@@ -261,6 +263,7 @@ export function home() {
     if (act === "retry") { await Y.pushAndPull(); return home(); }
     if (act === "update") { if (window.__updateWorker) window.__updateWorker.postMessage("skipWaiting"); return; }
     if (act === "moved-ok") { S.setSetting("movedSeen", 3); return home(); }
+    if (act === "legal-ok") { S.setSetting("legalSeen", LEGAL_CHANGED); return home(); }
     if (act === "refused-seen") { S.seeRefusals(); return home(); }
     if (act === "have-link") return haveLink();
     if (act === "new-event") return newEvent();

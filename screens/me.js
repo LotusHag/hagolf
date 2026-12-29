@@ -6,13 +6,14 @@ import * as Y from "../sync.js";
 import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
-import { TEXT_SIZES, page, bind, esc, go, toast, plural, avatar, sheet, confirmSheet, promptSheet, shareLink, qrHtml, saveFiles, themeRadios, bindChips, appTheme, lookTitle, arrive, paint, themeHere, lookMode, parseHI, hiOk, app, ICONS } from "../ui.js";
+import { TEXT_SIZES, page, bind, esc, go, toast, plural, avatar, sheet, confirmSheet, promptSheet, saveFiles, themeRadios, bindChips, appTheme, lookTitle, arrive, paint, themeHere, lookMode, parseHI, hiOk, app, ICONS } from "../ui.js";
 import { fmtIndex, STAT_SWITCHES } from "../model.js";
 import { wipe } from "../idb.js";
 import { KINDS_WORDS } from "./kinds.js";
-import { myLink } from "./people.js";
+import { sendMyLink, showMyLink } from "./people.js";
 import { keepPage, setUnits, stats } from "./mine.js";
 import { courses } from "./clubs.js";
+import { scanAnswer, answerScan } from "./course.js";
 import { CLOTH, HAIR, STANCES, BLANK, swatchOf, parseLook, lookString } from "../avatar.js";
 
 const row = (href, icon, title, sub = "") => `<a href="${href}"><span class="lead">${ICONS[icon]}<div><div class="name">${esc(title)}</div>${sub ? `<div class="muted small">${sub}</div>` : ""}</div></span><span class="chev">›</span></a>`;
@@ -98,7 +99,7 @@ function account() {
       <label style="margin-top:0">Name<input name="name" maxlength="80" value="${esc(a.name || "")}" autocapitalize="words" required></label>
       <div class="two"><label>Handicap index<input name="hi" inputmode="decimal" value="${a.hi !== null && a.hi !== undefined ? esc(fmtIndex(Number(a.hi))) : ""}" placeholder="18,4"></label>
       <label>Rating<select name="gender"><option value="m" ${a.gender !== "f" ? "selected" : ""}>Men's</option><option value="f" ${a.gender === "f" ? "selected" : ""}>Women's</option></select></label></div>
-      <div class="linkbox">${esc(myLink())}</div>
+      <div class="linkbox" id="mylink">${esc(F.myLink())}</div>
       <button class="btn primary wide" type="submit" style="margin-top:14px">Save</button>
     </form>
     <div class="btnrow"><button class="btn" data-act="mylink">${ICONS.link} Send my link</button><button class="btn" data-act="myqr">${ICONS.qr} My QR code</button></div>
@@ -107,6 +108,8 @@ function account() {
     <p class="muted small" style="margin:6px 4px 14px">A place in an event sent to any of these finds you. Nobody else sees them.</p>
     <div id="pkslot"></div>
     <div class="btnrow"><button class="btn small" data-act="signout-all">Sign out on every phone</button></div>`, { back: "#me" });
+  const showLink = () => { const box = document.getElementById("mylink"); if (box) box.textContent = F.myLink(); };
+  F.refresh().then(showLink);
   // the addresses an invite finds me at: one per way I sign in, and any I added (an Apple relay address hides the real one)
   F.myEmails().then(r => {
     const slot = document.getElementById("mailslot");
@@ -134,7 +137,7 @@ function account() {
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
-    if (b.dataset.act === "mylink") return shareLink(myLink(), "Add me on Hagolf", "Add me on Hagolf");
+    if (b.dataset.act === "mylink") return sendMyLink();
     if (b.dataset.act === "addmail") {
       const v = await promptSheet("Add another address", "We send a link to it. Open the link on this phone and it is yours.", { placeholder: "you@example.com", inputmode: "email", label: "Send the link" });
       if (!v) return;
@@ -149,7 +152,7 @@ function account() {
       b.disabled = false;
       return;
     }
-    if (b.dataset.act === "myqr") return sheet({ title: "Your friend link", lead: "Let them scan this with their camera.", body: `${qrHtml(myLink())}<div class="linkbox">${esc(myLink())}</div>`, actions: [{ label: "Done", value: "ok", kind: "primary" }] });
+    if (b.dataset.act === "myqr") return showMyLink().then(showLink);
     if (b.dataset.act === "signout-all") { if (await confirmSheet("Sign out everywhere?", "Every phone signed in as you is signed out, and notifications stop.", { label: "Sign out everywhere", danger: true })) { await A.signOut(true); go("#welcome"); } }
   });
 }
@@ -232,9 +235,11 @@ function privacySettings() {
   const a = A.account();
   if (!a) return go("#me");
   sub("Privacy", `
-    <div class="card"><label class="switch"><span>Keep me off shared boards<small>Initials instead of your name on any board or card that is not private.</small></span><input type="checkbox" id="hidepub" ${a.hidePublic ? "checked" : ""}></label></div>
+    <div class="card"><label class="switch"><span>Keep me off shared boards<small>Initials instead of your name on any board or card that is not private.</small></span><input type="checkbox" id="hidepub" ${a.hidePublic ? "checked" : ""}></label>
+      <label class="switch"><span>Read photos of scorecards<small>A photo you scan, with the names on it, and the names in your address book go to Anthropic, whose AI reads the scores.</small></span><input type="checkbox" id="scanok" ${scanAnswer() ? "checked" : ""}></label></div>
     <div class="list">${row("#legal/privacy", "shield", "Privacy policy", "What is kept, who sees it, and your rights")}${row("#legal/terms", "info", "Terms")}</div>
     <p class="muted small" style="margin:14px 4px">Blocked people are listed under People. Your data, and deleting your account, are under Your data.</p>`);
+  document.getElementById("scanok").addEventListener("change", ev => answerScan(ev.target.checked));
   document.getElementById("hidepub").addEventListener("change", async ev => {
     try { await A.update({ hidePublic: ev.target.checked }); toast(ev.target.checked ? "You are initials on shared boards from now on" : "Your name is back on shared boards"); } catch (e) { toast(e.message, 5000); }
   });
@@ -276,7 +281,7 @@ function data() {
       return;
     }
     if (b.dataset.act !== "erase-me") return;
-    const word = await promptSheet("Delete your account?", "Your rounds, your address book, your course requests, your games in Dale's Daily and Cart Racer and everything else that is your account's go, on every phone, for good, and so does everything Hagolf keeps on this phone. A card somebody else played on passes to them. A society you run passes to another organiser, or to its longest-standing member if it has none; one with nobody else in it closes. Other people's records of you stay theirs, with your name taken off. Type DELETE to confirm.", { placeholder: "DELETE", label: "Delete my account" });
+    const word = await promptSheet("Delete your account?", "Your rounds, your address book, your course requests, your games in Dale's Daily and Cart Racer and everything else that is your account's go, on every phone, for good, and so does everything Hagolf keeps on this phone. A card somebody else played on passes to them. A society you run passes to another organiser, or to its longest-standing member if it has none; one with nobody else in it closes. You leave every society and its members list, and only an invite brings you back. Other people's records of you stay theirs, with your name taken off. Type DELETE to confirm.", { placeholder: "DELETE", label: "Delete my account" });
     if (word === null) return;
     try { await A.api("/account/erase", { confirm: word }); } catch (e) { return toast(e.message, 6000); }
     A.forget();
