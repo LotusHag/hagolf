@@ -61,7 +61,7 @@ function sgSection(sg, who) {
 
 // ---------------------------------------------------------------- off the tee
 /** Where the tee shots went, fanned out from the tee: the longer the arm, the more often the ball went that way. */
-function teeFan(hit, left, right, rest = 0) {
+export function teeFan(hit, left, right, rest = 0) {
   const total = hit + left + right + rest;
   if (!total) return "";
   const W = 300, R = 118, H = R + 50, cx = W / 2, cy = H - 8, r0 = 30;

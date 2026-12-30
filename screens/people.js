@@ -1,7 +1,7 @@
 // People: your friends, the requests either way, everybody you have typed onto a card, and the search box.
 // A friend, from here, is a page with their game on it: their numbers, their latest rounds, and yours together.
 import * as S from "../store.js";
-import { meTabs, meFrame } from "./mehead.js";
+import { underMe } from "./mehead.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
@@ -63,8 +63,7 @@ export function people() {
   const friends = [...held.friends].sort((x, y) => lastDate(y).localeCompare(lastDate(x)) || x.name.localeCompare(y.name));
   const q = ui.search || "";
   const found = ui.found;
-  page("Stats", `
-    ${meTabs("people")}
+  page("People", `
     ${acct ? `<input id="q" class="search" placeholder="Find someone you've played with" value="${esc(q)}" autocomplete="off" autocapitalize="off">
     ${q.trim().length >= 2 ? `<div class="list" id="found">${found === null ? `<div class="muted small">Searching…</div>` : found.length ? found.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">${p.league ? "in a society with you" : "played with you"}</div></div></span>
         ${p.state === "accepted" ? `<a class="btn small" href="#person/${esc(p.id)}">Friend</a>` : p.state === "requested" ? `<span class="muted small">Asked</span>` : `<button class="btn small primary" data-act="request" data-id="${esc(p.id)}">Add</button>`}</div>`).join("")
@@ -77,7 +76,7 @@ export function people() {
     ${held.outgoing.length ? `<h2>Asked</h2><div class="list">${held.outgoing.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">waiting for them</div></div></span><button class="btn small" data-act="decline" data-id="${esc(p.id)}">Cancel</button></div>`).join("")}</div>` : ""}
     ${contacts.length ? `<h2>On your cards</h2><div class="list">${contacts.map(p => personRow(p, [p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))}` : "", plural(p.rounds.size, "round")].filter(Boolean).join(", "), `#player/${p.id}`)).join("")}</div>` : ""}
     ${held.blocked.length ? `<h2>Blocked</h2><div class="list">${held.blocked.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">cannot find you, ask you or send you cards</div></div></span><button class="btn small" data-act="unblock" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Unblock</button></div>`).join("")}</div>` : ""}`,
-    meFrame());
+    underMe());
   const qEl = document.getElementById("q");
   if (qEl) qEl.addEventListener("input", () => {
     ui.search = qEl.value;
@@ -272,7 +271,7 @@ export function player(id, sub = "") {
     const row = standingsFor(g, Ms, members, kind).rows.find(r => r.id === S.identityOf(p.id) || r.id === p.id);
     return row ? `<a href="#league/${g.id}/p/${esc(row.id)}"><span class="lead">${ICONS.leagues}<div><div class="name">${esc(g.name)}</div><div class="muted small">${placeOrdinal(row)}, ${esc(standingValue(kind, row))}</div></div></span><span class="chev">›</span></a>` : "";
   }).filter(Boolean).join("");
-  const ring = G ? `<div class="card statcard"><div class="dwrap">${donut(G.counts, `${pct(parOrBetter(G), G.holes)}%`, "par or better")}${donutKey(G.counts, G.played, "round")}</div>
+  const ring = G ? `<div class="card statcard"><div class="dwrap">${donut(G.counts, `${pct(parOrBetter(G), G.holes)}%`, "par or better")}${donutKey(G.counts)}</div>
     <p class="muted small statfoot">${plural(G.holes, "hole")}, ${fix(G.avgPts)} pts a round${G.played > 1 ? `, best ${G.bestPts}` : ""}</p></div>` : "";
   const list = rs.map(({ r, M, x, seat }) => {
     const where = [roundClub(r), roundLoop(r)].filter(Boolean).join(", ");

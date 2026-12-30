@@ -1,29 +1,21 @@
-// What is mine: my stats under the top of the Me tab (my numbers, and every round I can see), my bag of club distances,
-// and which extras I keep. The stats are one row of tabs over the same numbers.
+// What is mine: my half of Stats, every round I can see, my bag of club distances, and which extras I keep.
 import * as S from "../store.js";
 import * as A from "../auth.js";
 import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, iconBtn, shareSheet, emptyState, ordinal, sheet, formSheet, confirmSheet } from "../ui.js";
 import { condWords, unitsSwitch, freshSession, setUnits } from "./range.js";
 import { computeLeaving, STAT_SWITCHES, matchWith } from "../model.js";
-import { myGame, gameBody, playerRing, numberRows } from "./stats.js";
+import { myGame, gameBody, yourNumbers } from "./stats.js";
+import { against, rankingPage } from "./against.js";
 import { dayBlock, nowCard } from "./front.js";
 import { formatLabel } from "./formats.js";
 import { mineImages } from "../images.js";
-import { meHead, meTabs, meFrame } from "./mehead.js";
+import { statSwitch, meButton, onMe, underMe } from "./mehead.js";
 
 // Every topic of my game is a page of its own, one tap from a row on Me. Putts and strokes gained were tabs of their
 // own before they became Shots, and head to head lives inside a society now: an old link still lands somewhere sensible.
 const PAGES = { trends: "Index and trends", holes: "Holes by par", hardest: "Hardest holes", nines: "Nines", shots: "Shots",
   habits: "Habits", match: "Match play", records: "Records", scoring: "Scoring" };
 const FORMER = { extras: "shots", sg: "shots", h2h: "scoring" };
-
-/** How my holes go: the ring, its key, and one line of figures under it. */
-/** My numbers as rows, each a page under Me: with my index on top, my rounds, and where to keep putts and fairways. */
-function myRows(p) {
-  const a = A.account();
-  const hi = a && a.hi !== null && a.hi !== undefined ? Number(a.hi) : null;
-  return numberRows(p, myGame().rounds, k => `#stats/t/${k}`, { index: hi, keep: "#me/keep" });
-}
 
 /** The rounds of mine these numbers leave out, and why: a round played with no index is not silently missing. `none`: nothing is counted yet. */
 function missedLine({ Ms, meId }, none = false) {
@@ -42,16 +34,18 @@ export function stats(view, topic) {
   const t = FORMER[topic] || topic;
   if (view === "rounds") return roundsList();
   if (view === "t" && PAGES[t]) return topicPage(t);
-  const game = myGame(), { p } = game;
+  if (view === "vs") return against(topic);
+  if (view === "by") return rankingPage(topic);
+  const game = myGame(), { p } = game, a = A.account();
+  const index = a && a.hi !== null && a.hi !== undefined ? Number(a.hi) : null;
   page("Stats", `
-    ${meTabs("")}
-    ${meHead()}
-    ${p ? `${playerRing(p)}${myRows(p)}`
+    ${statSwitch(0)}
+    ${p ? yourNumbers(p, game.rounds, index)
       : missedLine(game, true) ? emptyState("chart", "No numbers yet") : emptyState("chart", "No numbers yet", "Play a round, or scan an old card, and they start here.")}
     ${missedLine(game, !p)}`,
-    meFrame(p ? iconBtn("share-mine", "share", "Share") : ""));
-  bind(ev => {
-    if (!ev.target.closest("[data-act=share-mine]")) return;
+    { back: "", tabs: "me", actions: `${p ? iconBtn("share-mine", "share", "Share") : ""}${meButton()}`, inPlace: "stats" });
+  bind(async ev => {
+    if (await onMe(ev) || !ev.target.closest("[data-act=share-mine]")) return;
     const { St, p } = myGame();
     if (p) return shareSheet({ lead: (S.me() || {}).name || p.name, ...mineImages(St, p) });
   });
@@ -113,15 +107,14 @@ function roundsList() {
   const list = shown.filter(hit);
   // a round of an event that was called off went with the event: it is not this phone's to bring back
   const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
-  page("Stats", `
-    ${meTabs("rounds")}
+  page("Rounds", `
     ${open.map(nowCard).join("")}
     <div class="filter mini"><button data-act="rf" data-v="all" class="${f === "all" ? "on" : ""}">All</button><button data-act="rf" data-v="mine" class="${f === "mine" ? "on" : ""}">Mine</button><button data-act="rf" data-v="shared" class="${f === "shared" ? "on" : ""}">Shared</button></div>
     ${finished.length > 6 ? `<input id="q" class="search" placeholder="Search by date, course or player" value="${esc(ui.search || "")}" autocomplete="off">` : ""}
     ${list.length ? `<div class="rows rlist">${list.map(row).join("")}</div>` : (finished.length ? `<p class="muted center small">Nothing here.</p>` : emptyState("golf", "No rounds yet", "Press Play, or scan an old paper card."))}
     ${gone.length ? `<h2>Recently deleted</h2>
     <div class="list">${gone.map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))}, ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="restore" data-rid="${r.id}">Restore</button></div>`).join("")}</div>` : ""}`,
-    meFrame(`<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>`));
+    underMe(`<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>`));
   const qEl = document.getElementById("q");
   if (qEl) qEl.addEventListener("input", () => { ui.search = qEl.value; const y = scrollPos(); roundsList(); scrollAt(y); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   bind(ev => {
@@ -142,8 +135,7 @@ export function bagPage() {
     return `<button data-act="club" data-id="${esc(c.club_id)}"><div><div class="name">${esc(S.clubLabel(c, clubs))}</div>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</div>
       <span class="num bagnum">${k.carry ? S.lengthIn(k.carry) : "–"}<small>${k.total ? ` / ${S.lengthIn(k.total)}` : ""} ${u}</small></span></button>`;
   };
-  page("Stats", `
-    ${meTabs("bag")}
+  page("Bag", `
     ${unitsSwitch()}
     ${clubs.length ? `<button class="btn primary wide" data-act="log">Log a range session</button>
       <div class="list bag">${clubs.map(row).join("")}</div>`
@@ -156,7 +148,7 @@ export function bagPage() {
     }).join("")}</div>` : ""}
     ${retired.length ? `<h2>Retired</h2><div class="list">${retired.map(c => `<a href="#club/${esc(c.club_id)}"><div><div class="name">${esc(fullName(c))}</div>
       <div class="muted small">${esc(bagDates(c))}</div></div><span class="chev">›</span></a>`).join("")}</div>` : ""}`,
-    meFrame());
+    underMe());
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;

@@ -1700,4 +1700,4 @@ function league(gid, view, a, b, c) {
 }
 
 drawWith(league);
-export { inviteSheet, league, ctx, playToday };
+export { inviteSheet, league, ctx, saidIn, freshGolfers, playToday };

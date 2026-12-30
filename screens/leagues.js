@@ -55,7 +55,7 @@ export async function societySheet(here) {
   if (v === "link") return haveLink();
   if (!v || v === `g:${here}`) return;
   S.setSetting("homeLeague", v.slice(2));
-  if (["", "#home"].includes(location.hash)) redraw(); else go("#home");
+  if (["", "#home"].includes(location.hash) || location.hash.startsWith("#stats/")) redraw(); else go("#home");
 }
 
 /** Name it, done: it starts with the standard tables, and everything else lives under its Settings. `brand` presets a partner's look. */

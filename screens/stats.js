@@ -5,7 +5,7 @@ import { ICONS, TROPHIES, courseBy, esc, figBlock, figLink, firstName, fmtDate, 
 import { sgWords } from "./extras.js";
 import { ELO_BASIS, H2H_BASES, basisUnit, dayWhere, majorName, placeOrdinal, rankedDay, seasonRounds, shownSeason, standingsFor } from "./formats.js";
 import { nineName } from "./play.js";
-import { barRows, lead, leads, markKey, shotsBody } from "./shots.js";
+import { barRows, lead, leads, markKey, shotsBody, teeFan } from "./shots.js";
 import { trendsBody } from "./trends.js";
 // The figures every statistics view is built from: heads, rings, bars, tapes.
 
@@ -45,10 +45,10 @@ function donut(counts, big, small) {
     <text class="dbig" x="70" y="70">${esc(big)}</text><text class="dsmall" x="70" y="89">${esc(small)}</text></svg>`;
 }
 
-function donutKey(counts, per = 0, unit = "round") {
+function donutKey(counts) {
   const total = sumc(counts);
-  return `<ul class="dkey">${per && total ? `<li class="dkh" aria-hidden="true"><span></span><small>a ${unit}</small></li>` : ""}${SCORE_BUCKETS.map((b, k) => `<li class="${counts[k] ? "" : "off"}"><i class="${b.key}"></i><span>${b.label}</span><b class="num">${counts[k]}</b>
-    <small>${counts[k] ? `${pct(counts[k], total)}%` : ""}</small>${per ? `<small>${counts[k] ? `${fix(counts[k] / per)}<span class="sr"> a ${unit}</span>` : ""}</small>` : ""}</li>`).join("")}</ul>`;
+  return `<ul class="dkey">${SCORE_BUCKETS.map((b, k) => `<li class="${counts[k] ? "" : "off"}"><i class="${b.key}"></i><span>${b.short}</span><b class="num">${counts[k]}</b>
+    <small>${counts[k] ? `${pct(counts[k], total)}%` : ""}</small></li>`).join("")}</ul>`;
 }
 
 const inlineKey = () => `<div class="dkeyline">${SCORE_BUCKETS.map(b => `<span><i class="${b.key}"></i>${b.short}</span>`).join("")}</div>`;
@@ -466,7 +466,7 @@ function playerStats(St, p, nines = "", gid = "", cards = [], only = null, named
   return `${want("core") ? `
     ${want("notiles") && only ? "" : `<div class="mecard"><div class="stats">${tile(p.played, plural(p.played, "round").split(" ")[1])}${tile(fix(p.avgPts), "avg pts")}${one ? "" : tile(p.bestPts, "best")}${p.returns ? tile(fmtToPar(Math.round(p.avgTopar)), "avg to par") : ""}${p.wins ? tile(p.wins, plural(p.wins, "win").split(" ")[1]) : ""}</div></div>`}
     <div class="card statcard">
-      <div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts, p.played, "round")}</div>
+      <div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts)}</div>
       <p class="muted small" style="margin:10px 0 0">${plural(p.holes, "hole")}, ${fmtSigned(p.vspar, 2)} a hole against par</p></div>
     ${one || !society ? "" : `${h2("Round by round")}${formChart(p.rounds)}`}
 ` : ""}
@@ -515,21 +515,21 @@ function gameBody({ rounds, Ms, St, p }, topic, them = null) {
 /** One player's season in this league, for their own screen. */
 /** A golfer's donut with its key, and the holes, rounds and points a round under it. */
 function playerRing(p) {
-  return `<div class="card statcard"><div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts, p.played, "round")}</div>
+  return `<div class="card statcard"><div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts)}</div>
     <p class="muted small statfoot">${plural(p.holes, "hole")}, ${plural(p.played, "round")}, ${fix(p.avgPts)} pts a round</p></div>`;
 }
 
 /**
  * One figure a topic of a golfer's game, in one block, each opening that topic's page at `link(topic)`.
  * `index` adds the Index row (mine, under Me); `rounds` is [href, title, sub] for the row of their rounds; `keep`
- * is where to go to keep putts and fairways, offered on my own game only.
+ * is where to go to keep putts and fairways, offered on my own game only; `drop` leaves topics out.
  */
-function numberRows(p, rounds, link, { index = null, roundsRow = null, keep = null } = {}) {
+function numberRows(p, rounds, link, { index = null, roundsRow = null, keep = null, drop = [] } = {}) {
   const pars = Object.entries(p.byPar).filter(([, x]) => x && x.holes >= 6).sort((x, y) => x[1].pts - y[1].pts);
   const hard = p.bands && p.bands[0] && p.bands[0].holes >= 6 ? p.bands[0] : null;
   const nines = ninesPlayed(rounds, p.id).filter(n => n.bestPts !== null).sort((x, y) => y.bestPts - x.bestPts);
   const x = p.statline, kept = x && x.any;
-  const cell = (k, fig, unit, label) => figLink(link(k), fig, unit, label);
+  const cell = (k, fig, unit, label) => !drop.includes(k) && figLink(link(k), fig, unit, label);
   return figBlock([
     index !== null && cell("trends", fix(index), "", "index"),
     p.bestRound && cell("records", p.bestRound.pts, "pts", "best round"),
@@ -791,7 +791,7 @@ function matchTable(St) {
 function fieldRing(St, said) {
   const F = St.field;
   return `<div class="card statcard">
-      <div class="dwrap">${donut(F.counts, `${pct(parOrBetter(F), F.holes)}%`, "par or better")}${donutKey(F.counts, F.rounds, "round")}</div>
+      <div class="dwrap">${donut(F.counts, `${pct(parOrBetter(F), F.holes)}%`, "par or better")}${donutKey(F.counts)}</div>
       <p class="muted small" style="margin:10px 0 0">${plural(F.holes, "hole")}, ${fix(F.avgPts)} pts a round, ${fmtSigned(F.vspar, 2)} a hole against par</p></div>`;
 }
 
@@ -1066,5 +1066,62 @@ function h2hParts(Ms, H, a, b, A_, B_, basis) {
   return { chart, holes, tapes, records };
 }
 
+// Stats, your half: the ring, your points, the tee, the green and the pars. Each heading opens that number's own page.
 
-export { pct, parOrBetter, basisPicker, basisSheetBody, donut, donutKey, inlineKey, distBar, tapeRow, ninesPlayed, playerRounds, leagueRounds, ninesPlayerBlock, ninesForPoster, gameOf, myGame, gameBody, playerRing, numberRows, leaguePlayerBody, honoursPage, honoursRest, honourSheet, societyNumbers, majorsStatsBody, majorsPlayerBody, h2hParts };
+const headTo = (title, topic) => `<h2 class="hto"><a href="#stats/t/${topic}">${esc(title)}<i class="chev" aria-hidden="true">›</i></a></h2>`;
+const bigFig = (v, unit) => `<p class="bigfig"><b class="num">${v}</b><span>${esc(unit)}</span></p>`;
+const share = (n, of) => Math.round((n / of) * 100);
+
+/** Upright bars side by side: { value, h: 0 to 1, small, on, tone, href, title }. */
+function columns(list) {
+  return `<div class="cols">${list.map(c => {
+    const tag = c.href ? "a" : "div";
+    return `<${tag} class="col"${c.href ? ` href="${c.href}"` : ""}${c.title ? ` title="${esc(c.title)}"` : ""}><b class="num">${esc(c.value)}</b>
+      <i class="${c.tone || (c.on ? "on" : "")}" style="height:${Math.max(4, Math.round(c.h * 130))}px"></i><small>${esc(c.small)}</small></${tag}>`;
+  }).join("")}</div>`;
+}
+
+const LAST = 6;
+function points(p) {
+  const mixed = mixedLengths(p.rounds), val = r => mixed ? (r.pts * 18) / r.n : r.pts;
+  const rs = p.rounds.slice(-LAST), top = Math.max(...rs.map(val), 1);
+  const cols = rs.map(r => ({ value: mixed ? fix(val(r), 0) : r.pts, h: val(r) / top, on: val(r) === top, small: shortDate(r.date), href: `#review/${esc(r.id)}`,
+    title: `${fmtDate(r.date)}, ${r.where}, ${r.pts} points over ${plural(r.n, "hole")}` }));
+  return `${headTo("Points", "trends")}<div class="card">${bigFig(fix(mixed ? p.per18.avg : p.avgPts), mixed ? "per 18 holes" : "a round")}${rs.length > 1 ? columns(cols) : ""}</div>`;
+}
+
+function offTheTee(x) {
+  const f = x && x.fairway;
+  if (!f || f.holes < 4) return "";
+  const { left, right, long, short } = f.misses, known = f.holes - f.vague;
+  return `${headTo("Off the tee", "shots")}<div class="card">${teeFan(f.hit, left, right, long + short)}
+    ${long + short ? `<p class="muted small center" style="margin:4px 0 0">${share(long, known)}% long, ${share(short, known)}% short</p>` : ""}</div>`;
+}
+
+function onTheGreen(x) {
+  const p = x && x.putts;
+  if (!p || p.holes < 4) return "";
+  const list = [[p.none ? "one or none" : "one putt", p.one + p.none, "birdie"], ["two putts", p.holes - p.none - p.one - p.three, "par"], ["three+", p.three, "bogey"]];
+  const top = Math.max(...list.map(c => c[1]), 1);
+  return `${headTo("On the green", "shots")}<div class="card">${bigFig(fix(p.per18, 1), "putts a round")}
+    ${columns(list.map(([small, n, tone]) => ({ value: `${share(n, p.holes)}%`, h: n / top, small, tone })))}</div>`;
+}
+
+const parsOf = p => Object.entries(p.byPar).filter(([, x]) => x && x.holes >= 6);
+function perHole(p) {
+  const pars = parsOf(p);
+  return pars.length ? `${headTo("Points a hole", "holes")}<div class="card pars">${pars.map(([par, x]) => `<div><b class="num">${fix(x.pts, 2)}</b><small>Par ${esc(par)}s</small></div>`).join("")}</div>` : "";
+}
+
+/** My own numbers. What a section above already shows is left out of the block of figures at the end. */
+function yourNumbers(p, rounds, index) {
+  const x = p.statline, tee = offTheTee(x), green = onTheGreen(x);
+  const drop = [parsOf(p).length && "holes", (tee || green) && "shots"].filter(Boolean);
+  return `<div class="yours">
+    <a class="card ring" href="#stats/t/scoring" aria-label="Scoring">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts)}</a>
+    ${points(p)}${tee}${green}${perHole(p)}
+    <h2>More</h2>${numberRows(p, rounds, k => `#stats/t/${k}`, { index, keep: "#me/keep", drop })}</div>`;
+}
+
+
+export { pct, parOrBetter, basisPicker, basisSheetBody, donut, donutKey, inlineKey, distBar, tapeRow, mixedLengths, ninesPlayed, playerRounds, leagueRounds, ninesPlayerBlock, ninesForPoster, gameOf, myGame, gameBody, playerRing, numberRows, leaguePlayerBody, honoursPage, honoursRest, honourSheet, societyNumbers, majorsStatsBody, majorsPlayerBody, h2hParts, yourNumbers };

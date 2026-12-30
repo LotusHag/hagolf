@@ -174,7 +174,7 @@ const SEGS = ["days", "stats", "vs", "members"];
 function placeOf(h) {
   const [n, a, b, c, , e] = h.slice(1).split("/");
   if (n === "score" || n === "review") return `card/${a}`;
-  if (((n === "stats" || n === "me" || n === "bag" || n === "people") && !a) || h === "#stats/rounds") return "stats";   // the strip on Me; a number's page is a screen of its own under it
+  if (((n === "stats" || n === "me") && !a) || (n === "stats" && a === "vs")) return "stats";   // You and Society, with whoever is picked; everything else is a screen under them
   if (n === "league" && b === "table") return `league/${a}/table`;
   // a society's tabs are one place: the board, a tab, or a head-to-head pair; a page under a tab (Numbers' holes
   // by par, a pair's records) is a screen of its own, so back from it lands on the tab

@@ -6,9 +6,9 @@
 // out from the tee; a donut's segments are drawn round in order
 const PARTS = [
   [".dbar, .tug, svg.tchart, svg.tspark, svg.sandpit .pballs", "wipe"],
-  [".tbar > i, .btrack > i, .mtrack > i, .dvtrack > i:not(.down)", "x"],
-  [".dvtrack > i.down", "xr"],
-  [".fchart .fbar, .fchart .fghost, .pplot > i, .mchart .mbar", "y"],
+  [".tbar > i, .btrack > i, .mtrack > i, .splits p > i.a, .ranks p > i, .dvtrack > i:not(.down)", "x"],
+  [".dvtrack > i.down, .splits p > i.b", "xr"],
+  [".fchart .fbar, .fchart .fghost, .pplot > i, .mchart .mbar, .cols i, .mini > i", "y"],
   ["svg.teefan path.fan", "fan"],
   ["svg.donut .dseg", "ring"],
 ];
