@@ -66,7 +66,7 @@
 /* A score lands: the figure plate dropped into its cell from above, stopping hard on the groove. */
 [data-theme="masters"] .mk.run { overflow: hidden; }
 [data-theme="masters"] .mk.run .num { animation: ms-figure 110ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-@keyframes ms-figure { from { transform: translateY(-80%); } }
+@keyframes ms-figure { from { transform: translateY(-40%); } }
 
 /* This theme is picked: the board filled row by row, each row of plates dropped in by hand. */
 [data-theme="masters"].arrive #app { animation: ms-rows 380ms both; }
@@ -109,7 +109,7 @@
 
 /* A score lands: the ring snaps taut from its left edge like a pennant catching the wind; par is a still day. */
 [data-theme="links"] .mk.run:is(.c1, .c2, .s1, .s2) { transform-origin: 0 50%; animation: lk-snap 110ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-@keyframes lk-snap { from { transform: scaleX(0.7) skewY(-7deg); opacity: 0.4; } }
+@keyframes lk-snap { from { transform: scaleX(0.7) skewY(-7deg); } }
 
 /* This theme is picked: the first gust off the sea, the whole course uncovered on the same slanted front. */
 [data-theme="links"].arrive #app { animation: lk-gust-in-back 380ms cubic-bezier(0.16, 1, 0.3, 1) both; }
@@ -145,7 +145,7 @@
 
 /* 2. A score lands: the colour plate prints a hair out of register and lands true */
 [data-theme="newsprint"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: np-register 90ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-@keyframes np-register { from { transform: translate(3px, 2px); opacity: 0.35; } to { transform: none; opacity: 1; } }
+@keyframes np-register { from { transform: translate(3px, 2px); } }
 
 /* 3. This theme is picked: the first sheet of the run comes off the roller top to bottom */
 [data-theme="newsprint"].arrive #app { animation: np-first-sheet 340ms cubic-bezier(0.3, 0.3, 0.2, 1) both; }
@@ -224,11 +224,11 @@
 }
 
 /* 2. A score lands: the score tile wipes on from the left behind the package's slant */
-[data-theme="broadcast"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: broadcast-tile 110ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes broadcast-tile {
-  from { clip-path: polygon(-20px -6px, -6px -6px, -20px calc(100% + 6px), -20px calc(100% + 6px)); }
-  to { clip-path: polygon(-20px -6px, calc(100% + 20px) -6px, calc(100% + 6px) calc(100% + 6px), -20px calc(100% + 6px)); }
+[data-theme="broadcast"] .mk.run:is(.c1, .c2, .s1, .s2) {
+  mask: linear-gradient(#000 0 0) center / 60% 70% no-repeat, linear-gradient(105deg, #000 50%, transparent 50.5%) 0 50% / 250% 200% no-repeat; mask-clip: no-clip;
+  animation: broadcast-tile 110ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+@keyframes broadcast-tile { from { mask-position: center, 100% 50%; } }
 
 /* 3. This theme is picked: the show opens and the package's bars wipe on in turn, the header bar first */
 [data-theme="broadcast"].arrive #app { animation: broadcast-open 360ms cubic-bezier(0.33, 1, 0.68, 1) both; }
@@ -314,7 +314,7 @@
 
 /* A score lands: the gilder lays leaf on the ring or box; par is plain ink and does not move. */
 [data-theme="honours"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: ho-leaf 100ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ho-leaf { from { opacity: 0.3; } }
+@keyframes ho-leaf { from { border-color: var(--line2); } }
 
 /* This theme is picked: no motion. The board is simply there, as it is on the wall. */
 
@@ -339,8 +339,11 @@
 @keyframes sw-set-back { from { transform: translateX(-12px); } to { transform: none; } }
 
 /* 2. A score lands: the mark is set flush left, its rule cut in from the left edge; par is just the figure. */
-[data-theme="swiss"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: sw-mark 90ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-@keyframes sw-mark { from { clip-path: inset(-6px calc(100% + 6px) -6px -6px); } to { clip-path: inset(-6px); } }
+[data-theme="swiss"] .mk.run:is(.c1, .c2, .s1, .s2) {
+  mask: linear-gradient(#000 0 0) center / 60% 70% no-repeat, linear-gradient(#000 0 0) left -7px top -7px / calc(100% + 14px) calc(100% + 14px) no-repeat; mask-clip: no-clip;
+  animation: sw-mark 90ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes sw-mark { from { mask-size: 60% 70%, 0 calc(100% + 14px); } }
 
 @keyframes sw-cut-in { from { opacity: 0; } to { opacity: 1; } }
 
@@ -492,12 +495,11 @@
 }
 
 /* 2. A score lands: a mosaic block is three rows of sixels, drawn down the cell */
-[data-theme="teletext"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: teletext-sixels 90ms both; }
-@keyframes teletext-sixels {
-  0% { clip-path: inset(-6px -6px 67% -6px); animation-timing-function: steps(1, end); }
-  33% { clip-path: inset(-6px -6px 33% -6px); animation-timing-function: steps(1, end); }
-  67%, 100% { clip-path: inset(-6px); }
+[data-theme="teletext"] .mk.run:is(.c1, .c2, .s1, .s2) {
+  mask: linear-gradient(#000 0 0) center / 60% 70% no-repeat, linear-gradient(#000 0 0) left -7px top -7px / calc(100% + 14px) calc(100% + 14px) no-repeat; mask-clip: no-clip;
+  animation: teletext-sixels 90ms steps(3, jump-start) both;
 }
+@keyframes teletext-sixels { from { mask-size: 60% 70%, calc(100% + 14px) 0; } }
 
 /* 3. This theme is picked: pressing TEXT on the remote; the header row comes first while the page is found, then the rows */
 [data-theme="teletext"].arrive #app { animation: teletext-tune 380ms both; }
@@ -570,8 +572,8 @@
 /* A score lands: under par clears the horizon like the sun coming up over the pool edge; over par is a breeze block set down into the wall. The eagle's atomic star flashes once. */
 [data-theme="palmsprings"] .mk.run.c1, [data-theme="palmsprings"] .mk.run.c2 { animation: ps-rise 110ms cubic-bezier(0.16, 1, 0.3, 1); }
 [data-theme="palmsprings"] .mk.run.s1, [data-theme="palmsprings"] .mk.run.s2 { animation: ps-set 100ms cubic-bezier(0.16, 1, 0.3, 1); }
-@keyframes ps-rise { from { clip-path: inset(100% -16px -16px -16px); transform: translateY(4px); } to { clip-path: inset(-16px); transform: none; } }
-@keyframes ps-set { from { clip-path: inset(-16px -16px 100% -16px); transform: translateY(-4px); } to { clip-path: inset(-16px); transform: none; } }
+@keyframes ps-rise { from { transform: translateY(6px); } }
+@keyframes ps-set { from { transform: translateY(-6px); } }
 [data-theme="palmsprings"] .mk.run.c2 { position: relative; }
 [data-theme="palmsprings"] .mk.run.c2::after {
   content: ""; position: absolute; inset: -12px; background: var(--sc-birdie); opacity: 0; pointer-events: none;
@@ -624,8 +626,7 @@
   to { clip-path: polygon(-100% 0%, 101% 0%, 104% 10%, 101% 16%, 106% 27%, 104% 35%, 109% 46%, 107% 55%, 112% 63%, 110% 74%, 115% 82%, 113% 91%, 118% 100%, -100% 100%); }
 }
 
-/* 2. A score lands: the figure is written, and the ring or box goes round it in one quick anticlockwise stroke. */
-[data-theme="starter"] .mk.run .num { display: block; animation: st-write 70ms cubic-bezier(0.4, 0.2, 0.2, 1) both; }
+/* 2. A score lands: the figure is there at once, and the ring or box goes round it in one quick anticlockwise stroke. */
 [data-theme="starter"] .mk.run:is(.c1, .c2, .s1, .s2) {
   --st-mask: conic-gradient(from 40deg, transparent calc(360deg - var(--st-ring)), #000 0) -7px -7px / calc(100% + 14px) calc(100% + 14px) no-repeat;
   -webkit-mask: var(--st-mask), linear-gradient(#000 0 0) center / 60% 70% no-repeat;
@@ -633,7 +634,6 @@
   -webkit-mask-clip: no-clip; mask-clip: no-clip;
   animation: st-ring 115ms cubic-bezier(0.5, 0.1, 0.25, 1) both;
 }
-@keyframes st-write { from { clip-path: inset(-4px 100% -4px -4px); } to { clip-path: inset(-4px); } }
 @keyframes st-ring { from { --st-ring: 0deg; } to { --st-ring: 360deg; } }
 
 /* 3. This theme is picked: the old board is wiped clean in one long swipe and the new one is up behind it. */
@@ -644,7 +644,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-theme="starter"][data-nav] #app.vt-new, [data-theme="starter"][data-nav][data-nav="back"] #app.vt-new { animation: st-fade 120ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-  [data-theme="starter"][data-nav] .vt-old, [data-theme="starter"] .mk.run .num, [data-theme="starter"] .mk.run:is(.c1, .c2, .s1, .s2), [data-theme="starter"].arrive #app { animation: none; }
+  [data-theme="starter"][data-nav] .vt-old, [data-theme="starter"] .mk.run:is(.c1, .c2, .s1, .s2), [data-theme="starter"].arrive #app { animation: none; }
   @keyframes st-fade { from { opacity: 0; } to { opacity: 1; } }
 }
 /* sweetheart: how this theme moves. The screen change, a score landing, the theme being picked and its charts;
@@ -692,7 +692,7 @@
 
 /* 2. A score lands: the ring or box stamped on round the figure; par needs no ruling and does not move */
 [data-theme="goons"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: gn-stamp 110ms cubic-bezier(0.4, 0, 1, 1) both; }
-@keyframes gn-stamp { from { transform: scale(1.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes gn-stamp { from { transform: scale(1.25); } }
 
 /* 3. This theme is picked: the society's seal pressed onto the whole book, once and firmly */
 [data-theme="goons"].arrive #app { animation: gn-seal 320ms cubic-bezier(0.4, 0, 1, 1) both; }
@@ -718,8 +718,11 @@
 @keyframes ew-out { to { transform: translateX(-3%); opacity: 0; } }
 
 /* 2. A score lands: the square wiped on from the east edge; par needs no telling and does not move */
-[data-theme="eastwind"] .mk.run:is(.c1, .c2, .s1, .s2) { animation: ew-wipe 110ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ew-wipe { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+[data-theme="eastwind"] .mk.run:is(.c1, .c2, .s1, .s2) {
+  mask: linear-gradient(#000 0 0) center / 60% 70% no-repeat, linear-gradient(#000 0 0) right -7px top -7px / calc(100% + 14px) calc(100% + 14px) no-repeat; mask-clip: no-clip;
+  animation: ew-wipe 110ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ew-wipe { from { mask-size: 60% 70%, 0 calc(100% + 14px); } }
 
 /* 3. This theme is picked: the pennant run up, the whole page wiped on from the east once */
 [data-theme="eastwind"].arrive #app { animation: ew-run 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }

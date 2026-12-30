@@ -1734,7 +1734,9 @@ main.bare:has(.tvboard) { display: block; }
 /* another scorer's number arriving: its cell takes a breath of the accent, then lets it go */
 .sval.fresh { animation: fresh .6s var(--ease-out); }
 @keyframes fresh { from { background-color: var(--green-soft); } }
-.syncpill.fresh { animation: fade .15s var(--ease-out); }
+/* a putt, sand or a penalty changed: only its own number moves */
+.xv.run { animation: count .11s var(--ease-out); }
+@keyframes count { from { transform: translate(-50%, -50%) scale(1.25); } }
 /* a row that moved on a board slides to its new place */
 .moved { transition: transform .25s var(--ease-out); }
 

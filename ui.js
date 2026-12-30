@@ -1,6 +1,7 @@
 // The pieces every screen is built from: the page shell, the tab bar, sheets in place of native dialogs, toasts,
 // icons, the theme painter, and the small text helpers. Screens import this and the stores; nothing here
 // imports a screen.
+import { patchInside } from "./patch.js";
 import { DATA } from "./data.js";
 import * as B from "./brand.js";
 import * as S from "./store.js";
@@ -66,14 +67,12 @@ window.addEventListener("hashchange", ev => {
 
 // ---------------------------------------------------------------- the theme's screen change
 // Each theme moves the way its own object does (themes/<name>.motion.css). It plays on going forward, going back
-// and turning to another hole; a bottom tab, a sideways board and every redraw stay instant.
+// and between a card and its check; another hole, a bottom tab, a sideways board and every redraw stay still.
 let nav = null, navFrom = location.hash, keepNav = false, tabJump = false;
-const holeIn = h => { const m = /^#score\/[^/]+\/(\d+)/.exec(h); return m ? Number(m[1]) : null; };
 function motionFor(from, to, kind) {
-  if (tabJump) return null;
+  const card = h => (/^#score\//.test(h) ? h.split("/")[1] : null);
+  if (tabJump || (card(from) && card(from) === card(to))) return null;
   if (kind !== "side") return kind;
-  const a = holeIn(from), b = holeIn(to);
-  if (a !== null && b !== null) return b > a ? "fwd" : "back";
   if (/^#score\//.test(from) && /^#review\//.test(to)) return "fwd";
   if (/^#review\//.test(from) && /^#score\//.test(to)) return "back";
   return /^#(new|scan|j|players)(\/|$)/.test(from) && /^#(players|score)\//.test(to) ? "fwd" : null;
@@ -160,7 +159,12 @@ export function arrive() {
 }
 
 /** Plays the theme's moment on a mark that was just written: a score landing. */
-export function land(el) { if (el && !stillPlease()) el.classList.add("run"); }
+export function land(el) {
+  if (!el || stillPlease()) return;
+  el.classList.remove("run");
+  void el.offsetWidth;   // the same element lands again, so its animation has to start over
+  el.classList.add("run");
+}
 
 const SETUP = /^#(new|scan|j)(\/|$)/;
 // a link that acts once: left on the path, back would land on it and it would send you on again, for ever
@@ -423,13 +427,17 @@ export const TABS = [["home", "#home", "Play", "golf"], ["leagues", "#leagues", 
 
 // ---------------------------------------------------------------- the page shell
 let toastTimer = null;
+// what the last page() drew in place, and the end of its listeners: the next draw may keep the elements they sit on
+let placed = null, shownFor = new AbortController();
+/** Listener options that last until the next page(). */
+export const whileShown = () => ({ signal: shownFor.signal });
 
 /**
  * One screen. A top-level screen (tabs given) carries the brand, the bell and the gear; a sub-screen carries a back arrow
  * and a title. `actions` are extra header buttons, `bar` a fixed action bar instead of the tabs, `bare` the
- * gate (no chrome at all). A screen with no `back` and a `tabs` key is top level and gets the centred masthead.
+ * gate (no chrome at all). `inPlace` names the screen: drawn again under the same name, only what differs changes. A screen with no `back` and a `tabs` key is top level and gets the centred masthead.
  */
-export function page(title, body, { back = "#home", bar = "", sub = "", tabs = null, brand = false, keepScroll = false, bare = false, actions = "", bell = true, wide = false } = {}) {
+export function page(title, body, { back = "#home", bar = "", sub = "", tabs = null, brand = false, keepScroll = false, bare = false, actions = "", bell = true, wide = false, inPlace = null } = {}) {
   drawn = true;
   const y = keepScroll ? scrollPos() : 0;
   const badge = N.actionable();
@@ -446,9 +454,13 @@ export function page(title, body, { back = "#home", bar = "", sub = "", tabs = n
       <div class="ttl">${brand ? `<div class="brand">Hagolf</div>` : `<h1${String(title).length > 20 ? ` class="long"` : ""}>${esc(title)}</h1>`}${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
       <div class="acts">${actions}${bellBtn}${gearBtn}</div></header>`;
   const write = () => {
-    app.innerHTML = bare ? `<main class="bare">${body}</main>` : `${head}
+    const html = bare ? `<main class="bare">${body}</main>` : `${head}
     <main class="${bar ? "with-bar" : tabs ? "with-tabs" : ""}${wide ? " wide" : ""}">${body}</main>
     ${bar ? `<footer class="bar">${bar}</footer>` : nav}`;
+    shownFor.abort();
+    shownFor = new AbortController();
+    if (inPlace && inPlace === placed) patchInside(app, html); else app.innerHTML = html;
+    placed = inPlace;
     scrollAt(y);
   };
   const dir = takeNav();
@@ -464,7 +476,7 @@ function pendingPeople() { try { return (JSON.parse(localStorage.getItem("hagolf
 
 /** Click handler for this screen only: main and the bar are rebuilt by page(), so nothing stacks up. */
 export function bind(fn) {
-  app.querySelectorAll("main, footer.bar, header.top").forEach(el => el.addEventListener("click", fn));
+  app.querySelectorAll("main, footer.bar, header.top").forEach(el => el.addEventListener("click", fn, whileShown()));
 }
 
 /**

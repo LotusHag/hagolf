@@ -5,7 +5,8 @@
 import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as Mo from "../model.js";
-import { page, bind, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firstName, toast, land , roundName, roundPlace} from "../ui.js";
+import { patch } from "../patch.js";
+import { page, bind, whileShown, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firstName, toast, land , roundName, roundPlace} from "../ui.js";
 import { handicapFor, scratchFor, stableford } from "../model.js";
 import { scoreStepper, extrasRows, mark, movePad, keepPadIn, stepped } from "../pad.js";
 import { statTap, statStep, seedStats, penAdd } from "./extras.js";
@@ -107,13 +108,7 @@ function syncPill(rid) {
     : waiting ? ["wait", "Saved on phone, sending"] : refusedNow(rid) ? ["off", "Some changes refused"] : ["ok", "Synced"];
   return `<span class="syncpill ${cls}" data-rid="${esc(rid)}">${word}</span>`;
 }
-/** The pill redrawn in place, easing in only when what it says has changed. */
-function swapPill(pill) {
-  const was = pill.textContent;
-  pill.outerHTML = syncPill(pill.dataset.rid);
-  const now = document.querySelector(".syncpill");
-  if (now && now.textContent !== was) now.classList.add("fresh");
-}
+const swapPill = pill => { const html = syncPill(pill.dataset.rid); if (html) patch(pill, html); else pill.remove(); };
 // a push that lands changes nothing on the card, so nothing redraws it: the pill has to hear about it itself
 Y.onChange(() => { const pill = document.querySelector(".syncpill"); if (pill) swapPill(pill); });
 // what each hole showed when it was last drawn, so another scorer's numbers can be picked out as they arrive
@@ -249,13 +244,13 @@ function swipes(main, on, back) {
   main.addEventListener("touchstart", e => {
     x0 = null;
     if (e.touches.length === 1 && !e.target.closest(".xpop, .xscrim, .holestrip")) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }
-  }, { passive: true });
+  }, { passive: true, ...whileShown() });
   main.addEventListener("touchend", e => {
     if (x0 === null) return;
     const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     x0 = null;
     if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { const to = dx < 0 ? on : back; if (to) go(to); }
-  }, { passive: true });
+  }, { passive: true, ...whileShown() });
 }
 
 // ---------------------------------------------------------------- the screen
@@ -326,7 +321,7 @@ export function score(rid, hArg) {
   if (!again) ui.fwAsk = null;
   const before = again ? SEEN.get(here) : null, now = Object.fromEntries(r.entries.map(e => [e.playerId, e.scores[h]]));
   SEEN.set(here, now);
-  page(roundName(r), body, { back: "#home", bar, sub: [dayIs(r, true), dayIs(r, true) && formatLabel(r.format) === formatLabel("stableford") ? "" : formatLabel(r.format), !c.unlisted && roundName(r) !== c.name ? c.name : roundPlace(r, c)].filter(Boolean).join(", "), bell: false, keepScroll: again,
+  page(roundName(r), body, { back: "#home", bar, sub: [dayIs(r, true), dayIs(r, true) && formatLabel(r.format) === formatLabel("stableford") ? "" : formatLabel(r.format), !c.unlisted && roundName(r) !== c.name ? c.name : roundPlace(r, c)].filter(Boolean).join(", "), bell: false, keepScroll: again, inPlace: `score/${here}`,
     actions: `<button class="iconbtn" data-act="bag" aria-label="My bag">${ICONS.bag}</button><button class="iconbtn" data-act="board" aria-label="The board">${ICONS.table}</button><button class="iconbtn" data-act="menu" aria-label="More">${ICONS.more}</button>` });
   fitNames();
   if (ui.fwAsk) keepPadIn();
@@ -345,13 +340,17 @@ export function score(rid, hArg) {
     if (ow) ow.classList.toggle("primary", d);
     const pill = document.querySelector(".syncpill");
     if (pill) swapPill(pill);
-    if (Mo.isMatchFormat(r.format)) { const ms = document.querySelector(".matchstrip"); if (ms) ms.outerHTML = matchStrip(r, c, h, gf); }
+    if (Mo.isMatchFormat(r.format)) { const ms = document.querySelector(".matchstrip"); const html = matchStrip(r, c, h, gf); if (ms && html) patch(ms, html); else ms?.remove(); }
   };
   const refresh = e => {
     const el = rowOf(e.playerId);
-    // the button that was tapped is drawn anew, and keeps the focus for whoever scores without a finger on the glass
-    const was = el?.contains(document.activeElement) ? document.activeElement.dataset : null;
-    if (el) { el.outerHTML = block(r, c, e, e.playerId, h, kinds); if (was) [...rowOf(e.playerId).querySelectorAll("[data-act]")].find(b => b.dataset.act === was.act && b.dataset.k === was.k)?.focus({ preventScroll: true }); fitNames(rowOf(e.playerId).querySelectorAll(".phead")); }
+    if (el) {
+      el.querySelector(".xpop.shuts")?.remove();   // on its way out: the next pad is one of its own
+      const counts = [...el.querySelectorAll(".xv")].map(x => [x, x.textContent]);
+      patch(el, block(r, c, e, e.playerId, h, kinds));
+      fitNames([el.querySelector(".phead")]);
+      for (const [x, was] of counts) if (x.isConnected && x.textContent !== was) land(x);
+    }
     now[e.playerId] = e.scores[h];
     remark();
   };
@@ -368,7 +367,7 @@ export function score(rid, hArg) {
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
-    const act = b.dataset.act, at = [...document.querySelectorAll(".ptgl")].indexOf(b);
+    const act = b.dataset.act;
     // a penalty half added is let go by any other tap, and its row drawn back to the stepper
     if (ui.penAsk && act !== "pen-add" && !(act === "x-inc" && b.dataset.k === "penaltyShots")) {
       const open = r.entries.find(x => ui.penAsk === `${x.playerId}|${h}`);
@@ -378,7 +377,7 @@ export function score(rid, hArg) {
     if (act === "bag") return bagSheet(r, c, h);
     if (act === "board") { const v = await boardSheet(r, c); if (v && String(v).startsWith("gf-")) { ui.groupFilter[rid] = Number(String(v).slice(3)); delete ui.groupAuto[rid]; return score(rid, h); } return; }
     if (act === "menu") return menuSheet(r, c, h);
-    if (act === "tally") { ui.tallyPar = !ui.tallyPar; score(rid, h); return document.querySelectorAll(".ptgl")[Math.max(0, at)]?.focus(); }
+    if (act === "tally") { ui.tallyPar = !ui.tallyPar; return shown.forEach(refresh); }
     if (act === "set-par") { S.setPar(r, h, Number(b.dataset.p)); return score(rid, h); }
     if (act === "concede") return concede(r, c, h, b.dataset.s, shown);
     if (noPar) return;

@@ -283,7 +283,7 @@ export function review(rid, keep = false) {
     : runsCard(r) && !fixtureCard(r) ? `<button class="btn primary" data-act="close-day">Close the day</button>`
     : `<button class="btn" disabled>Waiting for ${plural(new Set(r.entries.filter(x => !x.signed).map(S.groupOf)).size, "group")}</button>`;
   const bar = done ? "" : scorer ? `<a class="btn" href="#score/${rid}/${c.n - 1}">‹ Scoring</a>${handIn}` : "";
-  page(done ? roundName(r) : "Check the card", body, { back: done ? "#stats/rounds" : `#score/${rid}/${S.holeOf(r)}`, bar, keepScroll: keep, bell: false,
+  page(done ? roundName(r) : "Check the card", body, { back: done ? "#stats/rounds" : `#score/${rid}/${S.holeOf(r)}`, bar, keepScroll: keep, inPlace: `review/${rid}`, bell: false,
     actions: `${iconBtn("share", "share", "Share")}${iconBtn("menu", "more", "More")}` });
   if (scorer && !done && Y.enabled() && !(ui.conflictsChecked || {})[rid]) checkConflicts(r).then(n => { if (n && location.hash.startsWith(`#review/${rid}`)) review(rid, true); });
   bind(async ev => {
