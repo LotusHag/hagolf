@@ -3,7 +3,7 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import { page, bind, esc, ui, resumeHash, roundName, ICONS } from "../ui.js";
 import { formatLabel } from "./formats.js";
-import { carryOn, formatSheet, haveLink } from "./log.js";
+import { carryOn, newRoundPage, haveLink } from "./log.js";
 import { front, frontClicks, liveLine } from "./front.js";
 import { league } from "./league.js";
 import { newLeagueSheet } from "./leagues.js";
@@ -13,7 +13,6 @@ import { newEvent } from "./event.js";
 export function home() {
   const g = S.homeLeague();
   if (g) league(g.id); else start();
-  if (ui.playSheet) { ui.playSheet = false; formatSheet(); }
 }
 
 function start() {
@@ -33,7 +32,7 @@ function start() {
     { back: "", tabs: "home", brand: "center" });
   bind(ev => {
     const act = ev.target.closest("[data-act]")?.dataset.act;
-    if (act === "play") return formatSheet();
+    if (act === "play") return newRoundPage();
     if (act === "have-link") return haveLink();
     if (act === "new-event") return newEvent();
     if (act === "new-society") return newLeagueSheet();

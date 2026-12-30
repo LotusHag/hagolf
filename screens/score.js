@@ -22,9 +22,9 @@ const rowOf = pid => [...document.querySelectorAll(".prow")].find(el => el.datas
 /** Every golfer's heading is one height: a name too long for it is set smaller, never cut off, and only grows the row at the smallest size. */
 const fitNames = (els = document.querySelectorAll(".phead")) => {
   for (const head of els) {
-    const name = head.querySelector(".pname"), room = parseFloat(getComputedStyle(head).minHeight);
+    const name = head.querySelector(".pname"), room = 2.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
     name.style.fontSize = "";
-    for (let px = parseFloat(getComputedStyle(name).fontSize); name.offsetHeight > room && px > 11;) name.style.fontSize = `${px = Math.max(11, px - 1)}px`;
+    for (let px = parseFloat(getComputedStyle(name).fontSize); name.offsetHeight > room + 1 && px > 11;) name.style.fontSize = `${px = Math.max(11, px - 1)}px`;
   }
 };
 /** The card as the model reads it, one group of it when `g` is given: on a card of several groups each plays its own match. */
@@ -285,7 +285,6 @@ export function score(rid, hArg) {
   const tee = (mine && mine.tee) || r.defaultTee;
   const metres = c.tees[tee] && c.tees[tee].metres;
 
-  const rows = Math.ceil(n / 9);
   const strip = c.par.map((_, k) => {
     const playing = shown.filter(e => !S.joinsLate(r, e, k));
     const done = playing.length && playing.every(e => e.scores[k] !== null);
@@ -299,7 +298,7 @@ export function score(rid, hArg) {
     : `<div class="hmeta"><b>Par ${c.par[h]}</b>${metres ? `, ${S.lengthIn(metres[h])} ${S.units()}` : ""}, SI ${c.stroke_index[h]}</div>`;
   const body = `
     <div class="holebar"><span class="hnum num">${c.first_hole + h}</span>${meta}${syncPill(rid)}</div>
-    <div class="holestrip" style="--n:${Math.ceil(n / rows)}">${strip}</div>
+    <div class="holestrip">${strip}</div>
     ${gf ? `<button class="gfchip" data-act="board">Group ${gf}, all groups ›</button>` : ""}${r.event ? `<a class="gfchip" href="#event/${rid}">Tee sheet ›</a>` : ""}
     ${bye ? `<p class="muted center">You have a bye: nobody to play in this round, so you go through with no card to score. Nothing to do here.</p>
       <p class="center"><a class="btn" href="${r.eventId && S.getEvent(r.eventId) ? `#series/${r.eventId}` : `#event/${rid}`}">Back to the event ›</a></p>`
@@ -325,7 +324,7 @@ export function score(rid, hArg) {
     actions: `<button class="iconbtn" data-act="bag" aria-label="My bag">${ICONS.bag}</button><button class="iconbtn" data-act="board" aria-label="The board">${ICONS.table}</button><button class="iconbtn" data-act="menu" aria-label="More">${ICONS.more}</button>` });
   fitNames();
   if (ui.fwAsk) keepPadIn();
-  // on a small phone the holes are one row that scrolls: the hole being played stands in the middle of it
+  // the holes are one row that scrolls: the hole being played stands in the middle of it
   const strip1 = document.querySelector(".holestrip"), cur = strip1.querySelector(".cur");
   strip1.scrollLeft = cur.offsetLeft - strip1.offsetLeft - (strip1.clientWidth - cur.offsetWidth) / 2;
   // the theme's own font can arrive after the first measure, and a turned phone has another width

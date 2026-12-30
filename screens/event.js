@@ -9,7 +9,8 @@ import { page, bind, esc, go, toast, plural, firstName, ordinal, fmtDate, course
 import { runsEventCard, lockedCard, runsCard, fixtureCard } from "./rights.js";
 import { dayIs, markOf, formatLabel } from "./formats.js";
 import { seatMe, liveSheet, askMyIndex, fillMySeat } from "./together.js";
-import { addSheet, inviteSheet, dropRound, takeOff } from "./players.js";
+import { inviteSheet, dropRound, takeOff } from "./players.js";
+import { addSheet } from "./seating.js";
 import * as Fl from "../flights.js";
 import { matchRound } from "./liveboard.js";
 import { planOf, people, sideOf, scrambleMatch, rebuildTeams, seatOnEvent, TEAM_MOST } from "./eventseats.js";

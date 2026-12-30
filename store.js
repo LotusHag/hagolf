@@ -176,7 +176,14 @@ function cardHolder(table, key, d, by) {
   return "";
 }
 
+/** Whether a change is to a card not started yet: a draft stays on this phone, so nothing of it is queued. */
+function ofDraft(table, key) {
+  const id = table === "league_rounds" ? key.split("|")[1] : CARD_TABLES.includes(table) ? key.split("|")[0] : null;
+  return !!id && state.rounds.some(r => r.id === id && r.draft);
+}
+
 function mark(table, key, ts) {
+  if (ofDraft(table, key)) return;
   const d = dirty(), by = queueBy(), k = byKey(table, key), me = myAccount() || "";
   // a change made signed in is that account's, the key's earlier change with it (what the phone shows is theirs now); one
   // made signed out joins the queue of the account whose card it is, or goes with whoever signs in next
@@ -265,7 +272,7 @@ function cardQueues() {
 /** Stamps a record as changed now and queues it; a save that moved nothing keeps its stamp and queues nothing. */
 function touch(table, rec, key = null) {
   const at = now();
-  if (onTouch && onTouch(table, key ?? rec.id, rec, at) === false) return rec;
+  if (onTouch && !ofDraft(table, key ?? rec.id) && onTouch(table, key ?? rec.id, rec, at) === false) return rec;
   rec.updated_at = at;
   rec.dev = state.settings.deviceId;  // tie-breaker when two phones change a record in the same millisecond
   mark(table, key ?? rec.id, rec.updated_at);
@@ -501,28 +508,54 @@ function roundsOf(pid) {
   return rounds().filter(r => r.entries.some(e => (e.contactId || e.playerId) === pid));
 }
 
-/** A round on a course the app does not know: its pars are filled in hole by hole while it is played. */
-function createUnlistedRound({ name, date, holes }) {
+/** A course the app does not know: its pars are filled in hole by hole while it is played. */
+function unlistedCourse(holes) {
   const slug = `unlisted-${uid()}`;
   addCourse(slug, { name: "Unlisted course", unlisted: true, n: holes, first_hole: 1, par: new Array(holes).fill(null),
     stroke_index: [...Array(holes).keys()].map(h => h + 1), course_par: 0, tees: { [UNLISTED_TEE]: {} } });
-  return createRound({ course: slug, name, date, defaultTee: UNLISTED_TEE, allowance: 100 });
+  return slug;
 }
 
+const createUnlistedRound = ({ name, date, holes }) => createRound({ course: unlistedCourse(holes), name, date, defaultTee: UNLISTED_TEE, allowance: 100 });
+
 function rounds() {
-  return live(state.rounds).filter(r => !r.stub && shown(r)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.created || "").localeCompare(a.created || ""));
+  return live(state.rounds).filter(r => !r.stub && !r.draft && shown(r)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.created || "").localeCompare(a.created || ""));
 }
 
 const ROUND_FORMATS = FORMATS_ROUND.map(f => f.key);
 
-function createRound({ course, name, date, defaultTee, allowance, brand = null, format = "stableford", leagueId = null, id = null }) {
+function createRound({ course, name, date, defaultTee, allowance, brand = null, format = "stableford", leagueId = null, id = null, draft = false }) {
   const r = { id: id || uid(), owner: myAccount(), course, name, date, defaultTee, allowance: Number(allowance) || 100, status: "setup", brand,
     format: ROUND_FORMATS.includes(format) ? format : "stableford", leagueId, live: false,
-    hole: 0, entries: [], removed: [], created: now(), deleted: false };
+    hole: 0, entries: [], removed: [], created: now(), deleted: false, ...draft && { draft: today() } };
   state.rounds.unshift(r);
   touch("rounds", r);
   noteRecentCourse(course);
   return r;
+}
+
+/** The card being set up today, on this phone only until it is started. */
+const heldDraft = () => state.rounds.find(r => r.draft === today() && !r.deleted && r.owner === myAccount()) || null;
+
+/** Clears every draft, deleted and old ones too: at most one is ever held. */
+function dropDrafts() {
+  const ids = new Set(state.rounds.filter(r => r.draft).map(r => r.id));
+  if (!ids.size) return;
+  state.rounds = state.rounds.filter(r => !ids.has(r.id));
+  state.leagueRounds = state.leagueRounds.filter(x => !ids.has(x.round_id));
+}
+
+/** A draft becomes a card like any other: from here on it syncs, whole. */
+function startDraft(r) {
+  if (!r.draft) return;
+  delete r.draft;
+  r.created = now();
+  r.removed = [];
+  touch("rounds", r);
+  for (const e of r.entries) touch("round_entries", e, `${r.id}|${e.playerId}`);
+  state.leagueRounds = state.leagueRounds.filter(x => x.round_id !== r.id || !x.deleted);
+  for (const x of state.leagueRounds) if (x.round_id === r.id) touch("league_rounds", x, `${x.league_id}|${r.id}`);
+  save();
 }
 
 function getRound(id) {
@@ -557,7 +590,7 @@ function restoreRound(id) {
 }
 
 const DELETED_SHOWN_FOR = 30 * 864e5;
-const recentlyDeleted = () => state.rounds.filter(r => r.deleted && !r.stub && Date.now() - new Date(r.updated_at).getTime() < DELETED_SHOWN_FOR);
+const recentlyDeleted = () => state.rounds.filter(r => r.deleted && !r.stub && !r.draft && Date.now() - new Date(r.updated_at).getTime() < DELETED_SHOWN_FOR);
 
 /**
  * `collapse` is what a league table needs: three people may each hold a contact for the same golfer, and those
@@ -1436,8 +1469,8 @@ function nearestClub(metres) {
 function exportJSON() {
   state.settings.lastExport = now();
   save();
-  return JSON.stringify({ app: "hagolf", format: 3, exported: state.settings.lastExport, players: state.players, rounds: state.rounds,
-    leagues: state.leagues, leagueRounds: state.leagueRounds, courses: state.courses, pch: state.pch, roundShares: state.roundShares }, null, 1);
+  return JSON.stringify({ app: "hagolf", format: 3, exported: state.settings.lastExport, players: state.players, rounds: state.rounds.filter(r => !r.draft),
+    leagues: state.leagues, leagueRounds: state.leagueRounds.filter(x => !state.rounds.some(r => r.draft && r.id === x.round_id)), courses: state.courses, pch: state.pch, roundShares: state.roundShares }, null, 1);
 }
 
 /** Merges a backup in: the newer updated_at wins per record. Importing twice changes nothing. */
@@ -1570,4 +1603,4 @@ function toYAML(round) {
 }
 
 if (reconcileNames()) save();
-export { setServerTime, clockNow, uid, today, state, setOnSave, save, me, myAccount, players, golfers, setSetting, units, lengthIn, lengthOut, imageSize, setImageSize, setOnTouch, dirty, hasDirty, clearDirty, queueFor, queuedFor, queuedByOthers, dropStaleHeld, cardQueues, touch, afterPull, nameKey, playerId, findPlayer, upsertPlayer, keptAliases, renamePlayer, reconcileNames, deletePlayer, keepRefusalsOf, quarantine, unseenRefusals, seeRefusals, courses, courseBy, addCourse, removeCourse, setPar, noteRecentCourse, getPch, setPch, roundsOf, createUnlistedRound, rounds, ROUND_FORMATS, createRound, getRound, holeOf, setHole, saveRound, deleteRound, restoreRound, recentlyDeleted, roundName, statsFor, KEEP_PRESETS, keepsAny, myKeep, setMyKeep, keepPreset, takeAccountKeep, setStatsFor, cardKeepsStats, lastTee, setEntryHi, saveEntry, setScore, setStat, setTrackStats, addEntry, removeEntry, addTeam, setTeamMembers, setSide, leagues, homeLeague, myLeagueIds, sharedWithMe, sharesOf, tableCountingOf, tableRows, setTableRow, myMembership, FORMATS, cleanFormats, STARTING_FORMATS, createLeague, getLeague, saveLeague, deleteLeague, leagueRoundIds, leaguesOfRound, setLeagueRound, leagueRoundRow, setMajor, setPlayoff, groupSize, getEvent, eventRounds, fieldOf, myPlace, saveEvent, fixtureEvent, playedEvent, netCard, pickupOf, fixtureCard, eventOfCard, newEventRecord, groupOf, MOST_GROUPS, minutes, clock, startSlots, groupStart, startOf, joinsLate, scoresTo, manyGroups, groupIn, statsSeats, cardStatsWho, setCardStats, signGroup, settleDay, seatIdentity, scoringSeats, runsHere, isScorer, leftCard, mySeat, myRounds, identityOf, currentIndex, identityName, iPlayed, memberSeats, toModelRound, linkMe, foldMe, mergePlayers, applyLinkedIndexes, rangeSessions, rangeSession, rangeEntries, rangeEntry, saveSession, removeSession, setEntry, lastMode, learned, carryOf, STARTER_BAG, bag, retiredClubs, clubById, clubLabel, saveClub, retireClub, unretireClub, startFresh, moveClub, replaceClub, placeByCarry, removeClub, nearestClub, exportJSON, importJSON, toYAML };
+export { setServerTime, clockNow, uid, today, state, setOnSave, save, me, myAccount, players, golfers, setSetting, units, lengthIn, lengthOut, imageSize, setImageSize, setOnTouch, dirty, hasDirty, clearDirty, queueFor, queuedFor, queuedByOthers, dropStaleHeld, cardQueues, touch, afterPull, nameKey, playerId, findPlayer, upsertPlayer, keptAliases, renamePlayer, reconcileNames, deletePlayer, keepRefusalsOf, quarantine, unseenRefusals, seeRefusals, courses, courseBy, addCourse, removeCourse, setPar, noteRecentCourse, getPch, setPch, roundsOf, unlistedCourse, createUnlistedRound, heldDraft, dropDrafts, startDraft, rounds, ROUND_FORMATS, createRound, getRound, holeOf, setHole, saveRound, deleteRound, restoreRound, recentlyDeleted, roundName, statsFor, KEEP_PRESETS, keepsAny, myKeep, setMyKeep, keepPreset, takeAccountKeep, setStatsFor, cardKeepsStats, lastTee, setEntryHi, saveEntry, setScore, setStat, setTrackStats, addEntry, removeEntry, addTeam, setTeamMembers, setSide, leagues, homeLeague, myLeagueIds, sharedWithMe, sharesOf, tableCountingOf, tableRows, setTableRow, myMembership, FORMATS, cleanFormats, STARTING_FORMATS, createLeague, getLeague, saveLeague, deleteLeague, leagueRoundIds, leaguesOfRound, setLeagueRound, leagueRoundRow, setMajor, setPlayoff, groupSize, getEvent, eventRounds, fieldOf, myPlace, saveEvent, fixtureEvent, playedEvent, netCard, pickupOf, fixtureCard, eventOfCard, newEventRecord, groupOf, MOST_GROUPS, minutes, clock, startSlots, groupStart, startOf, joinsLate, scoresTo, manyGroups, groupIn, statsSeats, cardStatsWho, setCardStats, signGroup, settleDay, seatIdentity, scoringSeats, runsHere, isScorer, leftCard, mySeat, myRounds, identityOf, currentIndex, identityName, iPlayed, memberSeats, toModelRound, linkMe, foldMe, mergePlayers, applyLinkedIndexes, rangeSessions, rangeSession, rangeEntries, rangeEntry, saveSession, removeSession, setEntry, lastMode, learned, carryOf, STARTER_BAG, bag, retiredClubs, clubById, clubLabel, saveClub, retireClub, unretireClub, startFresh, moveClub, replaceClub, placeByCarry, removeClub, nearestClub, exportJSON, importJSON, toYAML };

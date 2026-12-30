@@ -398,7 +398,7 @@ function seedBases() {
   if (S.state.base) return;
   const d = S.dirty(), q = t => d[t] || {};
   for (const r of S.state.rounds) {
-    if (r.stub) continue;
+    if (r.stub || r.draft) continue;
     if (!q("rounds")[r.id]) rebase("rounds", r.id);
     for (const e of [...r.entries, ...r.removed]) if (!q("round_entries")[`${r.id}|${e.playerId}`]) rebase("round_entries", `${r.id}|${e.playerId}`);
   }
@@ -526,7 +526,7 @@ function sweep(seen, since) {
   const queued = (table, key) => !!(dirty[table] || {})[key] || !!(since.queued[table] || {})[key];
   const recent = x => ts(x.updated_at) >= since.at;
   const inQueue = id => [dirty, since.queued].some(d => ["rounds", "round_entries", "scores", "hole_stats"].some(t => Object.keys(d[t] || {}).some(k => k === id || k.startsWith(id + "|"))));
-  const roundQueued = r => recent(r) || inQueue(r.id);
+  const roundQueued = r => !!r.draft || recent(r) || inQueue(r.id);   // the server never had a draft
   let dropped = 0;
   const prune = (list, keep) => { const left = list.filter(keep); dropped += list.length - left.length; list.splice(0, list.length, ...left); };
   prune(S.state.players, p => seen.players.has(p.id) || queued("players", p.id) || recent(p));
@@ -537,7 +537,7 @@ function sweep(seen, since) {
     prune(r.removed, keep);
   }
   prune(S.state.leagues, g => seen.leagues.has(g.id) || queued("leagues", g.id) || recent(g));
-  prune(S.state.leagueRounds, x => seen.league_rounds.has(`${x.league_id}|${x.round_id}`) || queued("league_rounds", `${x.league_id}|${x.round_id}`) || recent(x));
+  prune(S.state.leagueRounds, x => !!S.getRound(x.round_id)?.draft || seen.league_rounds.has(`${x.league_id}|${x.round_id}`) || queued("league_rounds", `${x.league_id}|${x.round_id}`) || recent(x));
   prune(S.state.leagueMembers, x => seen.league_members.has(`${x.league_id}|${x.account_id}`));
   prune(S.state.leagueTable, x => seen.league_table.has(`${x.league_id}|${x.golfer_id}`) || queued("league_table", `${x.league_id}|${x.golfer_id}`) || recent(x));
   prune(S.state.events, x => seen.events.has(x.id) || queued("events", x.id) || recent(x));
