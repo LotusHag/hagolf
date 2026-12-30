@@ -66,7 +66,7 @@ function door() {
   // fires the same install prompt, and a browser inside another app can still take a download.
   const kind = ANDROID_APK && isAndroid() ? "apk" : installRoute();
   const under = {
-    apk: "Android package &middot; installs from your downloads",
+    apk: "Android package, installs from your downloads",
     prompt: "Installs straight from this browser",
     ios: "Adds it to your home screen &mdash; nothing to download",
     "ios-elsewhere": "Open it in Safari first",
@@ -386,11 +386,11 @@ const cardNote = c => c.taken === "held" ? "somebody else has this one" : c.take
 
 /** A card as a claim lists it: where, then when and what it was called. */
 export const claimCard = c => ({ key: c.round, taken: c.taken, clash: c.clash, title: courseTitle(courseBy(c.course) || { name: c.course }),
-  sub: [c.date ? shortDate(c.date) : "", c.name].filter(Boolean).join(" · ") });
+  sub: [c.date ? shortDate(c.date) : "", c.name].filter(Boolean).join(", ") });
 
 /** The cards as ticks: one a row, with any reason not to tick it under it. A card that cannot be taken is greyed. */
 export const cardTicks = (cards, ticked) => `<div class="fmtlist">${cards.map(c => `<label><input type="checkbox" name="card" value="${esc(c.key)}" ${c.taken ? "disabled" : ticked ? "checked" : ""}>
-  <span><b>${esc(c.title)}</b><small>${esc([c.sub, cardNote(c)].filter(Boolean).join(" · "))}</small></span></label>`).join("")}</div>`;
+  <span><b>${esc(c.title)}</b><small>${esc([c.sub, cardNote(c)].filter(Boolean).join(", "))}</small></span></label>`).join("")}</div>`;
 
 /** What the ticks say: the cards ticked and the ones left, or null with a word when none is ticked. */
 export function readTicks(el) {
@@ -411,7 +411,7 @@ export async function cardsSheet({ title, lead, cards, ticked }) {
 export function candidateSub(c, all) {
   const twin = all.filter(x => x.key === c.key).length > 1;
   return [plural(c.rounds, "round"), ...(twin ? [c.hi !== null && c.hi !== undefined ? `index ${fmtIndex(Number(c.hi))}` : "",
-    c.by ? `kept by ${c.by}` : "", c.last ? `last ${shortDate(c.last)}` : ""] : [])].filter(Boolean).join(" · ");
+    c.by ? `kept by ${c.by}` : "", c.last ? `last ${shortDate(c.last)}` : ""] : [])].filter(Boolean).join(", ");
 }
 
 /**
@@ -468,7 +468,7 @@ function golferCards(P) {
     // the round's own name first: two cards on one course are told apart by it, not only by the date
     const where = course ? course.name : "", title = card.round.name || where;
     return { key: card.key, title,
-      sub: [where !== title ? where : "", card.round.date ? shortDate(card.round.date) : "", others.length ? `with ${others.join(", ")}` : "", pts !== null ? `${pts} pts` : ""].filter(Boolean).join(" · ") };
+      sub: [where !== title ? where : "", card.round.date ? shortDate(card.round.date) : "", others.length ? `with ${others.join(", ")}` : "", pts !== null ? `${pts} pts` : ""].filter(Boolean).join(", ") };
   });
 }
 

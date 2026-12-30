@@ -403,7 +403,7 @@ export function compute(courseIn, round) {
   const entries = round.entries || [];
   const teesUsed = new Set(entries.map(p => p.tee || defaultTee));
   const teeLine = teesUsed.size <= 1 ? defaultTee : "mixed tees";
-  M.sub = [course.name, course.loop, `${n} holes`, course.unlisted ? "" : teeLine, `par ${M.course_par}`].filter(Boolean).join("  ·  ");
+  M.sub = [course.name, course.loop, String(course.loop || "").endsWith(`, ${n} holes`) ? "" : `${n} holes`, course.unlisted ? "" : teeLine, `par ${M.course_par}`].filter(Boolean).join(", ");
 
   const players = [];
   const seen = new Set();
@@ -852,7 +852,7 @@ export function roundRanking(courseIn, round) {
   const count = new Map(), seen = new Map();
   for (const n of (round.entries || []).flatMap(e => e.members || [])) count.set(n, (count.get(n) || 0) + 1);
   const said = new Map((round.entries || []).map(e => [e, (e.members || []).map(n => count.get(n) < 2 ? n : `${n} (${seen.set(n, (seen.get(n) || 0) + 1).get(n)})`)]));
-  const team = p => (said.get(entryOf(p)) || []).join(" · ");
+  const team = p => (said.get(entryOf(p)) || []).join(", ");
   if (format === "stableford" || format === "scramblepts") return { format, rows: M.stbl_board.map(p => row(p, p.splace, p.stied, pointsSaid(p.pts), format === "scramblepts" ? team(p) : null)) };
   const n = M.n;
   const sub = p => format === "scramble" ? team(p) : p.nr ? `${p.holes_played} of ${n} holes` : `gross ${p.gross}`;
@@ -999,7 +999,7 @@ export const STAT_KINDS = [
   { key: "gir", col: "gir", label: "Greens in regulation", short: "GIR", word: "greens", perHole: null, derived: true,
     blurb: "Whether the green was reached with two strokes left for par. Never asked for: it falls out of your putts, so keeping those is what turns it on." },
   { key: "penaltyShots", col: "penalty_shots", label: "Penalty shots", short: "Penalties", word: "penalty shots", perHole: "count", derived: false,
-    blurb: "How many of the strokes you took were penalties — water, out of bounds, an unplayable lie. Tapping one in puts it on the hole's score at once, so your points drop with it." },
+    blurb: "How many of the strokes you took were penalties: water, out of bounds, an unplayable lie. Tapping one in puts it on the hole's score at once, so your points drop with it." },
   { key: "bunker", col: "bunker_shots", label: "Bunker shots", short: "Sand", word: "bunker shots", perHole: "count", derived: false,
     blurb: "How many shots you played from a greenside bunker. One is the ordinary visit; two is the hole that got away. Whether you saved par from it comes from your score." },
 ];
@@ -1062,6 +1062,13 @@ export function holeStat(raw, { strokes, par }) {
 
 const ratio = (hit, of) => of ? hit / of : null;
 
+/** The four ways to miss a fairway, side by side: { holes, cost }, the cost null until that side and the fairway have four holes each. */
+function missCost(fw) {
+  const at = side => fw.filter(h => h.fairway === side), hit = at("hit"), base = mean(hit.map(h => h.topar));
+  const sides = FAIRWAY_MISSES.map(side => { const hs = at(side); return [side, { holes: hs.length, cost: hs.length < 4 || hit.length < 4 ? null : mean(hs.map(h => h.topar)) - base }]; });
+  return sides.some(([, x]) => x.holes) ? Object.fromEntries(sides) : null;
+}
+
 /**
  * The extras over any set of holes -- one round, one season, one player, a whole league. Every section counts
  * only the holes that answered it, so turning a switch on halfway through a season skews nothing: a putting
@@ -1120,6 +1127,8 @@ export function statSummary(holes) {
       miss: { holes: fwMiss.length, gir: fwMiss.filter(h => h.gir).length, pct: ratio(fwMiss.filter(h => h.gir).length, fwMiss.length) },
       edge: ratio(fwHit.filter(h => h.gir).length, fwHit.length) - ratio(fwMiss.filter(h => h.gir).length, fwMiss.length),
     },
+    // What each kind of miss costs: strokes against par after it, less those after a fairway hit.
+    missCost: missCost(fw.filter(h => h.topar !== null)),
     // Greens hit and turned into a birdie: the putter's half of the green, where up and down is the other one.
     birdies: !greensScored.length ? null : {
       holes: greensScored.length, made: greensScored.filter(h => h.topar <= -1).length,
@@ -1202,7 +1211,7 @@ export function statReadings(x, { per18 = false } = {}) {
     out.push({ key, group, deep, lower, pair: true, title, short, name: label, n: of, value: pct, fmt: fmtPct,
       big: enough ? fmtPct(pct) : `${part}/${of}`,
       count: `${part}/${of}`,
-      label: enough ? `${label} · ${part} of ${of}` : label,
+      label: enough ? `${label}, ${part} of ${of}` : label,
       sub: `${part} of ${of}` });
   };
   const num = (key, value, { title, label, short, group, deep = false, lower = false, pair = false, sub = "", big, n = null, fmt = v => String(v) }) =>
@@ -1227,7 +1236,7 @@ export function statReadings(x, { per18 = false } = {}) {
     // A count of each side, never a headline: it has no single number to compare and it is the widest thing
     // a tile is ever asked to hold, so it goes where there is room for it.
     if (L + R >= 4) num("fairwayMiss", null, {
-      title: "Where the tee shot misses", short: "Misses", group: "striking", deep: true, big: `${L}L · ${R}R`,
+      title: "Where the tee shot misses", short: "Misses", group: "striking", deep: true, big: `${L}L, ${R}R`,
       label: L === R ? "missed both ways" : `misses mostly ${L > R ? "left" : "right"}`,
       sub: `${L + R + long + short} tee shot${s(L + R + long + short)} missed${long ? `, ${long} long` : ""}${short ? `, ${short} short` : ""}` });
   }
@@ -1511,7 +1520,7 @@ function oneCard(key, Ms) {
   }
   const card = { ...(strokeMs[0] || Ms[0]), id: key, key, rounds: Ms, players, field: players.length, match: null,
     matches: Ms.flatMap(M => (M.matches || []).map(m => ({ ...m, roundId: M.id, date: M.date }))),
-    name: [...new Set(Ms.map(M => M.name))].join(" · "), major: majorOfDay(Ms), playoffs: (Ms.find(M => M.playoffs) || {}).playoffs ?? null,
+    name: [...new Set(Ms.map(M => M.name))].join(", "), major: majorOfDay(Ms), playoffs: (Ms.find(M => M.playoffs) || {}).playoffs ?? null,
     champions: (Ms.find(M => M.champions) || {}).champions ?? null };
   // a card of one round is that round's board again; several need the countback run over the lot. The
   // per-hole field figures (`holes`, and each player's `vsrest`) stay as the round computed them: nothing

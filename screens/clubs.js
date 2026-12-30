@@ -52,7 +52,7 @@ export function courses() {
   });
   A.api("/account/requests").then(({ requests }) => {
     const slot = document.getElementById("reqslot");
-    if (slot && requests.length) slot.innerHTML = `<h2>Your requests</h2><div class="list">${requests.map(r => `<div><div><div class="name">${esc(r.club)}${r.kind === "update" ? " · a change" : ""}</div>
-      <div class="muted small">${STATUS[r.status]} · ${esc(ago(r.updated))}${r.reply ? ` · “${esc(r.reply)}”` : ""}</div></div></div>`).join("")}</div>`;
+    if (slot && requests.length) slot.innerHTML = `<h2>Your requests</h2><div class="list">${requests.map(r => `<div><div><div class="name">${esc(r.club)}${r.kind === "update" ? ", a change" : ""}</div>
+      <div class="muted small">${STATUS[r.status]}, ${esc(ago(r.updated))}${r.reply ? `, “${esc(r.reply)}”` : ""}</div></div></div>`).join("")}</div>`;
   }).catch(() => {});
 }

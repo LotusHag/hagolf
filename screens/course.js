@@ -138,7 +138,7 @@ export function scan() {
   }
   const cardBlock = (card, k) => {
     const from = offsets[k] + 1, to = offsets[k] + card.holes;
-    return `<h2>Card ${k + 1}${st.cards.length > 1 || missing > 0 ? ` · holes ${from} to ${to}` : ""}</h2>
+    return `<h2>Card ${k + 1}${st.cards.length > 1 || missing > 0 ? `, holes ${from} to ${to}` : ""}</h2>
       ${card.imageUrl ? `<img class="scan-prev" src="${card.imageUrl}" alt="scorecard ${k + 1}">` : ""}
       <label>Holes on this card<select class="choles" data-card="${k}"><option value="9" ${card.holes === 9 ? "selected" : ""}>9</option><option value="18" ${card.holes === 18 ? "selected" : ""}>18</option></select></label>
       ${card.rows.map((row, i) => {
@@ -146,7 +146,7 @@ export function scan() {
         const mismatch = row.total !== null && row.total !== undefined && row.total !== tot;
         const chosen = row.isNew || !row.who ? null : players.find(p => p.id === row.who);
         return `<div class="scan-row" data-card="${k}" data-i="${i}">
-          <div class="row"><label class="small" style="margin:0"><input type="checkbox" class="use" ${row.use === false ? "" : "checked"}> <b>Row ${i + 1}</b></label><span class="muted small">${tot} entered${row.total !== null && row.total !== undefined ? ` · card says ${row.total}` : ""}</span></div>
+          <div class="row"><label class="small" style="margin:0"><input type="checkbox" class="use" ${row.use === false ? "" : "checked"}> <b>Row ${i + 1}</b></label><span class="muted small">${tot} entered${row.total !== null && row.total !== undefined ? `, card says ${row.total}` : ""}</span></div>
           <div class="cells">${row.scores.map((v, h) => `<div><small>${offsets[k] + h + 1}</small><input inputmode="numeric" class="${row.unsure.includes(h) || v === null ? "unsure" : ""}" value="${v === null ? "" : v}" data-h="${h}"></div>`).join("")}</div>
           ${mismatch ? `<div class="warn small" style="margin-top:6px">These holes add up to ${tot}, the card says ${row.total}. Check the yellow cells.</div>` : ""}
           <div class="whorow"><select class="who"><option value="">Who played this row?</option>${players.map(p => `<option value="${p.id}" ${!row.isNew && p.id === row.who ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>

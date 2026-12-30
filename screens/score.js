@@ -7,7 +7,7 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firstName, toast, land , roundName, roundPlace} from "../ui.js";
 import { handicapFor, scratchFor, stableford } from "../model.js";
-import { scoreStepper, extrasRows, mark, stepped } from "../pad.js";
+import { scoreStepper, extrasRows, mark, movePad, stepped } from "../pad.js";
 import { statTap, statStep, seedStats, penAdd } from "./extras.js";
 import { dropRound, inviteSheet, pchOf, statsPick } from "./players.js";
 import { formatLabel, liveBoard, pointsHidden } from "./home.js";
@@ -59,14 +59,14 @@ function block(r, c, e, i, h, kinds) {
   const tally = !entered ? "" : `<span class="ptally">
       <span class="ptot"><span class="pfig">${fig(gross, "strokes")}</span>${byPts ? `<button class="pfig ptgl" data-act="tally" aria-label="${ui.tallyPar ? `${Mo.fmtToPar(vsPar)} to par, show points` : `${plural(t.pts, "pt")}, show to par`}">${figure}</button>` : figure && `<span class="pfig">${figure}</span>`}</span>
       ${byPts ? (pts === null ? `<b class="phole gap" aria-hidden="true"></b>` : `<b class="phole num ${pts ? "" : "nil"}">${plural(pts, "pt")}</b>`) : ""}</span>`;
-  const who = e.role === "team" ? `<small class="members">${esc(r.entries.filter(m => e.members.includes(m.playerId)).map(m => firstName(m.name)).join(" · "))}</small>` : "";
+  const who = e.role === "team" ? `<small class="members">${esc(r.entries.filter(m => e.members.includes(m.playerId)).map(m => firstName(m.name)).join(", "))}</small>` : "";
   return `<div class="prow" data-i="${esc(i)}">
     <div class="phead">
       <span class="pname">${Mo.isMatchFormat(r.format) && (e.side === "A" || e.side === "B") ? `<i class="side">${e.side}</i>` : ""}${esc(e.name)}${st > 0 ? `<i class="dots"><span>${"•".repeat(Math.min(st, 4))}</span><span class="sr">${plural(st, "stroke")}</span></i>` : st < 0 ? `<i class="dots"><span>${"−".repeat(Math.min(-st, 4))}</span><span class="sr">gives ${plural(-st, "stroke")} back</span></i>` : ""}${who}</span>
       ${tally}
     </div>
     ${ro ? `<div class="pscore"><span></span><span class="sval">${mark(v, par)}</span><span></span></div>`
-      : `${scoreStepper(e, esc(i), h, par, scored && Mo.onPoints(r.format))}${e.role === "team" ? "" : extrasRows(c, e, esc(i), h, kinds, ui.penAsk === `${e.playerId}|${h}`)}`}</div>`;
+      : `${scoreStepper(e, esc(i), h, par, scored && Mo.onPoints(r.format))}${e.role === "team" ? "" : extrasRows(c, e, esc(i), h, kinds, ui.penAsk === `${e.playerId}|${h}`, ui.fwAsk === `${e.playerId}|${h}`)}`}</div>`;
 }
 
 /** The state of a match, in one line, with a concede button for each side on this hole. */
@@ -78,7 +78,7 @@ function matchStrip(r, c, h, g) {
     // an event's group with one side is a bye, or a late name still to be given a match: nothing to fix here
     const sides = new Set(groupRound(r, g).entries.map(x => x.side).filter(Boolean));
     if (r.eventId && sides.size < 2) return `<div class="matchstrip">${sides.size ? "A bye: nobody to play in this group" : "No match yet: whoever runs the event gives this group one"}</div>`;
-    return `<div class="matchstrip warn">${esc(e.message)} · <a href="#players/${r.id}${g ? `/${g}` : ""}">fix the sides</a></div>`;
+    return `<div class="matchstrip warn">${esc(e.message)} <a href="#players/${r.id}${g ? `/${g}` : ""}">fix the sides</a></div>`;
   }
   const hole = M.holes[h];
   const decided = hole && hole.winner, mine = groupRound(r, g).entries.every(x => writesSeat(r, x));
@@ -102,8 +102,8 @@ function syncPill(rid) {
   if (!Y.enabled()) return "";
   const waiting = Object.values(S.dirty()).some(m => Object.keys(m).length);
   const off = typeof navigator !== "undefined" && navigator.onLine === false;
-  const [cls, word] = off ? ["off", "Offline · saved on phone"] : Y.sync.status === "error" ? ["off", "Not sent yet · saved on phone"]
-    : waiting ? ["wait", "Saved on phone · sending"] : refusedNow(rid) ? ["off", "Some changes refused"] : ["ok", "Synced"];
+  const [cls, word] = off ? ["off", "Offline, saved on phone"] : Y.sync.status === "error" ? ["off", "Not sent yet, saved on phone"]
+    : waiting ? ["wait", "Saved on phone, sending"] : refusedNow(rid) ? ["off", "Some changes refused"] : ["ok", "Synced"];
   return `<span class="syncpill ${cls}" data-rid="${esc(rid)}">${word}</span>`;
 }
 /** The pill redrawn in place, easing in only when what it says has changed. */
@@ -130,7 +130,7 @@ export async function bagSheet(r, c, h) {
   const rows = `<div class="bagrows">${bag.map(({ x, k }) => `<div class="bagrow ${near && near.club_id === x.club_id ? "on" : ""}"><b>${esc(S.clubLabel(x, list))}</b>
         <span class="num">${k.carry ? `${S.lengthIn(k.carry)}` : "–"}<small>${k.total ? ` / ${S.lengthIn(k.total)}` : ""} ${u}</small></span>${x.note ? `<small class="muted">${esc(x.note)}</small>` : ""}</div>`).join("")}</div>
         ${near ? `<p class="muted small">Nearest carry to the hole: ${esc(S.clubLabel(near, list))}.</p>` : ""}`;
-  await sheet({ title: `Hole ${c.first_hole + h} · par ${par}`, lead: m ? `${S.lengthIn(m)} ${u} from the ${tee} tee` : "No length for this hole",
+  await sheet({ title: `Hole ${c.first_hole + h}, par ${par}`, lead: m ? `${S.lengthIn(m)} ${u} from the ${tee} tee` : "No length for this hole",
     body: list.length ? rows : `<p class="muted">No clubs yet. Note your distances once and they're here on every hole.</p>`,
     actions: [{ label: list.length ? "Edit my bag" : "Set up my bag", value: "edit" }, { label: "Close", value: "no", kind: "primary" }] })
     .then(v => { if (v === "edit") go("#bag"); });
@@ -153,7 +153,7 @@ async function boardSheet(r, c) {
     through = L ? L.through : 0;
     board = list.length ? holeGrid(r, c, list, L.by !== "pts", pointsHidden(r)) :`<p class="muted">Nothing to rank yet.</p>`;
   }
-  const v = await sheet({ title: formatLabel(r.format), lead: `${r.name} · as it stands`,
+  const v = await sheet({ title: formatLabel(r.format), lead: `${r.name}, as it stands`,
     body: `${groups.length > 1 ? `<div class="filter">${[0, ...groups].map(g => `<button data-sheet="gf-${g}" class="${gf === g ? "on" : ""}">${g ? `Group ${g}` : "All"}</button>`).join("")}</div>` : ""}${board}`,
     actions: [{ label: "Close", value: "no", kind: "primary" }],
     // open on the holes being played, not on hole 1, when the card is wider than the phone
@@ -262,11 +262,11 @@ export function score(rid, hArg) {
   const noPar = c.unlisted && !c.par[h];
   const meta = c.unlisted
     ? `<div class="efield hpar"><span class="flab">Par</span><div class="eseg">${[3, 4, 5].map(p => `<button data-act="set-par" data-p="${p}" class="${c.par[h] === p ? "on" : ""}">${p}</button>`).join("")}</div></div>`
-    : `<div class="hmeta"><b>Par ${c.par[h]}</b>${metres ? ` · ${S.lengthIn(metres[h])} ${S.units()}` : ""} · SI ${c.stroke_index[h]}</div>`;
+    : `<div class="hmeta"><b>Par ${c.par[h]}</b>${metres ? `, ${S.lengthIn(metres[h])} ${S.units()}` : ""}, SI ${c.stroke_index[h]}</div>`;
   const body = `
     <div class="holebar"><span class="hnum num">${c.first_hole + h}</span>${meta}${syncPill(rid)}</div>
     <div class="holestrip" style="--n:${Math.ceil(n / rows)}">${strip}</div>
-    ${gf ? `<button class="gfchip" data-act="board">Group ${gf} · all groups ›</button>` : ""}${r.event ? `<a class="gfchip" href="#event/${rid}">Tee sheet ›</a>` : ""}
+    ${gf ? `<button class="gfchip" data-act="board">Group ${gf}, all groups ›</button>` : ""}${r.event ? `<a class="gfchip" href="#event/${rid}">Tee sheet ›</a>` : ""}
     ${bye ? `<p class="muted center">You have a bye: nobody to play in this round, so you go through with no card to score. Nothing to do here.</p>
       <p class="center"><a class="btn" href="${r.eventId && S.getEvent(r.eventId) ? `#series/${r.eventId}` : `#event/${rid}`}">Back to the event ›</a></p>`
     : `${matchStrip(r, c, h, gf)}
@@ -283,9 +283,10 @@ export function score(rid, hArg) {
     <a class="btn half ${done() ? "primary" : ""}" href="${last ? `#review/${rid}` : `#score/${rid}/${next}`}">${esc(onward)} ›</a>`;
   const here = `${rid}/${h}`, again = ui.lastScore === here;
   ui.lastScore = here;
+  if (!again) ui.fwAsk = null;
   const before = again ? SEEN.get(here) : null, now = Object.fromEntries(r.entries.map(e => [e.playerId, e.scores[h]]));
   SEEN.set(here, now);
-  page(roundName(r), body, { back: "#home", bar, sub: [dayIs(r, true), dayIs(r, true) && formatLabel(r.format) === formatLabel("stableford") ? "" : formatLabel(r.format), roundPlace(r, c)].filter(Boolean).join(" · "), bell: false, keepScroll: again,
+  page(roundName(r), body, { back: "#home", bar, sub: [dayIs(r, true), dayIs(r, true) && formatLabel(r.format) === formatLabel("stableford") ? "" : formatLabel(r.format), roundPlace(r, c)].filter(Boolean).join(", "), bell: false, keepScroll: again,
     actions: `<button class="iconbtn" data-act="bag" aria-label="My bag">${ICONS.bag}</button><button class="iconbtn" data-act="board" aria-label="The board">${ICONS.table}</button><button class="iconbtn" data-act="menu" aria-label="More">${ICONS.more}</button>` });
   fitNames();
   // the theme's own font can arrive after the first measure, and a turned phone has another width
@@ -369,6 +370,10 @@ export function score(rid, hArg) {
     if (act === "x-inc" && b.dataset.k === "penaltyShots") { ui.penAsk = `${e.playerId}|${h}`; return refresh(e); }
     if (act === "x-inc" || act === "x-dec") { statStep(r, e, h, b.dataset.k, act === "x-inc" ? 1 : -1, c, kinds); return refresh(e); }
     if (act === "pen-add") { ui.penAsk = null; penAdd(r, e, h, b.dataset.v === "water", c, kinds); return refresh(e); }
-    if (act === "st-fw") { statTap(r, e, h, act, b); return refresh(e); }
+    if (act === "fw-ask" || act === "st-fw") {
+      ui.fwAsk = act === "fw-ask" && !ui.fwAsk ? `${e.playerId}|${h}` : null;
+      if (act === "st-fw") statTap(r, e, h, act, b);
+      return movePad(() => rowOf(e.playerId)?.querySelector(".xfw"), () => refresh(e), act === "st-fw" ? b.dataset.v : null);
+    }
   });
 }

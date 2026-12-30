@@ -479,12 +479,12 @@ const BANDS = ["Hardest third", "Middle third", "Easiest third"];
 export function statsFieldPoster(St, group, T, { extras = false } = {}) {
   const F = St.field;
   const band = extras && F.statline.any ? statReadings(F.statline, { per18: true }).filter(r => !r.deep).slice(0, 5) : [];
-  const kind = (label, x) => x && x.holes ? [label, x.pts, `${fmtSigned(x.vspar, 2)} a hole  ·  ${x.holes} holes`] : null;
+  const kind = (label, x) => x && x.holes ? [label, x.pts, `${fmtSigned(x.vspar, 2)} a hole, ${x.holes} holes`] : null;
   const rows = [
     ...Object.keys(F.byPar).sort().map(k => kind(`Par ${k}s`, F.byPar[k])),
     ...F.bands.map((b, i) => kind(BANDS[i], b)),
   ].filter(Boolean);
-  const by = r => `${r.player.split(" ")[0]}  ·  ${shortDate(r.date)}`;
+  const by = r => `${r.player.split(" ")[0]}, ${shortDate(r.date)}`;
   const records = [
     F.bestRound && { big: String(F.bestRound.pts), name: "points, best round", sub: by(F.bestRound) },
     F.lowRound && { big: String(F.lowRound.gross), name: `best against par, ${fmtToPar(F.lowRound.topar)}`, sub: by(F.lowRound) },
@@ -493,8 +493,8 @@ export function statsFieldPoster(St, group, T, { extras = false } = {}) {
   ].filter(Boolean);
   return sheet(T, {
     title: "How this society scores", kicker: group.name,
-    sub: `${F.cards} day${F.cards === 1 ? "" : "s"}  ·  ${dateSpan(St.rounds)}`,
-    right: `${F.players} players  ·  ${F.holes} holes walked\nA round is worth ${fix(F.avgPts)} points`,
+    sub: `${F.cards} day${F.cards === 1 ? "" : "s"}, ${dateSpan(St.rounds)}`,
+    right: `${F.players} players, ${F.holes} holes walked\nA round is worth ${fix(F.avgPts)} points`,
     tiles: [
       [`${share(parOrBetter(F.counts), F.holes)}%`, "par or better", T.ACCENT],
       [fmtSigned(F.vspar, 2), "a hole against par"],
@@ -539,7 +539,7 @@ export function statsNinesPoster(N, group, T) {
       ax.fitText(i, -cap * 0.04, l.name, 1.0, { size: 12, family: "display", color: T.INK, ha: "center", va: "top" });
       ax.fitText(i, -cap * 0.125, l.avgGross === null ? "no full card" : `${fix(l.avgGross)} gross, ${fmtToPar(l.avgTopar)}`,
         1.0, { size: 9.5, color: T.INK_2, ha: "center", va: "top" });
-      ax.fitText(i, -cap * 0.195, `${l.cards} card${l.cards === 1 ? "" : "s"}  ·  par ${l.par}`, 1.0, { size: 9, color: T.INK_3, ha: "center", va: "top" });
+      ax.fitText(i, -cap * 0.195, `${l.cards} card${l.cards === 1 ? "" : "s"}, par ${l.par}`, 1.0, { size: 9, color: T.INK_3, ha: "center", va: "top" });
     });
     ax.line(-0.6, 0, N.length - 0.4, 0, T.LINE, 0.8);
   }, 0.5);
@@ -552,7 +552,7 @@ export function statsNinesPoster(N, group, T) {
       const c = r.cells[k];
       if (!c) return null;
       const best = Math.max(...r.cells.filter(Boolean).map(x => x.avgPts), -1);
-      return { big: fix(c.avgPts), sub: `${c.avgGross === null ? "–" : `${fix(c.avgGross)} gross`}  ·  ${c.cards} card${c.cards === 1 ? "" : "s"}`,
+      return { big: fix(c.avgPts), sub: `${c.avgGross === null ? "–" : `${fix(c.avgGross)} gross`}, ${c.cards} card${c.cards === 1 ? "" : "s"}`,
         hot: r.cells.filter(Boolean).length > 1 && c.avgPts === best };
     },
   }) : block("table", 2.8 + 0.85 * N.length, () => tIn + headingIn, (fig, x, top, w, extra = 0) => {
@@ -573,14 +573,14 @@ export function statsNinesPoster(N, group, T) {
         const cx = nameW + colW * (k + 0.5);
         if (!c) { ax.text(cx, yy, "–", { size: 12, color: T.INK_3, ha: "center", va: "center" }); return; }
         ax.text(cx, yy + 0.09, fix(c.avgPts), { size: 15, family: "display", color: many && c.avgPts === best ? T.ACCENT : T.INK, ha: "center", va: "center" });
-        ax.text(cx, yy - 0.18, `${c.avgGross === null ? "–" : fix(c.avgGross)}  ·  ${c.cards}`, { size: 8.5, color: T.INK_3, ha: "center", va: "center" });
+        ax.text(cx, yy - 0.18, `${c.avgGross === null ? "–" : fix(c.avgGross)}, ${c.cards}`, { size: 8.5, color: T.INK_3, ha: "center", va: "center" });
       });
     });
   }, 0.3);
 
   return sheet(T, {
     title: "The nines walked", kicker: group.name,
-    sub: `${N.length} loop${N.length === 1 ? "" : "s"}  ·  ${cards} nine-hole card${cards === 1 ? "" : "s"}`,
+    sub: `${N.length} loop${N.length === 1 ? "" : "s"}, ${cards} nine-hole card${cards === 1 ? "" : "s"}`,
     right: "Each loop on its own rating\nand its own stroke index",
     tiles: null,
   }, [loops, grid]);
@@ -592,7 +592,7 @@ export function statsNinesPoster(N, group, T) {
  */
 function phoneLoops(T, N) {
   const d = dense(T), n = N.length, title = "Average points a card";
-  const meta = l => `${l.avgGross === null ? "no full card" : `${fix(l.avgGross)} gross, ${fmtToPar(l.avgTopar)}`}  ·  ${l.cards} card${l.cards === 1 ? "" : "s"}  ·  par ${l.par}`;
+  const meta = l => `${l.avgGross === null ? "no full card" : `${fix(l.avgGross)} gross, ${fmtToPar(l.avgTopar)}`}, ${l.cards} card${l.cards === 1 ? "" : "s"}, par ${l.par}`;
   const cols = (probe, w) => {
     const pitch = barSpan(w, n, 2.8).w / n - 0.12;
     return N.every(l => probe.measure(l.name, 11, "display") <= pitch && probe.measure(`${fix(l.avgGross)} gross, ${fmtToPar(l.avgTopar)}`, 9.5) <= pitch);
@@ -615,7 +615,7 @@ function phoneLoops(T, N) {
         const at = (k, s, o) => fig.fitText(ax.X(i), ax.Y(0) + 0.08 + k, s, pitch, o.size, o.min, { ...o, ha: "center", va: "top" });
         at(0, l.name, { size: 12, min: 11, family: "display", color: T.INK });
         at(0.24, l.avgGross === null ? "no full card" : `${fix(l.avgGross)} gross, ${fmtToPar(l.avgTopar)}`, { size: 10, min: 9.5, color: T.INK_2 });
-        at(0.45, `${l.cards} card${l.cards === 1 ? "" : "s"}  ·  par ${l.par}`, { size: 9.5, min: 9, color: T.INK_3 });
+        at(0.45, `${l.cards} card${l.cards === 1 ? "" : "s"}, par ${l.par}`, { size: 9.5, min: 9, color: T.INK_3 });
       });
       ax.line(-0.6, 0, n - 0.4, 0, T.LINE, 0.8);
       return;
@@ -663,11 +663,11 @@ export function statsPlayerPoster(St, p, group, T, { extras = false } = {}) {
   if (p.bands[0].holes >= 6 && R.bands[0] && R.bands[0].holes >= 6) add("Points, hardest third", p.bands[0].pts, R.bands[0].pts, v => fix(v, 2));
 
   const right = [`${fix(p.avgPts)} points a round`,
-    [p.wins ? `${p.wins} win${p.wins === 1 ? "" : "s"}` : "", p.avgPlace ? `${ordinal(Math.round(p.avgPlace))} on average in this society` : ""].filter(Boolean).join("  ·  ")];
+    [p.wins ? `${p.wins} win${p.wins === 1 ? "" : "s"}` : "", p.avgPlace ? `${ordinal(Math.round(p.avgPlace))} on average in this society` : ""].filter(Boolean).join(", ")];
 
   return sheet(T, {
     title: p.name, kicker: group.name,
-    sub: `${p.played} day${p.played === 1 ? "" : "s"}  ·  ${p.holes} holes  ·  ${dateSpan(p.rounds)}`,
+    sub: `${p.played} day${p.played === 1 ? "" : "s"}, ${p.holes} holes, ${dateSpan(p.rounds)}`,
     right: right.filter(Boolean).join("\n"), 
     tiles: [
       [p.played, `day${p.played === 1 ? "" : "s"}`],
@@ -678,12 +678,12 @@ export function statsPlayerPoster(St, p, group, T, { extras = false } = {}) {
     ],
   }, [
     distributionBlock(T, p.counts, "Every hole in this society"),
-    vs.length ? pairRowsBlock(T, vs, { title: "Against the field", noteHead: `${first}  ·  the rest of the society`, labelW: 2.6 }) : null,
+    vs.length ? pairRowsBlock(T, vs, { title: "Against the field", noteHead: `${first}, the rest of the society`, labelW: 2.6 }) : null,
     p.played > 1 ? roundChartBlock(T, p.rounds, perHole ? "Points a hole, round by round" : "Points round by round", perHole) : null,
     // The extras the same way as everything else on this sheet: against the rest of the league where there is
     // a rest of the league to set them against, and simply as their own figures where there is not.
     band.length
-      ? { ...pairRowsBlock(T, band, { title: "Putts, fairways and the rest", noteHead: `${first}  ·  the rest of the society`, labelW: 2.6 }), minW: 99 }
+      ? { ...pairRowsBlock(T, band, { title: "Putts, fairways and the rest", noteHead: `${first}, the rest of the society`, labelW: 2.6 }), minW: 99 }
       : mineX.length ? bandBlock(T, "Putts, fairways and the rest", mineX,
         `${first} over ${p.statline.holes} hole${p.statline.holes === 1 ? "" : "s"}`) : null,
   ]);
@@ -700,7 +700,7 @@ export function statsMinePoster(St, p, T, { extras = false, hi = null, name = p.
   const first = name.split(" ")[0];
   return sheet(T, {
     title: name, kicker: "Every round",
-    sub: `${p.played} round${p.played === 1 ? "" : "s"}  ·  ${p.holes} holes  ·  ${dateSpan(p.rounds)}`,
+    sub: `${p.played} round${p.played === 1 ? "" : "s"}, ${p.holes} holes, ${dateSpan(p.rounds)}`,
     right: [`${fix(p.avgPts)} points a round`, p.bestPts === null ? "" : `best ${p.bestPts}`].filter(Boolean).join("\n"), 
     tiles: [
       ...(hi === null ? [] : [[fix(hi), "handicap index", T.ACCENT]]),
@@ -739,7 +739,7 @@ export function statsExtrasPoster(St, group, T) {
   const F = St.field.statline;
   return sheet(T, {
     title: "Putts, fairways and the rest", kicker: group.name,
-    sub: `${who.length} player${who.length === 1 ? "" : "s"} keeping them  ·  ${F.holes} holes  ·  ${dateSpan(St.rounds)}`,
+    sub: `${who.length} player${who.length === 1 ? "" : "s"} keeping them, ${F.holes} holes, ${dateSpan(St.rounds)}`,
     right: "Only the holes that answered\nEverything else left blank", 
     tiles: statReadings(F, opts).filter(r => !r.deep).slice(0, 5).map(r => [r.big, r.name, r.key === "putts" ? T.ACCENT : null]),
   }, [

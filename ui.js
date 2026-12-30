@@ -252,7 +252,7 @@ export function ago(iso) {
   if (s < 7 * 86400) return wkday(new Date(t));
   return dayMon(new Date(t));
 }
-export const courseTitle = c => c.loop ? `${c.name} · ${c.loop}` : c.name;
+export const courseTitle = c => c.loop ? `${c.name}, ${c.loop}` : c.name;
 export const courseBy = slug => S.courseBy(slug);
 // iPadOS calls itself a Macintosh in Safari's default desktop mode, so touch points are what give an iPad away.
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -1059,9 +1059,9 @@ export function safeCompute(compute, r, collapse = false) {
 export function roundStatus(r) {
   const c = courseBy(r.course);
   const n = c ? c.n : 0;
-  if (r.status === "setup") return `${plural(r.entries.length, "player")} · not started`;
-  if (r.status === "scoring") return `scoring · hole ${Math.min(S.holeOf(r) + 1, n)} of ${n}`;
-  return `done · ${plural(r.entries.length, "player")}`;
+  if (r.status === "setup") return `${plural(r.entries.length, "player")}, not started`;
+  if (r.status === "scoring") return `hole ${Math.min(S.holeOf(r) + 1, n)} of ${n}`;
+  return `done, ${plural(r.entries.length, "player")}`;
 }
 export function resumeHash(r) {
   if (r.status === "setup") return `#players/${r.id}`;

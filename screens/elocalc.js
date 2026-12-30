@@ -256,7 +256,7 @@ async function handInShow(C, kind, r, W, me) {
   const last = ++st;
   const groups = [...new Set(r.entries.map(S.groupOf))], inNow = groups.filter(n => S.groupIn(r, n)).length;
   const partial = r.status !== "done" && inNow < groups.length;
-  const lead = [FORMAT_NAMES[kind], partial ? `so far, ${inNow} of ${groups.length} groups in` : ""].filter(Boolean).join(" · ");
+  const lead = [FORMAT_NAMES[kind], partial ? `so far, ${inNow} of ${groups.length} groups in` : ""].filter(Boolean).join(", ");
   const head = `<tr><th>You v</th>${kinds.length ? kinds.map(b => `<th class="m">${SHORT[b]}</th>`).join("") : `<th></th>`}<th>Elo</th></tr>`;
   let stop = () => {};
   const v = await sheet({ title: C.g.name, lead,

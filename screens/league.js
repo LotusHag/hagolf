@@ -180,7 +180,7 @@ function todayCard(C) {
   if (day && day.event) return `<div class="rows">${eventRow(day)}</div>`;
   if (day) {
     const seated = !!S.mySeat(day), n = day.entries.filter(e => e.role !== "team").length;
-    return `<div class="card todaycard"><div><div class="k caps">Today</div><div class="name">${esc(roundWhere(day))}</div><div class="muted small">${esc([dayIs(day), plural(n, "player"), plural(new Set(day.entries.map(e => e.group || 1)).size, "group")].filter(Boolean).join(" · "))}</div></div>
+    return `<div class="card todaycard"><div><div class="k caps">Today</div><div class="name">${esc(roundWhere(day))}</div><div class="muted small">${esc([dayIs(day), plural(n, "player"), plural(new Set(day.entries.map(e => e.group || 1)).size, "group")].filter(Boolean).join(", "))}</div></div>
       ${seated ? `<a class="btn primary" href="${resumeHash(day)}">Open</a>` : `<button class="btn primary" data-act="dayjoin" data-rid="${esc(day.id)}">I'm playing</button>`}</div>`;
   }
   return "";
@@ -214,7 +214,7 @@ function boardRow(C, r, move, Sx) {
 
 /** The head of the last-day panel: what it is, who took it, where and when, read left to right in three short lines. */
 const lastHead = (kicker, who, c) => `<div class="k caps">${kicker}</div><h2>${esc(who)}</h2>
-  <p class="where">${esc([dayWhere(c), fmtDate(c.date)].filter(Boolean).join(" · "))}</p>`;
+  <p class="where">${esc([dayWhere(c), fmtDate(c.date)].filter(Boolean).join(", "))}</p>`;
 
 /**
  * What the day did to one player's rating, and where it came from: the change on the right of the row, its
@@ -225,7 +225,7 @@ function eloMoved(Sx, id, day) {
   const h = r && r.history.find(x => String(x.date) === day);
   if (!h) return { side: "", under: "" };
   const E = eloDay(h);
-  const words = [...E.parts.map(([name, v]) => `${eloDelta(v)} ${name}`), ...(E.floored ? ["held at 0"] : [])].join(" · ");
+  const words = [...E.parts.map(([name, v]) => `${eloDelta(v)} ${name}`), ...(E.floored ? ["held at 0"] : [])].join(", ");
   const dir = E.change > 0 ? " up" : E.change < 0 ? " dn" : "";
   return { side: `<button type="button" class="dv${dir}" data-act="elo-calc" data-id="${esc(id)}" data-day="${esc(day)}" aria-label="How ${esc(firstName(r.name))} got ${eloDelta(E.change)}">${eloDelta(E.change)}</button>`, under: words ? `<small>${esc(words)}</small>` : "" };
 }
@@ -238,7 +238,7 @@ function lastDay(C, Sx, move, cards) {
   const m = (c.matches || [])[0];
   const link = text => `<a class="thru caps dayl" href="#league/${C.gid}/day/${cardKey(c)}">${text} ›</a>`;
   if (!board.length && m) {
-    return `<div class="panel lastout">${lastHead(`${isMajors(C.g) ? esc(majorName(c)) : "Last time out"} · match play`, m.leader ? m.sides[m.leader].map(firstName).join(" & ") : "Halved", c)}
+    return `<div class="panel lastout">${lastHead(`${isMajors(C.g) ? esc(majorName(c)) : "Last time out"}, match play`, m.leader ? m.sides[m.leader].map(firstName).join(" & ") : "Halved", c)}
     ${link(esc(matchSentence(m)))}</div>`;
   }
   if (!board.length) return "";
@@ -253,9 +253,9 @@ function lastDay(C, Sx, move, cards) {
     const e = elo && x.id !== null ? eloMoved(Sx, x.id, move.day) : { side: "", under: "" };
     return `<div><span class="p">${x.place ? placeText(x) : "–"}</span><span class="who">${nameHtml(x)}${e.under}</span><span class="v">${esc(D.value(x))}</span>${elo ? e.side || `<span class="dv"></span>` : ""}</div>`;
   };
-  return `<div class="panel lastout">${lastHead(`${isMajors(C.g) ? esc(majorName(c)) : "Last time out"}${shared.length > 1 ? " · shared" : ""}`, who, c)}
+  return `<div class="panel lastout">${lastHead(`${isMajors(C.g) ? esc(majorName(c)) : "Last time out"}${shared.length > 1 ? ", shared" : ""}`, who, c)}
     ${rows.length ? `<div class="board${elo ? " elo" : ""}">${rows.map(row).join("")}</div>` : ""}
-    ${link(`${plural(board.length, "player")} · the whole day`)}</div>`;
+    ${link("The whole day")}</div>`;
 }
 
 /** The league's face, and your own place under it, so nobody has to find themselves in the table. */
@@ -264,17 +264,17 @@ function socLine(C, Sx, move) {
   const r = myRow(Sx.rows, C.me);
   const L = r ? boardLine(C.kind, r, C.g) : null;
   const d = r && move && move.was ? (move.was.has(r.id) ? move.was.get(r.id) - r.place : null) : undefined;
-  const mv = d === undefined ? "" : d === null ? " · new" : d > 0 ? ` · <i class="mv up">▲${d}</i>` : d < 0 ? ` · <i class="mv dn">▼${-d}</i>` : "";
+  const mv = d === undefined ? "" : d === null ? ", new" : d > 0 ? ` <i class="mv up">▲${d}</i>` : d < 0 ? ` <i class="mv dn">▼${-d}</i>` : "";
   const suffix = r && !r.tied ? ordinal(r.place).slice(String(r.place).length) : "";
-  return `<div class="socline lhero">${leagueBadge(C.g, "big")}<div class="nm"><b>${esc(C.g.name)}</b><span>${esc([daysPlayed(C.g, C.Ms), plural(Sx.rows.length, "player")].join(" · "))}</span></div>
+  return `<div class="socline lhero">${leagueBadge(C.g, "big")}<div class="nm"><b>${esc(C.g.name)}</b><span>${esc([daysPlayed(C.g, C.Ms), plural(Sx.rows.length, "player")].join(", "))}</span></div>
     ${r ? `<a class="you" href="#league/${C.gid}/p/${esc(r.id)}"><b>${placeText(r)}${suffix}<small>of ${Sx.rows.length}</small></b><span>${esc(L.value)} ${esc(L.unit)}${mv}</span></a>` : ""}</div>`;
 }
 /** Under the board: the whole table, the other tables these days make, and how this one is ranked. */
-function boardFoot(C) {
+function boardFoot(C, cut) {
   const others = C.formats.filter(f => f !== C.kind), names = others.map(f => FORMAT_NAMES[f]);
   const said = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] || "";
   return `<div class="rows foot">
-    <a class="hrow" href="#league/${C.gid}/table/${C.kind}"><span class="t"><b>The whole table</b><span>Every player, every column</span></span><span class="chev">›</span></a>
+    ${cut ? "" : `<a class="hrow" href="#league/${C.gid}/table/${C.kind}"><span class="t"><b>The whole table</b></span><span class="chev">›</span></a>`}
     ${others.length ? `<a class="hrow" href="#league/${C.gid}/table/${others[0]}"><span class="t"><b>${esc(said)}</b><span>The other ${others.length === 1 ? "table" : "tables"} these days make</span></span><span class="chev">›</span></a>` : ""}
     <button type="button" class="hrow" data-tip="How the table is ranked"><span class="t"><b>How the table is ranked</b></span><span class="chev">›</span></button><template>${formatNote(C.kind, C.g)}<p>${esc(tieWords(C.kind))}</p></template>
   </div>`;
@@ -291,7 +291,7 @@ function climbBlock(C, kind) {
   const mine = T.players.find(p => isMyRow(p, C.me));
   const pick = T.players.some(p => p.id === ui.climbPick[C.gid]) ? ui.climbPick[C.gid] : (mine || T.players[0]).id;
   const p = T.players.find(x => x.id === pick), n = T.days.length;
-  return `<div class="climbwrap">${climbSvg(T, pick)}</div><p class="muted small climbfoot"><b>${esc(p.name)}</b> · ${esc(String(p.vals[n - 1]))} after ${plural(p.played.filter(Boolean).length, "day")} · tap a line</p>`;
+  return `<div class="climbwrap">${climbSvg(T, pick)}</div><p class="muted small climbfoot"><b>${esc(p.name)}</b>, ${esc(String(p.vals[n - 1]))} after ${plural(p.played.filter(Boolean).length, "day")}</p>`;
 }
 const datesIn = Ms => new Set(Ms.map(M => M.date).filter(Boolean)).size;
 
@@ -378,7 +378,7 @@ async function climbSheet(C, kind) {
   let pick = (mine || T.players[0]).id;
   const foot = () => {
     const p = T.players.find(x => x.id === pick), n = T.days.length;
-    return `<b>${esc(p.name)}</b> · ${esc(String(p.vals[n - 1]))} after ${plural(p.played.filter(Boolean).length, "day")}`;
+    return `<b>${esc(p.name)}</b>, ${esc(String(p.vals[n - 1]))} after ${plural(p.played.filter(Boolean).length, "day")}`;
   };
   await sheet({ title: FORMAT_NAMES[kind],
     body: `<div class="climbwrap">${climbSvg(T, pick)}</div><p class="muted small climbfoot">${foot()}</p>`,
@@ -398,7 +398,7 @@ function boardNotes(C, Sx) {
     const top = Sx.rows[0];
     out.push(top && top.counted_n >= C.g.bestN
       ? `Each player's best ${C.g.bestN} days count. ${esc(firstName(top.name))} is counting ${top.counted_n} of ${top.played}.`
-      : `Each player's best ${C.g.bestN} days count — nobody has ${C.g.bestN} yet, so every day is counting.`);
+      : `Each player's best ${C.g.bestN} days count. Nobody has ${C.g.bestN} yet, so every day is counting.`);
   }
   // a member counts from the date beside them, so cards they played before it drop out: say so rather than let a day vanish
   const from = C.members.since, early = from ? C.Ms.flatMap(M => golfersOf(M).filter(p => from.get(p.id) && M.date && M.date < from.get(p.id))).length : 0;
@@ -420,7 +420,7 @@ function boardView(C, keepScroll) {
   const shown = Sx.rows.length > SHOWN + 1 ? Sx.rows.slice(0, SHOWN) : Sx.rows;
   const table = Sx.rows.length ? `<div class="rows lboard">${shown.map(r => boardRow(C, r, move, Sx)).join("")}
       ${shown.length < Sx.rows.length ? `<a class="hrow more" href="#league/${gid}/table/${C.kind}"><span class="t"><b>The whole table</b><span>${plural(Sx.rows.length, "player")}</span></span><span class="chev">›</span></a>` : ""}</div>`
-    : `<p class="muted center" style="margin:22px 0">${C.kind in ELO_BASIS ? "Nobody has a rating yet — it needs two of the society's players out on the same day." : C.kind in MATCH_BASIS ? `Nobody has played a match yet — a ${esc(FORMAT_NAMES[C.kind])} table needs two of its players out on the same day.` : "Nothing to rank yet."}</p>`;
+    : `<p class="muted center" style="margin:22px 0">${C.kind in ELO_BASIS ? "Nobody has a rating yet. It needs two of the society's players out on the same day." : C.kind in MATCH_BASIS ? `Nobody has played a match yet. A ${esc(FORMAT_NAMES[C.kind])} table needs two of its players out on the same day.` : "Nothing to rank yet."}</p>`;
   // the society and you on one line, the table (or its graph in the table's place), the last day, and the rest in rows
   const body = `
     ${todayCard(C)}
@@ -430,7 +430,7 @@ function boardView(C, keepScroll) {
     ${graph ? climbBlock(C, C.kind) : table}
     ${boardNotes(C, Sx)}
     ${lastDay(C, Sx, move, nCards)}
-    ${boardFoot(C)}`;
+    ${boardFoot(C, !graph && shown.length < Sx.rows.length)}`;
   shell(g, g.name, body, { keepScroll, runs: C.runs, seg: "" });
   wireBoard(C, Sx);
   freshGolfers(C, `#league/${gid}`, () => boardView(ctx(g), true));
@@ -460,7 +460,7 @@ function tableView(C, fmt, keep = false) {
   shell(C.g, C.g.name, plainTips(`
     <div class="tblbar">${head}${climbBtn(kind, C.Ms)}${infoBtn(FORMAT_NAMES[kind], `${formatNote(kind, C.g)}<p>${esc(tieWords(kind))}</p>${C.formats.length > 1 ? `<p>${plural(C.formats.length, "way")} of scoring these days${mine ? `; you are ${placeOrdinal(mine)} here` : ""}. Tap the name over the table to change it.</p>` : ""}`)}</div>
     ${Sx.rows.length ? `<div class="rows lboard roomy">${Sx.rows.map(r => boardRow(Cx, r, move, Sx)).join("")}</div>`
-      : `<p class="muted center" style="margin:22px 0">${kind in ELO_BASIS ? "Nobody has a rating yet — it needs two of the society's players out on the same day." : kind in MATCH_BASIS ? `Nobody has played a match yet — a ${esc(FORMAT_NAMES[kind])} table needs two of its players out on the same day.` : "Nothing to rank yet."}</p>`}
+      : `<p class="muted center" style="margin:22px 0">${kind in ELO_BASIS ? "Nobody has a rating yet. It needs two of the society's players out on the same day." : kind in MATCH_BASIS ? `Nobody has played a match yet. A ${esc(FORMAT_NAMES[kind])} table needs two of its players out on the same day.` : "Nothing to rank yet."}</p>`}
     ${boardNotes(Cx, Sx)}
     <div class="rows foot"><button class="hrow" data-act="board-cols"><span class="t"><b>Every column</b></span><span class="chev">›</span></button></div>`),
     { back: `#league/${C.gid}`, runs: C.runs, keepScroll: keep });
@@ -514,7 +514,7 @@ function emptyBoard(C) {
   shell(g, g.name, `
     <section class="inplay"><div class="rule"></div>
       <div class="k quiet">${majors ? "No major played yet" : "Nothing scored yet"}</div><h1>${esc(g.name)}</h1>
-      <p class="where">${esc(C.formats.map(f => FORMAT_NAMES[f]).join(" · "))}${g.bestN ? ` · best ${g.bestN} days count` : ""}</p></section>
+      <p class="where">${esc(C.formats.map(f => FORMAT_NAMES[f]).join(", "))}${g.bestN ? `, best ${g.bestN} days count` : ""}</p></section>
     ${majors && C.runs ? `<button class="btn primary plate" data-act="new-event">New major</button>` : ""}
     ${adds ? `${majors ? "" : `<button class="btn primary plate" data-act="new-in-league">Start the day</button>
     ${sect("Or")}`}
@@ -557,7 +557,7 @@ async function formatSheet(C) {
       ${mine ? `<i>you ${placeOrdinal(mine)}</i>` : T.rows[0] ? `<i>${esc(firstName(T.rows[0].name))} leads</i>` : ""}</button>`;
   };
   const v = await sheet({ title: "How this society is scored",
-    lead: "Every way this society keeps, and where you are in each. They are the same days read differently, so the places can disagree — that is the point.",
+    lead: "Every way this society keeps, and where you are in each. They are the same days read differently, so the places can disagree. That is the point.",
     body: `<div class="fmtpicks">${C.formats.map(rowOf).join("")}</div>`,
     actions: [{ label: "Cancel", value: "no" }] });
   return v && v !== "no" && C.formats.includes(v) ? v : null;
@@ -618,14 +618,14 @@ function daysView(C, only = false) {
     if (only || majors) {
       const ev = dayEvent(c), stages = ev ? S.eventRounds(ev.id).length : 0;
       return `<a class="hrow" href="#league/${C.gid}/day/${cardKey(c)}"><span class="t"><b>${esc(majorName(c))}</b>
-        <span>${esc([c.date ? fmtDate(c.date) : "", dayWhere(c), stages > 1 ? plural(stages, "stage") : "", n ? `${n} played` : ""].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
+        <span>${esc([c.date ? fmtDate(c.date) : "", dayWhere(c), stages > 1 ? plural(stages, "stage") : "", n ? `${n} played` : ""].filter(Boolean).join(", "))}</span></span><span class="chev">›</span></a>`;
     }
     const won = dayWinners(board);
     const who = top ? (won.length > 1 ? won.slice(0, 2).map(p => firstName(p.name)).join(" & ") : firstName(top.name)) : "";
     const matches = (c.matches || []).map(matchSentence);
     const teams = top ? [] : teamBoards(c);
     const sub = [c.major ? decidesMajor(c) ? "Major" : "Major stage" : "", dayWhere(c), who ? `${who} won` : teams.length ? `${teamsWon(teams[0])} won` : "",
-      n ? plural(n, "player") : teams.length ? teamCount(teams) : "", ...matches].filter(Boolean).join(" · ");
+      n ? plural(n, "player") : teams.length ? teamCount(teams) : "", ...matches].filter(Boolean).join(", ");
     return figRow(`#league/${C.gid}/day/${cardKey(c)}`, dayTitle(C.g, c), top ? esc(D.value(top)) : teams.length ? esc(teams[0].rows[0].main) : "", top ? D.unit : "", sub);
   };
   const newRow = `<button class="hrow more" data-act="new-event"><span class="t"><b>${majors || only ? "New major" : "New event"}</b></span><span class="chev">›</span></button>`;
@@ -700,11 +700,11 @@ function dayView(C, key) {
   const provisional = held && crowned && !F.champions ? `<p class="muted small">Provisional: the host confirms the champions on ${esc(site ? site.host : "the society's site")}.</p>` : "";
   shell(C.g, dayTitle(C.g, c), `
     <section class="inplay"><div class="rule"></div>
-      <div class="k">${esc([major ? crowned ? "Major" : "Major stage" : pending && site ? `Major · not yet confirmed on ${site.host}` : "", dayWhere(c) || "The day"].filter(Boolean).join(" · "))}</div>
+      <div class="k">${esc([major ? crowned ? "Major" : "Major stage" : pending && site ? `Major, not yet confirmed on ${site.host}` : "", dayWhere(c) || "The day"].filter(Boolean).join(", "))}</div>
       <h1>${esc(board[0] ? firstName(board[0].name) : matches[0] && matches[0].leader ? matches[0].sides[matches[0].leader].map(firstName).join(" & ") : matches[0] ? "Halved" : teams[0] ? teamsWon(teams[0]) : "No scores")}</h1>
-      <p class="where">${esc([c.date ? fmtDate(c.date) : "", dayField(C, c) ? plural(dayField(C, c), "player") : "", teams.length ? teamCount(teams) : ""].filter(Boolean).join(" · "))}</p></section>
+      <p class="where">${esc([c.date ? fmtDate(c.date) : "", dayField(C, c) ? plural(dayField(C, c), "player") : "", teams.length ? teamCount(teams) : ""].filter(Boolean).join(", "))}</p></section>
     ${boards.map(({ title, D, board, run }) => board.length ? `${title ? sect(title) : ""}<div class="rows lboard">${board.map(p => { const e = moved(p);
-      const inner = `<span class="lp num">${p.place ? placeText(p) : "–"}</span><span class="t"><b>${nameHtml(p)}</b><span>${esc([p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join(" · "))}</span>${e.under}</span>
+      const inner = `<span class="lp num">${p.place ? placeText(p) : "–"}</span><span class="t"><b>${nameHtml(p)}</b><span>${esc([p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join(", "))}</span>${e.under}</span>
       <span class="v num">${esc(D.value(p))}<small class="u">${esc(D.unit)}</small></span>`;
       const cls = `hrow lrow${isMyRow(p, C.me) ? " me" : ""}`, href = `#league/${C.gid}/p/${esc(p.id)}`;
       return e.side ? `<div class="${cls} lsplit"><a class="lrl" href="${href}">${inner}</a>${e.side}</div>`
@@ -712,7 +712,7 @@ function dayView(C, key) {
     ${provisional}${leftLine(leftOut(sheets, C.members, C.kind, C.Ms))}
     ${rename}${mark}
     ${matches.length ? `${sect("Match play")}<div class="rows">${matches.map(m => `<a class="hrow" href="#review/${m.roundId}"><span class="t"><b>${esc(`${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}`)}</b><span>${esc(m.result || m.status)}</span></span><span class="chev">›</span></a>`).join("")}</div>` : ""}
-    ${teams.map(T => `${sect(teams.length > 1 || board.length ? `Scramble · ${T.M.name}` : "Scramble")}<div class="rows lboard">${T.rows.map(x => `<a class="hrow lrow" href="#review/${T.M.id}">
+    ${teams.map(T => `${sect(teams.length > 1 || board.length ? `Scramble, ${T.M.name}` : "Scramble")}<div class="rows lboard">${T.rows.map(x => `<a class="hrow lrow" href="#review/${T.M.id}">
       <span class="lp num">${x.place ? placeText(x) : "–"}</span><span class="t"><b>${esc(x.name)}</b>${x.sub ? `<span>${esc(x.sub)}</span>` : ""}</span>
       <span class="v num">${esc(x.main)}</span></a>`).join("")}</div>`).join("")}
     ${teams.length ? `<p class="muted small">A scramble is played by teams, so it counts in none of the society's tables.</p>` : ""}
@@ -791,7 +791,7 @@ function playoffBlock(C, c, title, D, board, run) {
   const allIn = dayAllIn(C, c), edit = C.runs;
   const hole = (h, i) => {
     const out = run.out[i].map(name);
-    const inner = `<span class="t"><b>Extra hole ${i + 1}</b><span>${esc([`Par ${h.par}`, inPlayoff(run, i).map(id => `${name(id)} ${h.strokes[id]}`).join(", "), out.length ? `${out.join(" & ")} out` : ""].filter(Boolean).join(" · "))}</span></span>`;
+    const inner = `<span class="t"><b>Extra hole ${i + 1}</b><span>${esc([`Par ${h.par}`, inPlayoff(run, i).map(id => `${name(id)} ${h.strokes[id]}`).join(", "), out.length ? `${out.join(" & ")} out` : ""].filter(Boolean).join(", "))}</span></span>`;
     return edit ? `<button class="hrow" data-act="playoff" data-basis="${run.basis}" data-hole="${i}">${inner}<span class="chev">›</span></button>` : `<div class="hrow">${inner}</div>`;
   };
   const said = run.winner ? `${name(run.winner)} takes the ${run.basis === "points" ? "Stableford" : "gross"} trophy on the ${ordinal(run.holes.length)} extra hole.`
@@ -816,7 +816,7 @@ function dayShare(C, c) {
 }
 
 function dayImage(C, c, D, board, move, run = null) {
-  const line = p => [p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join("  ·  ");
+  const line = p => [p.gross === null ? "no return" : `${p.gross} gross`, p.topar === null || D.basis === "gross" ? "" : fmtToPar(p.topar), D.basis !== "points" ? `${p.pts} pts` : ""].filter(Boolean).join(", ");
   const now = move && move.was ? standingsFor(C.g, C.Ms, C.members, C.kind).rows : [];
   const moved = now.filter(r => move.was.has(r.id) && move.was.get(r.id) !== r.place)
     .sort((a, b) => Math.abs(move.was.get(b.id) - b.place) - Math.abs(move.was.get(a.id) - a.place)).slice(0, 5)
@@ -824,7 +824,7 @@ function dayImage(C, c, D, board, move, run = null) {
   const top = board[0];
   return {
     kind: C.kind, title: dayTitle(C.g, c), kicker: C.g.name,
-    sub: [dayWhere(c), board.length ? plural(board.length, "player") : ""].filter(Boolean).join("  ·  "),
+    sub: [dayWhere(c), board.length ? plural(board.length, "player") : ""].filter(Boolean).join(", "),
     right: `${FORMAT_NAMES[C.kind]}\n${D.basis === "points" ? "Stableford points" : D.basis === "gross" ? "gross strokes against par" : "net strokes against par"}`,
     unit: D.unit === "pts" ? "Points" : D.unit === "net" ? "Net" : "Gross",
     rows: board.map(p => ({ place: p.place, tied: p.tied, name: p.name, value: D.value(p), sub: line(p) })),
@@ -869,7 +869,7 @@ function playerView(C, pid, keep = false) {
   shell(C.g, name, plainTips(`
     <section class="inplay"><div class="rule"></div>
       <div class="k">${esc(FORMAT_NAMES[C.kind])}</div><h1>${esc(name)}</h1>
-      <p class="where">${esc([row ? `${placeOrdinal(row)} of ${Sx.rows.length}` : "not in this table", L ? `${L.value} ${L.unit}` : "", hi === undefined ? "" : `index ${fmtIndex(Number(hi))}`].filter(Boolean).join(" · "))}</p></section>
+      <p class="where">${esc([row ? `${placeOrdinal(row)} of ${Sx.rows.length}` : "not in this table", L ? `${L.value} ${L.unit}` : "", hi === undefined ? "" : `index ${fmtIndex(Number(hi))}`].filter(Boolean).join(", "))}</p></section>
     ${isMajors(C.g) ? `${majorsPlayerBody(C.g, C.Ms, C.members, pid)}
     <div class="rows"><a class="hrow" href="${personHash(pid)}"><span class="t"><b>Everything they have played</b><span>Every card, in every society</span></span><span class="chev">›</span></a>${invite}</div>` : `
     ${p ? leaguePlayerBody(C.g, C.Ms, C.members, pid) : `<p class="muted small center">No handicap index on these cards, so ${esc(firstName(name))} counts only in the tables played without a handicap.</p>`}
@@ -952,7 +952,7 @@ function vsView(C, a, b, part = "") {
         <span class="n num">${H.winsA}<s>&#8211;</s>${H.winsB}</span>
         <div class="vsside">${vsFace(C, b, B_, mB, "b", -1)}</div></div>
       <div class="tug"><i class="a" style="width:${pc(H.winsA)}"></i><i class="t" style="width:${pc(H.ties)}"></i><i class="b" style="width:${pc(H.winsB)}"></i></div>
-      <div class="vsline">${verdict}${H.ties ? ` &middot; ${plural(H.ties, "halved")}` : ""} &middot; ${plural(H.rounds.length, "day")} together &middot; ${streak}</div></div>`;
+      <div class="vsline">${verdict}${H.ties ? `, ${plural(H.ties, "halved")}` : ""}, ${plural(H.rounds.length, "day")} together, ${streak}</div></div>`;
     const P = h2hParts(C.Ms, H, a, b, A_, B_, basis);
     const holesBlock = `${h2tip("Match play, hole by hole", `Every hole the two of them have played together, each one won by ${esc(holeWord)}. Added up as one long match: ${esc(fA)}'s holes on the left, halved holes in the middle, ${esc(fB)}'s on the right.`, "flag")}<div class="card">
       <div class="modeline"><span class="modetag">Match play</span><span>a hole goes to ${esc(basisTaker(basis))}</span></div>
@@ -960,7 +960,7 @@ function vsView(C, a, b, part = "") {
       <div class="holeskey"><span><b>${H.holesA}</b> ${esc(fA)}</span><span class="muted">${H.holesHalved} halved</span><span><b>${H.holesB}</b> ${esc(fB)}</span></div>
       <p class="muted small" style="margin:10px 0 0">All ${holes} holes together as one long match: ${H.up === 0 ? "dead level" : `${esc(H.up > 0 ? fA : fB)} would be ${Math.abs(H.up)} up`}.</p></div>`;
     const list = `${h2tip("Every day together", `One line a day, newest first: the two ${esc(basisWord(basis))} totals for that day, the winner's in colour. The line underneath says how the same day went as a match, hole by hole.`, "card")}<div class="list">${[...H.rounds].reverse().map(r => `<a class="h2hrow" href="#review/${r.id}">
-      <div class="when"><b>${esc(fmtDate(r.date))}</b><small class="muted">${esc(r.where)} &middot; ${r.up === 0 ? "match halved" : `${Math.abs(r.up)} up ${esc(firstName(r.up > 0 ? A_ : B_))}`}</small></div>
+      <div class="when"><b>${esc(fmtDate(r.date))}</b><small class="muted">${esc(r.where)}, ${r.up === 0 ? "match halved" : `${Math.abs(r.up)} up ${esc(firstName(r.up > 0 ? A_ : B_))}`}</small></div>
       <div class="sc"><b class="${r.winner === "a" ? "wa" : ""}">${num(r.scoreA)}</b><s>&#8211;</s><b class="${r.winner === "b" ? "wb" : ""}">${num(r.scoreB)}</b></div></a>`).join("")}</div>`;
     const more = `<h2>${ICONS.chart}More</h2><div class="rows">
       ${figRow(`${here}/side`, "Side by side", "", "", "points a round, par or better, par 3s, 4s and 5s")}
@@ -1003,7 +1003,7 @@ function statsView(C, keep = false, part = "") {
   if (!NUMBER_PAGES[part]) part = "";
   const filter = majors || part ? "" : `<div class="filter"><button data-act="numall" class="${who ? "" : "on"}" aria-pressed="${!who}">Everyone</button><button data-act="numone" class="${who ? "on" : ""}" aria-pressed="${!!who}">${who ? esc(firstName(saidIn(C, who))) : "One player"}</button></div>`;
   const body = majors ? majorsStatsBody(C.g, C.Ms, C.members)
-    : who ? `${part ? `<p class="subline">${esc(saidIn(C, who))} · ${esc(C.g.name)}</p>` : ""}${leaguePlayerBody(C.g, C.Ms, C.members, who, part) || `<p class="muted small center" style="margin:30px 0">No handicap index on these cards, so ${esc(firstName(saidIn(C, who)))} counts only in the tables played without a handicap.</p>`}`
+    : who ? `${part ? `<p class="subline">${esc(saidIn(C, who))}, ${esc(C.g.name)}</p>` : ""}${leaguePlayerBody(C.g, C.Ms, C.members, who, part) || `<p class="muted small center" style="margin:30px 0">No handicap index on these cards, so ${esc(firstName(saidIn(C, who)))} counts only in the tables played without a handicap.</p>`}`
     : societyNumbers(C.g, C.Ms, C.members, part);
   shell(C.g, part ? NUMBER_PAGES[part] : C.g.name, `${filter}${plainTips(body)}`, { back: part ? `#league/${C.gid}/stats` : "#leagues", runs: C.runs, keepScroll: keep, seg: part ? null : "stats" });
   bind(async ev => {
@@ -1111,14 +1111,14 @@ function adminView(C, keep = false, section = "") {
   const vis = g.visibility || "private", signed = A.signedIn(), elo = eloFields(C);
   if (!section) {
     const row = (k, title, value) => `<a href="#league/${gid}/admin/${k}"><span class="lead"><div><div class="name">${esc(title)}</div>${value ? `<div class="muted small">${esc(value)}</div>` : ""}</div></span><span class="chev">›</span></a>`;
-    const scoring = [C.formats.map(f => FORMAT_NAMES[f]).join(", "), g.bestN ? `best ${g.bestN} days count` : "", g.seasonStart ? `a new table every ${MONTHS[g.seasonStart - 1]}` : ""].filter(Boolean).join(" · ");
+    const scoring = [C.formats.map(f => FORMAT_NAMES[f]).join(", "), g.bestN ? `best ${g.bestN} days count` : "", g.seasonStart ? `a new table every ${MONTHS[g.seasonStart - 1]}` : ""].filter(Boolean).join(", ");
     shell(g, "Settings", `<div class="list">
       ${row("name", "Name and crest", g.name)}
       ${row("scoring", "Scoring", scoring)}
       ${elo ? row("elo", "Elo", `K ${eloSetting(g.elo).k} a day`) : ""}
       ${row("majors", "Majors", { season: "A season", tour: "A tour", majors: "Majors alone" }[layoutOf(g)])}
       ${signed ? row("read", "Who can read the table", { private: "Members", link: "Anyone with the link", public: "Anyone" }[vis]) : ""}
-      ${row("look", "Look", [leagueLookName(g) || "Each phone's own theme", g.showGolfers ? "golfers on the board" : ""].filter(Boolean).join(" · "))}
+      ${row("look", "Look", [leagueLookName(g) || "Each phone's own theme", g.showGolfers ? "golfers on the board" : ""].filter(Boolean).join(", "))}
       ${signed ? row("link", "Group link", "Reset it") : ""}
     </div>
     ${g.createdBy ? `<p class="muted small center lfoot">Created by ${esc(g.createdBy)}${g.created ? ` on ${esc(fmtDate(g.created))}` : ""}</p>` : ""}
@@ -1190,7 +1190,7 @@ function roundsView(C, keep = false) {
     const q = [fmtDate(r.date), roundWhere(r), r.name, ...r.entries.map(e => e.name)].join(" ").toLowerCase();
     const canToggle = S.iPlayed(r) || runs;
     return `<div class="hrow arow" data-q="${esc(q)}" data-flip="r-${r.id}">
-      <a class="t" href="#review/${r.id}"><b>${esc(shortDate(r.date))} · ${esc(roundClub(r))}</b><span>${esc([roundLoop(r), plural(r.entries.length, "player")].filter(Boolean).join(" · "))}</span></a>
+      <a class="t" href="#review/${r.id}"><b>${esc(shortDate(r.date))}, ${esc(roundClub(r))}</b><span>${esc([roundLoop(r), plural(r.entries.length, "player")].filter(Boolean).join(", "))}</span></a>
       ${canToggle ? `<button class="btn small" data-act="toggle-round" data-rid="${r.id}" data-on="${on ? 0 : 1}">${on ? "Take out" : "Add"}</button>` : `<span class="chev">›</span>`}</div>`;
   };
   shell(g, "Cards", `
@@ -1509,7 +1509,7 @@ async function memberSheet(C, m, R) {
   const since = (S.tableRows(gid).find(t => t.golfer_id === m.id) || {}).since || String(m.joined || "").slice(0, 10) || S.today();
   const from = memberFrom(gid, m.id), was = { pick: from ? "from" : "all", date: from };
   const role = m.role === "organiser" ? "organiser" : "player";
-  const v = await golferSheet({ title: m.name || "Somebody", lead: [ROLE[m.role] || "Player", m.playsAs && m.playsAs !== m.name ? `on the cards as ${m.playsAs}` : ""].filter(Boolean).join(" · "),
+  const v = await golferSheet({ title: m.name || "Somebody", lead: [ROLE[m.role] || "Player", m.playsAs && m.playsAs !== m.name ? `on the cards as ${m.playsAs}` : ""].filter(Boolean).join(", "),
     count: can.count ? { pick: was.pick, date: from || since } : null, role: can.role ? role : null,
     actions: [...can.count || can.role ? [{ label: "Save", value: "save", kind: "primary" }] : [],
       ...can.owner ? [{ label: `Hand ${first} the society`, value: "owner" }] : [],
@@ -1567,11 +1567,11 @@ function membersView(C, fresh = false) {
   // two members (or golfers on the cards) of one name are numbered as the tables number them
   const named = new Map(numbered([...(R && R.members || []).map(m => ({ id: m.id, name: m.name || "Somebody" })), ...others.map(([id, name]) => ({ id, name }))], C.Ms).map(x => [x.id, x]));
   const memberRow = m => {
-    const sub = [ROLE[m.role] || "", m.id === me ? "you" : "", m.playsAs && m.playsAs !== m.name ? `on the cards as ${m.playsAs}` : "", counting ? countWords(memberFrom(gid, m.id)) : ""].filter(Boolean).join(" · ");
+    const sub = [ROLE[m.role] || "", m.id === me ? "you" : "", m.playsAs && m.playsAs !== m.name ? `on the cards as ${m.playsAs}` : "", counting ? countWords(memberFrom(gid, m.id)) : ""].filter(Boolean).join(", ");
     return `<div class="member">${avatar(m.name || "?", "", F.lookOf(m.id))}<a class="t" href="${m.id === me ? "#me" : `#person/${esc(m.id)}`}"><b>${nameHtml(named.get(m.id))}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</a>
       ${runs && memberCan(C, m, R).any ? `<button class="btn small" data-act="member" data-id="${esc(m.id)}">Edit</button>` : ""}</div>`;
   };
-  const otherRow = ([id, name]) => `<div class="member">${avatar(name)}<span class="t"><b>${nameHtml(named.get(id))}</b><span>${counting.has(id) ? `In the table · ${countWords(counting.get(id))}` : "Not in the table"}</span></span>
+  const otherRow = ([id, name]) => `<div class="member">${avatar(name)}<span class="t"><b>${nameHtml(named.get(id))}</b><span>${counting.has(id) ? `In the table, ${countWords(counting.get(id))}` : "Not in the table"}</span></span>
     ${runs ? `<button class="btn small" data-act="other" data-id="${esc(id)}" data-name="${esc(name)}">Edit</button>` : ""}</div>`;
   const mineM = R && R.members && R.members.find(m => m.id === me);
   if (R && R.error) console.warn("members", R.error);
@@ -1581,7 +1581,7 @@ function membersView(C, fresh = false) {
     : `<h2>${ICONS.users}${plural(R.members.length, "member")}</h2><div class="card">${R.members.map(memberRow).join("")}</div>
       ${mineM && mineM.claim === "none" && R.free.length ? `<button class="btn small" data-act="claim-me" style="margin-top:8px">Which player on the cards is me?</button>` : ""}`;
   const grp = R && R.invites ? R.invites.find(i => i.reusable) : null;
-  const linksSub = !R || !R.invites ? "" : grp ? `the group link · ${plural(grp.uses || 0, "person", "people")} joined with it` : R.invites.length ? plural(R.invites.length, "link for one person", "links for one person") : "none yet";
+  const linksSub = !R || !R.invites ? "" : grp ? `the group link, ${plural(grp.uses || 0, "person", "people")} joined with it` : R.invites.length ? plural(R.invites.length, "link for one person", "links for one person") : "none yet";
   const rows = `<div class="list">
     ${runs || !isMajors(g) ? `<button data-act="invite"><span class="lead">${ICONS.friend}<div><div class="name">Invite people</div><div class="muted small">To their inbox, or the group link</div></div></span><span class="chev">›</span></button>` : ""}
     ${roster ? "" : runs && A.signedIn() ? `<button data-act="counts"><span class="lead">${ICONS.table}<div><div class="name">Who counts in the table</div><div class="muted small">${g.membersOnly ? "Members only, each from the date beside them" : "Everyone on the cards"}</div></div></span><span class="chev">›</span></button>`
@@ -1622,8 +1622,8 @@ function membersView(C, fresh = false) {
     if (act === "links") {
       const inv = (R && R.invites) || [];
       const v = await sheet({ title: "Invite links", lead: inv.length ? "" : "No links yet. Invite people makes the group link.",
-        body: `<div class="list">${inv.map(i => i.reusable ? `<div><div><div class="name">Group link</div><div class="muted small">${plural(i.uses || 0, "person", "people")} joined with it · reset it in Settings</div></div></div>`
-          : `<div><div><div class="name">${i.personal ? "Invite to a friend" : "Link for one person"}</div><div class="muted small">works once · expires ${esc(shortDate(String(i.expires).slice(0, 10)))}</div></div><button class="btn small" data-sheet="revoke:${esc(i.id)}">Revoke</button></div>`).join("")}</div>`,
+        body: `<div class="list">${inv.map(i => i.reusable ? `<div><div><div class="name">Group link</div><div class="muted small">${plural(i.uses || 0, "person", "people")} joined with it, reset it in Settings</div></div></div>`
+          : `<div><div><div class="name">${i.personal ? "Invite to a friend" : "Link for one person"}</div><div class="muted small">works once, expires ${esc(shortDate(String(i.expires).slice(0, 10)))}</div></div><button class="btn small" data-sheet="revoke:${esc(i.id)}">Revoke</button></div>`).join("")}</div>`,
         actions: [{ label: "Done", value: "no", kind: "primary" }] });
       if (v && v.startsWith("revoke:")) { try { await F.revokeInvite(gid, v.slice(7)); toast("Link revoked"); again(); } catch (e) { toast(e.message, 5000); } }
       return;

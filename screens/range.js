@@ -64,7 +64,7 @@ const modeOf = (c, e) => R.mode[c.club_id] || (e ? (e.shots ? "shots" : "rough")
 
 const figText = e => {
   const f = e && figureOf(e);
-  return !f ? "–" : `${S.lengthIn(f.carry)}${f.shots ? `<small> · ${plural(f.shots.length, "shot")}</small>` : ""}`;
+  return !f ? "–" : `${S.lengthIn(f.carry)}${f.shots ? ` <small>${plural(f.shots.length, "shot")}</small>` : ""}`;
 };
 const shotsHtml = e => e && e.shots ? e.shots.map((s, i) => `<button type="button" class="pchip rshot num" data-act="shot" data-i="${i}"><span>${S.lengthIn(s[0])}${s[1] ? `<small> / ${S.lengthIn(s[1])}</small>` : ""}</span></button>`).join("")
   : `<span class="muted small">No shots yet</span>`;

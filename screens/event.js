@@ -127,10 +127,10 @@ export function teeSheet(r, c, { matches = [], tap = false, index = false } = {}
     const sides = m && m.squads && P.teams.length ? [...new Set([team(m.squads.A), team(m.squads.B)])].filter(Boolean).join(" v ") : P.teams.length && !match ? [...new Set(mine.map(e => team(e.squad)).filter(Boolean))].join(", ") : "";
     // who leads the match goes in words under the names; the margin alone is the number on the right
     const ahead = m && m.thru && m.leader ? `${m.sides[m.leader].map(firstName).join(" & ")} ${m.result ? "won" : "up"}` : m && m.result ? "halved" : "";
-    const state = [groupState(r, g, slot), ahead].filter(Boolean).join(" · ");
+    const state = [groupState(r, g, slot), ahead].filter(Boolean).join(", ");
     return `<div class="hrow lead evrow">
       ${tap ? `<button class="dblock tblock" data-act="slot" data-g="${g}">` : `<span class="dblock tblock">`}<b class="num">${esc(slot.t || "–")}</b><small>${esc(holeName(c, slot.h))}</small>${tap ? "</button>" : "</span>"}
-      <span class="t"><span class="evnames">${who}</span><span>${esc([`Group ${g}`, sides, state].filter(Boolean).join(" · "))}</span></span>
+      <span class="t"><span class="evnames">${who}</span><span>${esc([`Group ${g}`, sides, state].filter(Boolean).join(", "))}</span></span>
       ${m && m.thru ? `<span class="v">${esc(m.leader ? m.margin : "AS")}</span>` : S.groupIn(r, g) ? `<span class="v ok">✓</span>` : ""}</div>`;
   }).join("")}</div>`;
 }
@@ -140,7 +140,7 @@ export function teamTable(rows) {
   // level teams share a place
   const pos = x => rows.findIndex(y => y.pts === x.pts) + 1;
   return `<div class="ranking">${rows.map((x, i) => `<div class="rankrow ${i === 0 && x.live ? "p1" : ""}"><span class="pos">${pos(x)}</span>
-    <span class="t"><b>${esc(x.name)}</b><small>${esc([`${x.won} won`, `${x.halved} halved`, `${x.lost} lost`, x.live !== x.pts ? `${halfPts(x.live)} as it stands` : ""].filter(Boolean).join(" · "))}</small></span>
+    <span class="t"><b>${esc(x.name)}</b><small>${esc([`${x.won} won`, `${x.halved} halved`, `${x.lost} lost`, x.live !== x.pts ? `${halfPts(x.live)} as it stands` : ""].filter(Boolean).join(", "))}</small></span>
     <span class="v">${halfPts(x.pts)}</span></div>`).join("")}</div>`;
 }
 
@@ -434,7 +434,7 @@ export function event(rid) {
         <div class="name">You have a bye</div><div class="muted small">nobody to play in this round: you go through</div></div></div>`
     : mine ? `<div class="card todaycard"><div><div class="k caps">${r.date === S.today() ? "Today" : esc(fmtDate(r.date))}</div>
         <div class="name">${sl && sl.t ? `You're off at ${esc(sl.t)}` : "You're in"}</div>
-        <div class="muted small">${esc([`group ${g}`, sl ? `from the ${holeName(c, sl.h)}` : "", P.teams[mine.squad - 1] || ""].filter(Boolean).join(" · "))}</div></div>
+        <div class="muted small">${esc([`group ${g}`, sl ? `from the ${holeName(c, sl.h)}` : "", P.teams[mine.squad - 1] || ""].filter(Boolean).join(", "))}</div></div>
         ${!started && String(r.date || "") > S.today() ? "" : `<a class="btn primary" href="${started || r.status === "done" ? `#score/${rid}/${S.holeOf(r)}` : `#players/${rid}/${g}`}">${started ? "Open my card" : "Tee off"}</a>`}</div>`
     : canJoin ? `<button class="btn primary wide" data-act="join">I'm in</button>` : "";
   const teams = P.teams.length && Mo.isMatchFormat(r.format) ? `<h2>${ev ? "Teams on this card" : "Teams"}</h2>${teamTable(Mo.teamPoints(ms, P.teams))}` : "";
@@ -445,20 +445,20 @@ export function event(rid) {
   const field = ps.length ? teeSheet(r, c, { matches: ms, tap: runs && !fixture && (!done || loose), index: !done }) : `<p class="muted">Nobody yet.${runs && !fixture ? " Add players under Add to the field below, or send the invite link." : ""}</p>`;
   const row = (act, title, sub) => `<button class="hrow" data-act="${act}"><span class="t"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="chev">›</span></button>`;
   const run = runs && !done ? `<h2>Run it</h2><div class="rows">
-      ${fixture ? "" : `${row("details", cardWord(r), `${eventLabel(r.format, r)}${Mo.isMatchFormat(r.format) || r.allowance === 100 ? "" : ` · ${r.allowance}%`}`)}
+      ${fixture ? "" : `${row("details", cardWord(r), `${eventLabel(r.format, r)}${Mo.isMatchFormat(r.format) || r.allowance === 100 ? "" : `, ${r.allowance}%`}`)}
       ${row("add", "Add to the field", ev ? "a place in the event, and a seat on its rounds" : "friends, people you played with, guests")}
       ${row("invite", "Invite by link", ev ? "whoever opens it gets a place in the field and a seat here" : lg ? `members of ${lg.name} can also tap I'm in` : "whoever opens it takes a seat")}
-      ${row("times", "Tee times", P.times.length ? `${P.times[0].t || "–"}${P.times.length > 1 ? ` · ${plural(P.times.length, "group")}` : ""}${P.times.length > 1 && P.times.every(x => x.t === P.times[0].t) ? " · shotgun" : ""}` : "not set")}
+      ${row("times", "Tee times", P.times.length ? `${P.times[0].t || "–"}${P.times.length > 1 ? `, ${plural(P.times.length, "group")}` : ""}${P.times.length > 1 && P.times.every(x => x.t === P.times[0].t) ? ", shotgun" : ""}` : "not set")}
       ${Mo.isMatchFormat(r.format) && !(ev && ev.plan && ev.plan.major) ? row("teams", "Teams", P.teams.length ? P.teams.join(" v ") : "none: every match stands alone") : ""}
       ${row("draw", "Draw the groups", "at random; tap a name above to move it")}`}
       ${row("send", "Send the draw", "everyone on the field is told their time, hole and group")}
       ${row("live", "Live board", r.live ? "on: anyone with the link follows it" : "a link for the clubhouse screen and home")}
       ${r.status !== "setup" && !fixture ? row("close", "Close the day", "every card counts as it stands") : ""}
     </div>${fixture ? `<p class="muted small">The field, the groups, the times and the format are the fixture's: change them on ${lg ? esc(lg.name) : "the society"}'s site. The day ends when every group has handed in.</p>` : ""}${r.status === "setup" && !fixture ? `<p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : ""}` : "";
-  const sub = [fmtDate(r.date), courseTitle(c), dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format, r), lg ? lg.name : ""].filter(Boolean).join(" · ");
+  const sub = [fmtDate(r.date), courseTitle(c), dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format, r), lg ? lg.name : ""].filter(Boolean).join(", ");
   const desk = onDesk() && run;
   page(roundName(r), desk ? `<div class="evgrid"><div>${me}${teams}${sheetHead}${field}</div><div>${run}</div></div>` : `${me}${teams}${sheetHead}${field}${run}`,
-    { back: ev ? `#series/${ev.id}` : lg ? `#league/${lg.id}/days` : "#home", sub: ev ? `${ev.name} · ${sub}` : sub, bell: false, wide: !!desk });
+    { back: ev ? `#series/${ev.id}` : lg ? `#league/${lg.id}/days` : "#home", sub: ev ? `${ev.name}, ${sub}` : sub, bell: false, wide: !!desk });
   // `then` is where a line on the event page's Run it that opened this card wants to be once the day is closed
   const doAct = async (act, b = null, then = null) => {
     // these wait on the server: the button says so until the page is drawn again
@@ -518,7 +518,7 @@ export function comingUp() {
 export const settingUp = (leagueId = null) => S.state.events.filter(e => (e.leagueId || null) === leagueId && S.getEvent(e.id) && !S.playedEvent(e) && !S.eventRounds(e.id).length
   && (leagueId || !e.owner || e.owner === S.myAccount())).map(e => {
   const days = (e.plan && e.plan.days) || [];
-  return `<a class="hrow" href="#series/${esc(e.id)}"><span class="t"><b>${esc(e.name)}</b><span>${esc(["being set up", days.length ? fmtDate(days[0].date) : ""].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
+  return `<a class="hrow" href="#series/${esc(e.id)}"><span class="t"><b>${esc(e.name)}</b><span>${esc(["being set up", days.length ? fmtDate(days[0].date) : ""].filter(Boolean).join(", "))}</span></span><span class="chev">›</span></a>`;
 }).join("");
 
 /** One event as a row: the day, the name, and my tee time once there is one. */
@@ -530,5 +530,5 @@ export function eventRow(r) {
   const when = sl && sl.t ? `you're off ${sl.t}` : mine ? "you're in" : placed && !n ? "you have a place; the field is not out yet" : n ? plural(n, "player") : "the field is not out yet";
   const ev = r.eventId && S.getEvent(r.eventId);
   return `<a class="hrow lead" href="${ev ? `#series/${esc(ev.id)}` : `#event/${esc(r.id)}`}"><span class="dblock"><b>${isNaN(t) ? "–" : t.getDate()}</b><small>${isNaN(t) ? "" : monthShort(t)}</small></span>
-    <span class="t"><b>${esc(ev ? ev.name : r.name)}</b><span>${esc([c ? courseTitle(c) : r.course, dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format, r), P.teams.length ? P.teams.join(" v ") : "", when].filter(Boolean).join(" · "))}</span></span><span class="chev">›</span></a>`;
+    <span class="t"><b>${esc(ev ? ev.name : r.name)}</b><span>${esc([c ? courseTitle(c) : r.course, dayIs(r, true) === "Major" ? "Major" : "", eventLabel(r.format, r), P.teams.length ? P.teams.join(" v ") : "", when].filter(Boolean).join(", "))}</span></span><span class="chev">›</span></a>`;
 }

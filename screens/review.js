@@ -15,7 +15,7 @@ import { runsIt } from "./league.js";
 import { formatLabel } from "./home.js";
 import { roundImages } from "../images.js";
 import { statTap, statStep, statLine, seedStats, penAdd } from "./extras.js";
-import { mark, scoreStepper, extrasRows, stepped } from "../pad.js";
+import { mark, scoreStepper, extrasRows, stepped, movePad } from "../pad.js";
 import { dropRound } from "./players.js";
 import { nineName } from "./play.js";
 import { sendTheirRounds, sendable } from "./people.js";
@@ -38,7 +38,7 @@ function changeWho(row) {
 function changeSubject(row, r, c) {
   const parts = String(row.key || "").split("|");
   const nameOf = pid => { const e = [...r.entries, ...r.removed].find(x => x.playerId === pid); return e ? e.name : "somebody"; };
-  if (row.tbl === "scores" || row.tbl === "hole_stats") { const hole = Number(parts[2]); return `${esc(nameOf(parts[1]))} · hole ${Number.isFinite(hole) ? c.first_hole + hole : "?"}`; }
+  if (row.tbl === "scores" || row.tbl === "hole_stats") { const hole = Number(parts[2]); return `${esc(nameOf(parts[1]))}, hole ${Number.isFinite(hole) ? c.first_hole + hole : "?"}`; }
   if (row.tbl === "round_entries") return esc(nameOf(parts[1]));
   return "the round";
 }
@@ -47,7 +47,7 @@ function changeRow(row, r, c) {
   const bits = keys.map(k => `<span class="chg"><i>${esc(FIELD_WORDS[k] || k)}</i> ${esc(showVal(row.before[k]))} → <b>${esc(showVal((row.after || {})[k]))}</b></span>`).join("");
   if (!bits) return "";
   const when = String(row.updated_at || row.at || "").replace("T", " ").slice(0, 16);
-  return `<div class="chgrow"><div class="small">${changeSubject(row, r, c)}</div><div>${bits}</div><div class="muted small">changed by ${changeWho(row)} · ${esc(when)}</div></div>`;
+  return `<div class="chgrow"><div class="small">${changeSubject(row, r, c)}</div><div>${bits}</div><div class="muted small">changed by ${changeWho(row)}, ${esc(when)}</div></div>`;
 }
 async function loadHistory(rid, r, c) {
   const box = document.getElementById("histbody");
@@ -68,7 +68,7 @@ async function loadHistory(rid, r, c) {
 export function nineLine(M, p) {
   const H = halves(M, p);
   if (!H || H.length < 2) return "";
-  return `<div class="nines">${H.map(h => `<span><b>${esc(nineName(h.slug))}</b> ${h.gross === null ? "–" : `${h.gross} ${fmtToPar(h.topar)}`} · ${plural(h.pts, "pt")}</span>`).join("")}</div>`;
+  return `<div class="nines">${H.map(h => `<span><b>${esc(nineName(h.slug))}</b> ${h.gross === null ? "–" : `${h.gross} ${fmtToPar(h.topar)}`}, ${plural(h.pts, "pt")}</span>`).join("")}</div>`;
 }
 
 // ---------------------------------------------------------------- sharing a card: the one sheet behind ⤴
@@ -134,7 +134,7 @@ async function roundMenu(r, c) {
   const handBack = me && seat && seat.accountId === me && r.owner && r.owner !== me && !r.eventId;
   const others = accountsOn(r.entries.map(e => ({ account: e.accountId, name: e.name }))), theirs = !!r.owner && r.owner !== me;
   const v = await sheet({ title: roundName(r), body: `<div class="list">
-      ${scorer && runsCard(r) && !fixtureCard(r) ? `<button data-sheet="details"><span class="lead">${ICONS.edit}<div><div class="name">Name and date</div><div class="muted small">${esc(r.name)} · ${esc(fmtDate(r.date) || "no date")}</div></div></span><span class="chev">›</span></button>` : ""}
+      ${scorer && runsCard(r) && !fixtureCard(r) ? `<button data-sheet="details"><span class="lead">${ICONS.edit}<div><div class="name">Name and date</div><div class="muted small">${esc(r.name)}, ${esc(fmtDate(r.date) || "no date")}</div></div></span><span class="chev">›</span></button>` : ""}
       ${scorer && !lockedCard(r) ? `<button data-sheet="players"><span class="lead">${ICONS.people}<div><div class="name">Players, sides and handicaps</div></div></span><span class="chev">›</span></button>` : ""}
       ${c.unlisted || !scorer ? "" : `<button data-sheet="attach"><span class="lead">${ICONS.trophy}<div><div class="name">Counts for</div><div class="muted small">${lg.length ? esc(lg.map(g => g.name).join(", ")) : "no society"}</div></div></span><span class="chev">›</span></button>`}
       ${Y.enabled() ? `<button data-sheet="history"><span class="lead">${ICONS.inbox}<div><div class="name">What was changed</div><div class="muted small">Every correction, and who made it</div></div></span><span class="chev">›</span></button>` : ""}
@@ -214,8 +214,8 @@ export function review(rid, keep = false) {
   const editor = e => {
     if (ui.expanded !== e.playerId || ui.selHole === null || !edits(e)) return "";
     const i = ui.selHole, par = c.par[i], ei = r.entries.indexOf(e);
-    return `<div class="editor"><div class="edhead">Hole ${c.first_hole + i} · par ${par}${c.unlisted ? "" : ` · SI ${c.stroke_index[i]}`}</div>
-      ${scoreStepper(e, ei, i, par, onPoints(fmt) && !c.unlisted)}${e.role === "team" ? "" : extrasRows(c, e, ei, i, kinds, ui.penAsk === `${e.playerId}|${i}`)}</div>`;
+    return `<div class="editor"><div class="edhead">Hole ${c.first_hole + i}, par ${par}${c.unlisted ? "" : `, SI ${c.stroke_index[i]}`}</div>
+      ${scoreStepper(e, ei, i, par, onPoints(fmt) && !c.unlisted)}${e.role === "team" ? "" : extrasRows(c, e, ei, i, kinds, ui.penAsk === `${e.playerId}|${i}`, ui.fwAsk === `${e.playerId}|${i}`)}</div>`;
   };
   const oldPens = e => (e.penalties || []).length ? `<div class="pens">${e.penalties.map((p, k) => `<span class="pen">+${p.strokes} on hole ${p.hole}${p.reason ? ` (${esc(p.reason)})` : ""}${scorer && setsSeat(r, e) ? ` <button data-act="del-pen" data-pid="${e.playerId}" data-k="${k}" aria-label="remove">×</button>` : ""}</span>`).join("")}</div>` : "";
   // a match card counts holes; its strokes and points are not a round anyone played for
@@ -229,7 +229,7 @@ export function review(rid, keep = false) {
     const num = v => v === null ? "NR" : v;
     // a golfer the board leaves out still has a card to open and correct: gross only, or only the holes when even that cannot be read
     const sub = p.bare ? p.why : [match || p.grossOnly ? "no handicap" : `hcp ${fmtHcp(p.ph)}`, c.unlisted ? "" : p.tee, p.skipped.some(Boolean) ? `from hole ${c.first_hole + p.from_hole - 1}` : "",
-      p.filled.some(Boolean) && !match ? `${plural(p.filled.filter(Boolean).length, "hole")} counted ${NO_SCORE}` : "", p.statline && p.statline.any ? statLine(p.statline) : ""].filter(Boolean).join(" · ");
+      p.filled.some(Boolean) && !match ? `${plural(p.filled.filter(Boolean).length, "hole")} counted ${NO_SCORE}` : "", open && p.statline && p.statline.any ? statLine(p.statline) : ""].filter(Boolean).join(", ");
     const nums = p.bare ? "" : `<span class="trio">${match ? `<span class="v"><b class="num">${holesWon(p)}</b><small>holes won</small></span>`
       : p.grossOnly ? `<span class="v"><b class="num">${num(p.gross)}</b><small>gross only</small></span>`
       : `<span class="v"><b class="num">${num(p.gross)}</b><small>gross${p.topar !== null ? " " + fmtToPar(p.topar) : ""}</small></span><span class="v"><b class="num">${num(p.net)}</b><small>net</small></span><span class="v${onPoints(fmt) ? " acc" : ""}"><b class="num">${p.pts}</b><small>${p.pts === 1 ? "pt" : "pts"}</small></span>`}</span>`;
@@ -264,7 +264,7 @@ export function review(rid, keep = false) {
       ${scorer ? `<a class="btn small" href="#score/${rid}/${noPar[0]}">Fill in</a>` : ""}</div>` : ""}
     ${missing ? `<h2>Not finished</h2>${missing}` : ""}
     ${leftLine(M.left.map(x => twins.has(x.id) ? { ...x, twin: twins.get(x.id) } : x), scorer ? ` <a href="#players/${rid}">Fix the players</a>` : "")}
-    <p class="subline">${esc([fmtDate(r.date), roundPlace(r, c), `${formatLabel(fmt)}${done ? "" : " · as it stands"}`].filter(Boolean).join(" · "))}</p>
+    <p class="subline">${esc([fmtDate(r.date), roundPlace(r, c), `${formatLabel(fmt)}${done ? "" : ", as it stands"}`].filter(Boolean).join(", "))}</p>
     ${match && ranking ? `<div class="ranking">${ranking}</div>` : ""}
     ${grid || (ranking && !match ? `<div class="ranking">${ranking}</div>` : `<p class="muted center">No complete scorecards yet.</p>`)}
     ${order.length ? `<h2>${ICONS.card}Cards</h2><div class="rows cards">${order.map(detail).join("")}</div>` : ""}
@@ -285,13 +285,15 @@ export function review(rid, keep = false) {
     if (!b) return;
     const act = b.dataset.act;
     if (act !== "pen-add" && !(act === "x-inc" && b.dataset.k === "penaltyShots")) ui.penAsk = null;
+    const fwOpen = ui.fwAsk;
+    ui.fwAsk = null;
     const e = r.entries.find(x => x.playerId === (b.dataset.pid || ui.expanded));
     if (act === "share") return shareRound(r);
     if (act === "menu") return roundMenu(r, c);
     if (act === "ask-club") return askSheet({ club: r.name === "Unlisted course" ? "" : r.name });
     if (act === "expand") { ui.expanded = ui.expanded === e.playerId ? null : e.playerId; ui.selHole = null; return review(rid, true); }
     if (!scorer) return;
-    if (["pick", "sel-hole", "inc", "dec", "par", "pickup", "x-inc", "x-dec", "pen-add", "st-fw", "del-pen"].includes(act) && !(e && edits(e))) return;
+    if (["pick", "sel-hole", "inc", "dec", "par", "pickup", "pick-ask", "x-inc", "x-dec", "pen-add", "fw-ask", "st-fw", "del-pen"].includes(act) && !(e && edits(e))) return;
     if (act === "del-pen" && !setsSeat(r, e)) return;
     if (act === "pick") { S.setScore(r, e, Number(b.dataset.h), Number(b.dataset.v)); ui.conflicts[rid] = ui.conflicts[rid].filter(x => !(x.pid === b.dataset.pid && x.hole === Number(b.dataset.h))); return review(rid, true); }
     if (act === "sel-hole") { ui.expanded = e.playerId; ui.selHole = Number(b.dataset.h); return review(rid, true); }
@@ -302,10 +304,15 @@ export function review(rid, keep = false) {
       if (e.role !== "team") seedStats(r, e, i, c, kinds);
       return review(rid, true);
     }
+    if (act === "pick-ask") return review(rid, true);
     if (act === "x-inc" && b.dataset.k === "penaltyShots") { ui.penAsk = `${e.playerId}|${ui.selHole}`; return review(rid, true); }
     if (act === "x-inc" || act === "x-dec") { statStep(r, e, ui.selHole, b.dataset.k, act === "x-inc" ? 1 : -1, c, kinds); return review(rid, true); }
     if (act === "pen-add") { ui.penAsk = null; penAdd(r, e, ui.selHole, b.dataset.v === "water", c, kinds); return review(rid, true); }
-    if (act === "st-fw") { statTap(r, e, ui.selHole, act, b); return review(rid, true); }
+    if (act === "fw-ask" || act === "st-fw") {
+      ui.fwAsk = act === "fw-ask" && !fwOpen ? `${e.playerId}|${ui.selHole}` : null;
+      if (act === "st-fw") statTap(r, e, ui.selHole, act, b);
+      return movePad(() => document.querySelector(".editor .xfw"), () => review(rid, true), act === "st-fw" ? b.dataset.v : null);
+    }
     // a new list, never the old one changed in place: the last synced copy shares it, and the change would not be seen (sync.js)
     if (act === "del-pen") { e.penalties = (e.penalties || []).filter((_, k) => k !== Number(b.dataset.k)); S.saveEntry(r, e); return review(rid, true); }
     if (act === "save-round" || act === "sign-group") {
@@ -360,7 +367,7 @@ export function attach(rid) {
   const mine = new Set(S.leaguesOfRound(rid).map(g => g.id));
   // a society of majors takes its rounds from whoever runs it; a player sees one this round is already in, and cannot change it
   const fixed = g => isMajors(g) && !runsIt(g);
-  const list = S.leagues().filter(g => !fixed(g) || mine.has(g.id)).map(g => `<label><input type="checkbox" data-act="toggle-league" data-gid="${g.id}" ${mine.has(g.id) ? "checked" : ""}${fixed(g) ? " disabled" : ""}> ${esc(g.name)}<span class="muted"> · ${plural(S.leagueRoundIds(g.id).length, "round")}</span></label>`).join("");
+  const list = S.leagues().filter(g => !fixed(g) || mine.has(g.id)).map(g => `<label><input type="checkbox" data-act="toggle-league" data-gid="${g.id}" ${mine.has(g.id) ? "checked" : ""}${fixed(g) ? " disabled" : ""}> ${esc(g.name)}<span class="muted">, ${plural(S.leagueRoundIds(g.id).length, "round")}</span></label>`).join("");
   const backTo = `#review/${rid}`;
   page("Counts for", `
     <p class="muted small">${esc(roundName(r))}: tick the societies this round counts for. Every member sees the table update.</p>

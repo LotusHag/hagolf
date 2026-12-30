@@ -64,7 +64,9 @@ function topicPage(t) {
   // the hardest holes are the stroke-index cut of the same page as holes by par
   if (t === "holes" || t === "hardest") ui.pane.holes = t === "hardest" ? "index" : "par";
   const topic = t === "hardest" ? "holes" : t;
-  page(PAGES[t], `${plainTips(gameBody(game, topic))}
+  // these two pages are one section, so its heading would only say the title again
+  const body = plainTips(gameBody(game, topic));
+  page(PAGES[t], `${["holes", "records"].includes(topic) ? body.replace(/<h2>.*?<\/h2>/s, "") : body}
     ${topic === "shots" && !(p && p.statline.any) ? `<p class="muted small center">Keep putts and fairways on your card and greens, the spread off the tee and your putting appear here. <a href="#me/keep">Choose what you keep ›</a></p>` : ""}
     ${missedLine(game, !p)}`, { back: "#me" });
 }
@@ -102,23 +104,23 @@ function roundsList() {
     const year = r.date && !String(r.date).startsWith(thisYear) ? String(r.date).slice(0, 4) : "";
     const won = M && seat ? matchFor(M, seat, r) : null;
     const val = won ? `<span class="v">${esc(won.margin)}<small class="u"> ${won.word}</small><small class="pl">${esc(won.against)}</small></span>`
-      : !mine ? `<span class="chev">›</span>` : r.format === "stroke" ? `<span class="v">${mine.net ?? "NR"}<small class="u"> NET</small></span>`
-      : `<span class="v">${mine.pts}<small class="u"> PTS</small><small class="pl">${mine.stied ? "T" : ""}${ordinal(mine.splace)} of ${M.field}</small></span>`;
+      : !mine ? `<span class="chev">›</span>` : r.format === "stroke" ? `<span class="v">${mine.net ?? "NR"}<small class="u"> net</small></span>`
+      : `<span class="v">${mine.pts}<small class="u"> pts</small><small class="pl">${mine.stied ? "T" : ""}${ordinal(mine.splace)} of ${M.field}</small></span>`;
     return `<a class="rround hrow lead" href="${resumeHash(r)}">${dayBlock(r.date)}
       <span class="t"><b>${esc(roundClub(r))}${shared.has(r.id) ? ` <i class="tag">shared</i>` : ""}</b>
-        <span>${esc([year, roundLoop(r), formatLabel(r.format), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(" · "))}</span></span>
+        <span>${esc([year, roundLoop(r), formatLabel(r.format), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(", "))}</span></span>
       ${val}</a>`;
   };
   const list = shown.filter(hit);
   // a round of an event that was called off went with the event: it is not this phone's to bring back
   const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
   page("Rounds", `
-    ${open.length ? `<h2>Playing now</h2>${open.map(nowCard).join("")}` : ""}
+    ${open.map(nowCard).join("")}
     <div class="filter mini"><button data-act="rf" data-v="all" class="${f === "all" ? "on" : ""}">All</button><button data-act="rf" data-v="mine" class="${f === "mine" ? "on" : ""}">Mine</button><button data-act="rf" data-v="shared" class="${f === "shared" ? "on" : ""}">Shared</button></div>
     ${finished.length > 6 ? `<input id="q" class="search" placeholder="Search by date, course or player" value="${esc(ui.search || "")}" autocomplete="off">` : ""}
     ${list.length ? `<div class="rows rlist">${list.map(row).join("")}</div>` : (finished.length ? `<p class="muted center small">Nothing here.</p>` : emptyState("golf", "No rounds yet", "Press Play, or scan an old paper card."))}
     ${gone.length ? `<h2>Recently deleted</h2>
-    <div class="list">${gone.map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="restore" data-rid="${r.id}">Restore</button></div>`).join("")}</div>` : ""}`,
+    <div class="list">${gone.map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))}, ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="restore" data-rid="${r.id}">Restore</button></div>`).join("")}</div>` : ""}`,
     { back: "#me", actions: `<a class="iconbtn" href="#scan" aria-label="Scan a paper card">${ICONS.camera}</a>` });
   const qEl = document.getElementById("q");
   if (qEl) qEl.addEventListener("input", () => { ui.search = qEl.value; const y = scrollPos(); roundsList(); scrollAt(y); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
@@ -154,7 +156,7 @@ export function bagPage() {
     <button class="btn wide" data-act="add">+ Add a club</button>
     ${sessions.length ? `<h2>Range sessions</h2><div class="list">${sessions.map(x => {
       const n = S.rangeEntries(x.session_id).length;
-      return `<a href="#range/${esc(x.session_id)}"><div><div class="name">${esc([shortDate(x.date), x.place].filter(Boolean).join(" · "))}</div>${x.conditions.length ? `<div class="muted small">${esc(condWords(x.conditions))}</div>` : ""}</div>
+      return `<a href="#range/${esc(x.session_id)}"><div><div class="name">${esc([shortDate(x.date), x.place].filter(Boolean).join(", "))}</div>${x.conditions.length ? `<div class="muted small">${esc(condWords(x.conditions))}</div>` : ""}</div>
         <span class="muted small">${plural(n, "club")}</span></a>`;
     }).join("")}</div>` : ""}
     ${retired.length ? `<h2>Retired</h2><div class="list">${retired.map(c => `<a href="#club/${esc(c.club_id)}"><div><div class="name">${esc(fullName(c))}</div>
@@ -172,7 +174,7 @@ export function bagPage() {
   });
 }
 
-const fullName = c => c.name ? `${c.club} · ${c.name}` : c.club;
+const fullName = c => c.name ? `${c.club}, ${c.name}` : c.club;
 /** "Mar 2025 – Nov 2026": from its first session to the day it left the bag. */
 function bagDates(c) {
   const first = S.learned().clubs.get(c.club_id)?.first;
@@ -243,11 +245,11 @@ export function clubPage(id) {
     return `<a href="#range/${esc(p.session)}" class="${p.counts ? "" : "faded"}"><div><div class="name">${esc(shortDate(p.date))}</div>${s && s.conditions.length ? `<div class="muted small">${esc(condWords(s.conditions))}</div>` : ""}</div>
       <span class="num bagnum">${S.lengthIn(p.carry)}<small> ${p.shots ? plural(p.shots, "shot") : "roughly"}</small></span></a>`; };
   const facts = [k.from === "sessions" ? plural(x.sessions, "session") : k.from === "fresh" ? `Fresh from ${shortDate(c.fresh_from)}: no session since` : "As typed: no sessions yet",
-    x.shots ? plural(x.shots, "shot") : ""].filter(Boolean).join(" · ");
+    x.shots ? plural(x.shots, "shot") : ""].filter(Boolean).join(", ");
   page(c.club, `
     ${c.name ? `<p class="muted center">${esc(c.name)}</p>` : ""}
     <div class="clubfig"><b class="num">${k.carry ? S.lengthIn(k.carry) : "–"}<small> ${u} carry</small></b>${x.spread ? `<b class="num">± ${S.lengthIn(x.spread)}<small> ${u}</small></b>` : ""}</div>
-    <p class="muted small center">${esc(facts)}${c.retired ? ` · retired ${esc(shortDate(c.retired))}` : ""}</p>
+    <p class="muted small center">${esc(facts)}${c.retired ? `, retired ${esc(shortDate(c.retired))}` : ""}</p>
     ${x.points.length > 1 ? `<h2>Carry over time</h2>${carryChart(c, x)}` : ""}
     ${rows.length ? `<h2>Sessions</h2><div class="list bag">${rows.map((p, i) => `${i === cut && i > 0 ? `<div class="freshline muted small">Fresh from ${esc(shortDate(c.fresh_from))}</div>` : ""}${sessionRow(p)}`).join("")}</div>` : ""}
     <button class="btn wide" data-act="edit">Edit</button>
@@ -286,7 +288,7 @@ function carryChart(c, x) {
   const px = d => L + (d1 === d0 ? (W - L - R) / 2 : ((day(d) - d0) / (d1 - d0)) * (W - L - R));
   const py = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const u = S.units();
-  const dots = x.points.map(p => `<circle class="tdot${p.ticked ? " hollow" : ""}${p.counts ? "" : " faded"}" cx="${px(p.date).toFixed(1)}" cy="${py(p.carry).toFixed(1)}" r="3"><title>${esc(`${shortDate(p.date)} · ${S.lengthIn(p.carry)} ${u}`)}</title></circle>`).join("");
+  const dots = x.points.map(p => `<circle class="tdot${p.ticked ? " hollow" : ""}${p.counts ? "" : " faded"}" cx="${px(p.date).toFixed(1)}" cy="${py(p.carry).toFixed(1)}" r="3"><title>${esc(`${shortDate(p.date)}, ${S.lengthIn(p.carry)} ${u}`)}</title></circle>`).join("");
   const line = x.line.map((p, i) => `${i ? "L" : "M"}${px(p.date).toFixed(1)},${py(p.carry).toFixed(1)}`).join(" ");
   const flags = marks.map(m => `<line class="tmark" x1="${px(m.date).toFixed(1)}" x2="${px(m.date).toFixed(1)}" y1="${T - 4}" y2="${H - B}"></line><text class="tmarktext" x="${(px(m.date) + 3).toFixed(1)}" y="${T - 4}">${m.label}</text>`).join("");
   const span = [...x.points.map(p => p.date), ...marks.map(m => m.date)].sort(), first = span[0], last = span[span.length - 1];

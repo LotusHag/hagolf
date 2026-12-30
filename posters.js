@@ -84,9 +84,9 @@ function run(ax, x, y, parts, size) {
 /** A second line of small figures, label then value: "hcp 19  ·  gross 94". */
 const dPairs = fn => (ax, c, y, r) => {
   const T = ax.fig.T, pairs = fn(r);
-  const flat = pairs.map(([l, v]) => `${l} ${v}`).join("  ·  ");
+  const flat = pairs.map(([l, v]) => `${l} ${v}`).join(", ");
   const size = ax.fig.fitOne(flat, Math.abs(ax.DX(c.x1 - c.x0)), PH.sub, PH.subMin);
-  run(ax, c.x0, y, pairs.flatMap(([l, v], i) => [[`${i ? "  ·  " : ""}${l ? `${l} ` : ""}`, T.INK_3], [String(v), T.INK_2]]), size);
+  run(ax, c.x0, y, pairs.flatMap(([l, v], i) => [[`${i ? ", " : ""}${l ? `${l} ` : ""}`, T.INK_3], [String(v), T.INK_2]]), size);
 };
 
 /** What a second-line chart means, set over the column heads: a colour key, or a line of text from the right. */
@@ -508,7 +508,7 @@ export function holesPoster(M, T) {
     let ax = panel(0);
     for (const h of holes) {
       ax.text(h.hole, 0.7, h.label, { size: 22, family: "display", color: T.INK, ha: "center", va: "center" });
-      ax.text(h.hole, 0.3, M.course.unlisted ? `par ${h.par}` : `par ${h.par}  ·  SI ${h.si}`, { size: 9, color: T.INK_2, ha: "center", va: "center" });
+      ax.text(h.hole, 0.3, M.course.unlisted ? `par ${h.par}` : `par ${h.par}, SI ${h.si}`, { size: 9, color: T.INK_2, ha: "center", va: "center" });
       if (h.metres) ax.text(h.hole, 0.12, `${h.metres} m`, { size: 8.5, color: T.INK_3, ha: "center", va: "center" });
     }
     ax.line(xlim[0], 0, xlim[1], 0, T.LINE, 0.8);
@@ -664,7 +664,7 @@ export function standingsPoster(S, group, T, kind = "stableford") {
   const rounds = S.rounds || [];
   const dates = rounds.map(r => r.date).filter(Boolean).sort();
   const span = dateSpan(dates);
-  const sub = [`${rounds.length} ${kind === "majors" ? "major" : "day"}${rounds.length === 1 ? "" : "s"}`, span].filter(Boolean).join("  ·  ");
+  const sub = [`${rounds.length} ${kind === "majors" ? "major" : "day"}${rounds.length === 1 ? "" : "s"}`, span].filter(Boolean).join(", ");
   const pos = col("Pos", 0.15, 0.95, (ax, c, y, r) => posChip(ax, cx(c), y, r.place, 0.8, 12));
   const num = (title, x0, x1, fn) => col(title, x0, x1, dVal(fn, 12, (r, T) => T.INK_2));
   const players = `${rows.length} player${rows.length === 1 ? "" : "s"}`;

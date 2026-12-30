@@ -12,7 +12,7 @@ export function statLine(x) {
   if (x.sand && x.sand.holes >= 3) bits.push(`${x.sand.saved}/${x.sand.holes} sand`);
   if (x.penalty) bits.push(plural(x.penalty.total, "penalty shot"));
   if (x.water && x.water.total) bits.push(`${x.water.total} in the water`);
-  return bits.join(" · ");
+  return bits.join(", ");
 }
 
 export function sgWords(sg, them) {
@@ -76,7 +76,7 @@ export function seedStats(r, e, h, c, kinds) {
   if (Object.keys(patch).length) S.setStat(r, e, h, patch);
 }
 
-// The fairway is a side rather than a count. A second tap on a side is back to the middle, on the middle it is not kept.
+// The fairway is a side rather than a count, picked on its pad.
 export function statTap(r, e, h, act, b) {
   const v = e.stats[h] || {};
   if (act === "st-putt") {
@@ -84,7 +84,7 @@ export function statTap(r, e, h, act, b) {
     if (want === 4) return S.setStat(r, e, h, { putts: cur !== null && cur >= 4 ? (cur >= 9 ? null : cur + 1) : 4 });
     return S.setStat(r, e, h, { putts: cur === want ? null : want });
   }
-  if (act === "st-fw") { const want = b.dataset.v; return S.setStat(r, e, h, { fairway: v.fairway !== want ? want : want === "hit" ? null : "hit" }); }
+  if (act === "st-fw") return S.setStat(r, e, h, { fairway: b.dataset.v });
   const k = b.dataset.k;
   if (k === "penaltyShots") { const n = v.penaltyShots ?? 0; return S.setStat(r, e, h, { penaltyShots: n >= 3 ? null : n + 1 }); }
   if (k === "bunker") return S.setStat(r, e, h, { bunker: v.bunker ? null : true });

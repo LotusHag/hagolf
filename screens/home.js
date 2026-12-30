@@ -106,12 +106,12 @@ export function liveLine(r) {
   const v = x => x.main.replace(/ (match pts?|pts?|net)$/, "");
   // a golfer who has not started has no place yet
   const on = L ? L.rows.filter(x => x.place) : [];
-  return on.length && L.through ? `<div class="live">through ${L.through} · ${on.slice(0, 3).map(x => `${x.tied ? "T" : ""}${x.place}. ${esc(firstName(x.name))}${x.twin ? ` (${x.twin})` : ""} <b>${v(x)}</b>`).join(" · ")}</div>` : "";
+  return on.length && L.through ? `<div class="live">${on.slice(0, 3).map(x => `${esc(firstName(x.name))}${x.twin ? ` (${x.twin})` : ""} <b>${v(x)}</b>`).join(", ")}</div>` : "";
 }
 
 /** A round in progress as a card. */
-export const nowCard = r => `<a class="now" href="${resumeHash(r)}"><div class="k">${r.status === "scoring" ? "Playing now" : "Being set up"} · ${esc(formatLabel(r.format))}</div><div class="name">${esc(roundName(r))}</div>
-    <div class="small" style="opacity:.85">${esc([roundPlace(r, courseBy(r.course)), roundStatus(r)].filter(Boolean).join(" · "))}</div>${liveLine(r)}<span class="cta">${r.status === "scoring" ? "Continue scoring ›" : "Add players ›"}</span></a>`;
+export const nowCard = r => `<a class="now" href="${resumeHash(r)}"><div class="k">${r.status === "scoring" ? "Playing now" : "Being set up"}, ${esc(formatLabel(r.format))}</div><div class="name">${esc(roundName(r))}</div>
+    <div class="small" style="opacity:.85">${esc([roundPlace(r, courseBy(r.course)), roundStatus(r)].filter(Boolean).join(", "))}</div>${liveLine(r)}<span class="cta">${r.status === "scoring" ? "Continue scoring" : "Add players"}</span></a>`;
 
 /** A date as the day over the month, the way a diary prints it. */
 export const dayBlock = d => {
@@ -134,7 +134,7 @@ function glance() {
       if (row) bits.push(`${g.name} ${ordinal(row.place)}`);
     } catch (e) { /* a society with nothing in it yet */ }
   }
-  return bits.length ? `<a class="glance" href="#me">${esc(bits.join(" · "))} ›</a>` : "";
+  return bits.length ? `<a class="glance" href="#me">${esc(bits.join(", "))} ›</a>` : "";
 }
 
 /** Today's day cards in my societies, which I can come onto with one tap. */
@@ -224,7 +224,7 @@ export function home() {
   if (A.signedIn() && S.state.settings.legalSeen !== LEGAL_CHANGED) banners.push(`<div class="banner accent">The terms and the privacy policy changed on ${LEGAL_CHANGED}. <div class="btnrow"><a class="btn small" href="#legal/terms">Terms</a><a class="btn small" href="#legal/privacy">Privacy</a><button class="btn small" data-act="legal-ok">Got it</button></div></div>`);
   const cur = open[0];
   const hero = cur
-    ? `<a class="playbtn cont" href="${resumeHash(cur)}"><span class="pk">${esc(formatLabel(cur.format))} · ${esc(roundName(cur))}</span><b>${cur.status === "scoring" ? `Continue · hole ${Math.min(S.holeOf(cur) + 1, (courseBy(cur.course) || {}).n || 18)}` : "Continue"}</b>${liveLine(cur)}</a>
+    ? `<a class="playbtn cont" href="${resumeHash(cur)}"><span class="pk">${esc(formatLabel(cur.format))}, ${esc(roundName(cur))}</span><b>${cur.status === "scoring" ? `Continue hole ${Math.min(S.holeOf(cur) + 1, (courseBy(cur.course) || {}).n || 18)}` : "Continue"}</b>${liveLine(cur)}</a>
        <button class="btn wide" data-act="play">${ICONS.plus} Start another round</button>`
     : `<button class="playbtn" data-act="play"><b>Play</b><span class="pk">Stroke play, Stableford, match play or scramble</span></button>`;
   const others = open.slice(1);
@@ -233,11 +233,11 @@ export function home() {
   const waiting = [
     ...places.map(n => { const p = n.payload || {}, [eid, spot] = String(n.ref).split("|");
       return n.kind === "event_spot"
-        ? `<div class="hrow"><span class="t"><b>${esc(p.event || "An event")}</b><span>${esc(["a place for you", p.by ? `from ${p.by}` : ""].filter(Boolean).join(" · "))}</span></span>${twoButtons("place", "noplace", `${eid}|${spot}`, ["Accept", "No"])}</div>`
+        ? `<div class="hrow"><span class="t"><b>${esc(p.event || "An event")}</b><span>${esc(["a place for you", p.by ? `from ${p.by}` : ""].filter(Boolean).join(", "))}</span></span>${twoButtons("place", "noplace", `${eid}|${spot}`, ["Accept", "No"])}</div>`
         : `<a class="hrow" href="#series/${esc(eid)}" data-act="seen" data-key="${esc(N.keyOf(n))}"><span class="t"><b>You're in ${esc(p.event || "an event")}</b><span>see the rounds and the field</span></span><span class="chev">›</span></a>`; }),
     ...ask.map(n => noteLine(n)),
     ...wants.map(p => `<div class="hrow"><span class="t"><b>${esc(p.name)}</b><span>wants to be your friend</span></span>${twoButtons("accept", "decline", p.id, ["Accept", "No"])}</div>`),
-    ...maybe.map(x => `<div class="hrow"><span class="t"><b>Is this you? ${esc(x.name)}</b><span>${esc([`${plural(x.cards.filter(c => !c.taken).length, "card")}${x.by ? ` kept by ${x.by}` : ""}`, BECAUSE[x.why[0]]].filter(Boolean).join(" · "))}</span></span>${twoButtons("maybe", "notme", x.golfer, ["Look", "Not me"])}</div>`),
+    ...maybe.map(x => `<div class="hrow"><span class="t"><b>Is this you? ${esc(x.name)}</b><span>${esc([`${plural(x.cards.filter(c => !c.taken).length, "card")}${x.by ? ` kept by ${x.by}` : ""}`, BECAUSE[x.why[0]]].filter(Boolean).join(", "))}</span></span>${twoButtons("maybe", "notme", x.golfer, ["Look", "Not me"])}</div>`),
     ...offers.map(o => `<div class="hrow"><span class="t"><b>Add ${esc(firstName(o.name))} as a friend?</b><span>you played together ${esc(shortDate(o.date))}</span></span>${twoButtons("befriend", "nofriend", o.id)}</div>`),
   ];
   const setup = settingUp();
@@ -245,14 +245,14 @@ export function home() {
     ${banners.join("")}
     <section class="playhero">${hero}${glance()}</section>
     ${events.length || setup ? panel("flag", "Coming up", `<div class="rows">${setup}${events.map(eventRow).join("")}<button class="hrow more" data-act="new-event"><span class="t"><b>New event</b><span>A day for a group: the field, tee times, the draw and a live board</span></span></button></div>`) : ""}
-    ${others.length ? panel("play", "Also on the go", `<div class="rows">${others.map(r => `<a class="hrow" href="${resumeHash(r)}"><span class="t"><b>${esc(roundName(r))}</b><span>${esc(formatLabel(r.format))} · ${esc(roundStatus(r))}</span></span><span class="chev">›</span></a>`).join("")}</div>`) : ""}
+    ${others.length ? panel("play", "Also on the go", `<div class="rows">${others.map(r => `<a class="hrow" href="${resumeHash(r)}"><span class="t"><b>${esc(roundName(r))}</b><span>${esc(formatLabel(r.format))}, ${esc(roundStatus(r))}</span></span><span class="chev">›</span></a>`).join("")}</div>`) : ""}
     ${waiting.length ? panel("friend", "Waiting on you", `<div class="rows">${waiting.join("")}</div>`) : ""}
     ${days.length ? panel("leagues", "Today in your society", `<div class="rows">${days.map(r => {
       const g = S.getLeague(r.leagueId), seated = !!S.mySeat(r);
-      return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc([courseTitle(courseBy(r.course) || { name: r.course }), dayIs(r), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(" · "))}</span></span>
+      return `<div class="hrow lead">${leagueBadge(g)}<span class="t"><b>${esc(g ? g.name : r.name)}</b><span>${esc([courseTitle(courseBy(r.course) || { name: r.course }), dayIs(r), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(", "))}</span></span>
         ${seated ? `<a class="btn small" href="${resumeHash(r)}">Open</a>` : `<button class="btn small primary" data-act="dayjoin" data-rid="${esc(r.id)}">I'm playing</button>`}</div>`;
     }).join("")}</div>`) : ""}
-    <p class="center quietlinks">${!rounds.length && !events.length && !days.length && !waiting.length ? `Played with someone on Hagolf? Ask them for the card's link.<br>` : ""}<button class="linkish" data-act="have-link">Have a link or a code?</button>${events.length || setup ? "" : ` · <button class="linkish" data-act="new-event">New event</button>`}${atDoor() ? ` · <a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,
+    <p class="center quietlinks">${!rounds.length && !events.length && !days.length && !waiting.length ? `Played with someone on Hagolf? Ask them for the card's link.<br>` : ""}<button class="linkish" data-act="have-link">Have a link or a code?</button>${events.length || setup ? "" : `<br><button class="linkish" data-act="new-event">New event</button>`}${atDoor() ? `<br><a href="#get">Put Hagolf on this phone</a>` : ""}</p>`,
     { back: "", tabs: "home", brand: "center" });
   if (ui.playSheet) { ui.playSheet = false; formatSheet(); }
   bind(async ev => {

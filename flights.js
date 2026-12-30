@@ -58,7 +58,7 @@ export function takenOut(e, seat) {
 /** What a flight's board is called: a board that adds on earlier rounds is the event's overall one, not its last round's. */
 export function boardTitle(P, f) {
   if (!carried(P, f).length) return flightTitle(P, f);
-  return flightsIn(P, f.round).length > 1 ? `Overall · ${f.name}` : "Overall";
+  return flightsIn(P, f.round).length > 1 ? `Overall, ${f.name}` : "Overall";
 }
 
 /** A board on match points: match play in groups, or a site Major's scramble, every team against every other (Rule M2.15). */
@@ -415,10 +415,10 @@ export function flightState(e, f, P = planOf(e)) {
     return E.ready ? `${E.seeds.length} through, to be seated${noIndex(E.left)}` : E.tie ? `a tie at the cut in ${E.waiting}` : `after ${E.waiting}`;
   }
   if (isMatch(f)) {
-    const o = outcomes(e, f, P), ms = o.matches, place = o.unplaced.length ? ` · ${o.unplaced.length} to place` : "";
+    const o = outcomes(e, f, P), ms = o.matches, place = o.unplaced.length ? `, ${o.unplaced.length} to place` : "";
     if (ms.length === 1 && ms[0].thru) return (ms[0].result ? (ms[0].leader ? ms[0].result : o.winners.length ? `${o.winners.map(x => x.name).join(" & ")} won the play-off` : "Halved") : ms[0].status) + place;
     const done = ms.filter(m => m.result).length;
-    return (ms.length ? `${ms.length} ${ms.length === 1 ? "match" : "matches"}${done ? ` · ${done} decided` : ""}` : seated(n)) + place;
+    return (ms.length ? `${ms.length} ${ms.length === 1 ? "match" : "matches"}${done ? `, ${done} decided` : ""}` : seated(n)) + place;
   }
   const rows = standing(e, f, P), top = rows[0];
   if (!top || !top.holes) return seated(n);

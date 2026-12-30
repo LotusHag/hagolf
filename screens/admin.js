@@ -37,8 +37,8 @@ const DESKS = {
   async requests(pane) {
     const { requests } = await A.api("/admin/requests");
     pane.innerHTML = requests.length ? requests.map(r => `<div class="card ${r.status === "open" ? "" : "muted"}">
-        <div class="name">${esc(r.club)} <span class="muted small">· ${r.kind === "update" ? `a change${r.course ? ` to ${esc(r.course)}` : ""}` : "to add"}${r.town ? ` · ${esc(r.town)}` : ""} · ${STATUS[r.status]}</span></div>
-        <div class="muted small">${esc(r.name || "A golfer")}${r.email ? ` · <a href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : ""} · ${esc(fmtDate(r.created.slice(0, 10)))}</div>
+        <div class="name">${esc(r.club)} <span class="muted small">${r.kind === "update" ? `a change${r.course ? ` to ${esc(r.course)}` : ""}` : "to add"}${r.town ? `, ${esc(r.town)}` : ""}, ${STATUS[r.status]}</span></div>
+        <div class="muted small">${esc(r.name || "A golfer")}${r.email ? `, <a href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : ""}, ${esc(fmtDate(r.created.slice(0, 10)))}</div>
         ${r.message ? `<p class="small" style="white-space:pre-wrap">${esc(r.message)}</p>` : ""}
         <form data-id="${esc(r.id)}"><label>Reply <span class="muted">(the golfer reads it under Updates)</span><textarea name="reply" rows="2" maxlength="2000">${esc(r.reply || "")}</textarea></label>
           <div class="btnrow"><button class="btn small primary" data-status="done">Done</button><button class="btn small" data-status="declined">Decline</button><button class="btn small" data-status="">Send the reply</button></div></form></div>`).join("")
@@ -57,12 +57,12 @@ const DESKS = {
   async reports(pane) {
     const { reports } = await A.api("/admin/reports");
     const KIND = { person: "a person", society: "a society", card: "a card" };
-    const mail = (name, email) => `${esc(name || "No name")}${email ? ` · <a href="mailto:${esc(email)}">${esc(email)}</a>` : ""}`;
+    const mail = (name, email) => `${esc(name || "No name")}${email ? `, <a href="mailto:${esc(email)}">${esc(email)}</a>` : ""}`;
     pane.innerHTML = reports.length ? reports.map(r => `<div class="card ${r.status === "open" ? "" : "muted"}">
-        <div class="name">${r.kind === "society" && r.now ? `${leagueBadge(r.now)} ` : ""}${esc(r.shown || "No name")} <span class="muted small">· ${KIND[r.kind]} · ${STATUS[r.status]}</span></div>
+        <div class="name">${r.kind === "society" && r.now ? `${leagueBadge(r.now)} ` : ""}${esc(r.shown || "No name")} <span class="muted small">${KIND[r.kind]}, ${STATUS[r.status]}</span></div>
         <div class="small">${esc(REASONS[r.reason] || r.reason)}</div>
         ${r.note ? `<p class="small" style="white-space:pre-wrap">${esc(r.note)}</p>` : ""}
-        <div class="muted small">${!r.now ? "Gone since" : r.kind === "person" ? `Now ${mail(r.now.name, r.now.email)}` : `${r.now.name === r.shown ? "" : `Now ${esc(r.now.name)} · `}${r.now.date ? `${esc(fmtDate(r.now.date))} · ` : ""}run by ${mail(r.now.owner, r.now.email)}`}</div>
+        <div class="muted small">${!r.now ? "Gone since" : r.kind === "person" ? `Now ${mail(r.now.name, r.now.email)}` : `${r.now.name === r.shown ? "" : `Now ${esc(r.now.name)}, `}${r.now.date ? `${esc(fmtDate(r.now.date))}, ` : ""}run by ${mail(r.now.owner, r.now.email)}`}</div>
         ${r.now && r.now.names && r.now.names.length ? `<div class="muted small">On it: ${esc(r.now.names.join(", "))}</div>` : ""}
         <div class="muted small">Reported ${esc(fmtDate(r.updated.slice(0, 10)))} by ${r.by_name || r.by_email ? mail(r.by_name, r.by_email) : "somebody whose account is gone"}</div>
         <div class="btnrow">${r.status === "open" ? `<button class="btn small primary" data-id="${esc(r.id)}" data-status="done">Done</button><button class="btn small" data-id="${esc(r.id)}" data-status="declined">Decline</button>${r.kind === "person" && r.now && r.now.name ? `<button class="btn small danger" data-id="${esc(r.id)}" data-status="reset" data-name="${esc(r.now.name)}">Take the name off</button>` : ""}` : `<button class="btn small" data-id="${esc(r.id)}" data-status="open">Open again</button>`}</div></div>`).join("")
@@ -86,13 +86,13 @@ const DESKS = {
       found.innerHTML = `<p class="muted small">Looking…</p>`;
       try {
         const { accounts, societies } = await A.api(`/admin/lookup?q=${encodeURIComponent(ui.adminQ)}`);
-        const who = m => `${esc(m.name || "No name")} · <a href="mailto:${esc(m.email)}">${esc(m.email)}</a>`;
+        const who = m => `${esc(m.name || "No name")}, <a href="mailto:${esc(m.email)}">${esc(m.email)}</a>`;
         found.innerHTML = `${sect("Accounts")}${accounts.length ? accounts.map(a => `<div class="card"><div class="name">${esc(a.name || "No name yet")}</div>
-            <div class="muted small"><a href="mailto:${esc(a.email)}">${esc(a.email)}</a> · since ${esc(fmtDate(a.created.slice(0, 10)))}${a.last_seen ? ` · last seen ${esc(ago(a.last_seen))}` : ""}</div>
-            <div class="small">${plural(a.rounds, "round")} · signs in with ${esc(a.signins.join(", ") || "nothing")}</div>
+            <div class="muted small"><a href="mailto:${esc(a.email)}">${esc(a.email)}</a>, since ${esc(fmtDate(a.created.slice(0, 10)))}${a.last_seen ? `, last seen ${esc(ago(a.last_seen))}` : ""}</div>
+            <div class="small">${plural(a.rounds, "round")}, signs in with ${esc(a.signins.join(", ") || "nothing")}</div>
             ${a.societies.length ? `<div class="small">${a.societies.map(s => `${esc(s.name)} (${esc(s.role)})`).join(", ")}</div>` : ""}</div>`).join("") : `<p class="muted small">Nobody.</p>`}
           ${sect("Societies")}${societies.length ? societies.map(s => `<div class="card"><div class="name">${esc(s.name)}</div>
-            <div class="muted small">${plural(s.members, "member")}${s.owner ? ` · run by ${who(s.owner)}` : ""}</div>
+            <div class="muted small">${plural(s.members, "member")}${s.owner ? `, run by ${who(s.owner)}` : ""}</div>
             ${s.organisers.length ? `<div class="small">Organisers: ${s.organisers.map(who).join("; ")}</div>` : ""}</div>`).join("") : `<p class="muted small">None.</p>`}`;
       } catch (e) { found.innerHTML = `<div class="banner warn">${esc(e.message)}</div>`; }
     };
@@ -112,9 +112,9 @@ const DESKS = {
   async partners(pane) {
     const { partners: list } = await A.api("/admin/partners");
     const contracts = (ui.adminContracts || (ui.adminContracts = await A.api("/admin/contracts"))).contracts;
-    const tierSel = (name, sel) => `<select name="${name}">${contracts.map(k => `<option value="${k.key}" ${k.key === sel ? "selected" : ""}>${esc(k.name)} · ${k.seats} seats</option>`).join("")}</select>`;
+    const tierSel = (name, sel) => `<select name="${name}">${contracts.map(k => `<option value="${k.key}" ${k.key === sel ? "selected" : ""}>${esc(k.name)}, ${k.seats} seats</option>`).join("")}</select>`;
     pane.innerHTML = `${list.length ? `<div class="dtable"><table><thead><tr><th>Partner</th><th>Kind</th><th>Contract</th><th class="n">Seats</th><th>Until</th><th>Owner</th><th></th></tr></thead><tbody>
-      ${list.map(p => `<tr><td><a href="#partner/${esc(p.id)}">${esc(p.name)}</a>${p.plan ? `<br><span class="muted small">${esc(p.plan)}</span>` : ""}</td><td>${esc(KIND_WORD[p.kind] || p.kind)}</td><td>${esc(p.tier)}${p.live ? "" : " · <b>ended</b>"}</td>
+      ${list.map(p => `<tr><td><a href="#partner/${esc(p.id)}">${esc(p.name)}</a>${p.plan ? `<br><span class="muted small">${esc(p.plan)}</span>` : ""}</td><td>${esc(KIND_WORD[p.kind] || p.kind)}</td><td>${esc(p.tier)}${p.live ? "" : ", <b>ended</b>"}</td>
         <td class="n">${p.used} of ${p.seats}</td><td>${p.expires ? esc(fmtDate(p.expires)) : ""}</td><td>${esc(p.owner || "")}</td><td><button class="btn small" data-act="plan" data-id="${esc(p.id)}">Contract</button></td></tr>`).join("")}</tbody></table></div>`
       : `<p class="muted small">No partners yet.</p>`}
       ${sect("A new partner")}<div class="card"><form id="newp"><div class="two"><label style="margin-top:0">Name<input name="name" required maxlength="80"></label>
@@ -148,8 +148,8 @@ const DESKS = {
 
   async enquiries(pane) {
     const { enquiries } = await A.api("/admin/enquiries");
-    pane.innerHTML = enquiries.length ? enquiries.map(e => `<div class="card ${e.handled ? "muted" : ""}"><div class="row"><div><div class="name">${esc(e.org)} <span class="muted small">· ${e.kind === "course" ? "golf course" : "company"}${e.tier ? ` · ${esc(e.tier)}` : ""}${e.size ? ` · ${esc(e.size)}` : ""}</span></div>
-        <div class="muted small">${esc(e.name)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a>${e.phone ? ` · ${esc(e.phone)}` : ""} · ${esc(fmtDate(e.created.slice(0, 10)))}</div></div>
+    pane.innerHTML = enquiries.length ? enquiries.map(e => `<div class="card ${e.handled ? "muted" : ""}"><div class="row"><div><div class="name">${esc(e.org)} <span class="muted small">${e.kind === "course" ? "golf course" : "company"}${e.tier ? `, ${esc(e.tier)}` : ""}${e.size ? `, ${esc(e.size)}` : ""}</span></div>
+        <div class="muted small">${esc(e.name)}, <a href="mailto:${esc(e.email)}">${esc(e.email)}</a>${e.phone ? `, ${esc(e.phone)}` : ""}, ${esc(fmtDate(e.created.slice(0, 10)))}</div></div>
         <label class="switch"><span>Handled</span><input type="checkbox" data-id="${esc(e.id)}" ${e.handled ? "checked" : ""}></label></div>${e.message ? `<p class="small" style="white-space:pre-wrap">${esc(e.message)}</p>` : ""}</div>`).join("")
       : `<p class="muted center" style="margin:30px 0">Nothing from the site yet.</p>`;
     pane.querySelectorAll("input[data-id]").forEach(i => i.addEventListener("change", async () => {
@@ -162,12 +162,12 @@ const DESKS = {
 function thisPhone() {
   const cfg = Y.config() || { url: "", anonKey: "", label: "" };
   const st = Y.sync;
-  const status = st.status === "off" ? "Not connected" : st.status === "error" ? `Problem: ${st.error}` : st.status === "syncing" ? "Syncing…" : `Synced with ${cfg.label || "the backend"}${st.lastPull ? " · last check " + new Date(st.lastPull).toTimeString().slice(0, 5) : ""}`;
+  const status = st.status === "off" ? "Not connected" : st.status === "error" ? `Problem: ${st.error}` : st.status === "syncing" ? "Syncing…" : `Synced with ${cfg.label || "the backend"}${st.lastPull ? ", last check " + new Date(st.lastPull).toTimeString().slice(0, 5) : ""}`;
   const done = S.rounds().filter(r => r.status === "done");
   // seen here: Home and the score pad stop saying so
   S.seeRefusals();
   page("Admin", `${Y.config() && A.signedIn() ? tabRow("phone") : ""}
-    <div class="card"><div class="row"><div><div class="name">${esc(status)}</div><div class="muted small">${S.players().length} players · ${S.rounds().length} rounds · ${S.leagues().length} societies on this phone</div></div><button class="btn small" data-act="sync-now">Sync now</button></div>
+    <div class="card"><div class="row"><div><div class="name">${esc(status)}</div><div class="muted small">${S.players().length} players, ${S.rounds().length} rounds, ${S.leagues().length} societies on this phone</div></div><button class="btn small" data-act="sync-now">Sync now</button></div>
       <div class="btnrow"><button class="btn small" data-act="resync">Fetch everything again</button>${DATA.sync && !Y.isDefault() ? `<button class="btn small" data-act="sync-default">Back to the built-in connection</button>` : ""}</div></div>
     <details class="card foldrow"><summary>Point this phone at another backend</summary>
       <p class="muted small">Only for somebody running their own Hagolf backend.</p>
@@ -179,9 +179,9 @@ function thisPhone() {
     ${sect("This phone's copy")}
     <div class="card"><p class="muted small" style="margin:0 0 8px">Everything this phone holds, as a file another phone can import${S.state.settings.lastExport ? `; last saved ${esc(S.state.settings.lastExport.slice(0, 16).replace("T", " "))}` : ""}.</p>
       <div class="two"><button class="btn" data-act="export">Save this phone's copy</button><label class="btn">Import a copy<input type="file" id="imp" accept="application/json,.json" hidden></label></div></div>
-    ${S.state.quarantine.length ? `${sect("Refused by the server")}<div class="card"><div class="muted small">${S.state.quarantine.slice(-5).map(q => `${esc(q.table)} · ${esc(refusalText(q.reason))}`).join("<br>")}</div><button class="btn small danger" data-act="clear-q" style="margin-top:8px">Clear this list</button></div>` : ""}
+    ${S.state.quarantine.length ? `${sect("Refused by the server")}<div class="card"><div class="muted small">${S.state.quarantine.slice(-5).map(q => `${esc(q.table)}, ${esc(refusalText(q.reason))}`).join("<br>")}</div><button class="btn small danger" data-act="clear-q" style="margin-top:8px">Clear this list</button></div>` : ""}
     ${sect("For the desktop kit")}
-    <div class="list">${done.slice(0, 20).map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))} · ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="yaml" data-rid="${r.id}">tournament.yaml</button></div>`).join("") || `<div class="muted small">No finished rounds yet.</div>`}</div>`,
+    <div class="list">${done.slice(0, 20).map(r => `<div><div><div class="name">${esc(r.name)}</div><div class="muted small">${esc(roundWhere(r))}, ${esc(fmtDate(r.date))}</div></div><button class="btn small" data-act="yaml" data-rid="${r.id}">tournament.yaml</button></div>`).join("") || `<div class="muted small">No finished rounds yet.</div>`}</div>`,
     { back: "#me/settings", wide: true, bell: false });
   if (Y.config() && A.signedIn()) bindTabs();
   document.getElementById("syncf").addEventListener("submit", async ev => {

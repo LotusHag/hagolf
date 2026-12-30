@@ -73,15 +73,15 @@ export async function liveScreen(token, mode) {
     const gf = !tv && groups.includes(ui.liveGroup) ? ui.liveGroup : 0;
     const rows = (L ? L.rows : []).filter(x => !gf || x.group === gf);
     body = `${!tv && groups.length > 1 ? `<div class="filter">${[0, ...groups].map(g => `<button data-act="g" data-g="${g}" class="${gf === g ? "on" : ""}">${g ? `Group ${g}` : "Everyone"}</button>`).join("")}</div>` : ""}
-      <div class="ranking liverank">${rows.map(x => `<div class="rankrow ${x.place === 1 ? "p1" : ""}" data-flip="${esc(x.name)}${x.twin ? ` ${x.twin}` : ""}"><span class="pos">${x.place ? `${x.tied ? "T" : ""}${x.place}` : "–"}</span><span class="t"><b>${nameHtml(x)}</b><small>${esc(x.sub)}${groups.length > 1 ? ` · group ${x.group}` : ""}</small></span><span class="v">${esc(x.main)}</span></div>`).join("")
+      <div class="ranking liverank">${rows.map(x => `<div class="rankrow ${x.place === 1 ? "p1" : ""}" data-flip="${esc(x.name)}${x.twin ? ` ${x.twin}` : ""}"><span class="pos">${x.place ? `${x.tied ? "T" : ""}${x.place}` : "–"}</span><span class="t"><b>${nameHtml(x)}</b><small>${esc(x.sub)}${groups.length > 1 ? `, group ${x.group}` : ""}</small></span><span class="v">${esc(x.main)}</span></div>`).join("")
         || `<p class="muted center" style="padding:20px">No scores in yet.</p>`}</div>${L ? leftLine(L.left) : ""}`;
   }
   const title = P.round.league || P.round.name;
   // the dot means live right now: a finished day says so in words instead
   const dot = r.status === "done" ? `<span class="muted">final</span>` : `<span class="livedot">live</span>`;
-  const sub = `${formatLabel(r.format)} · ${courseTitle(course)} · ${fmtDate(P.round.date)}`;
+  const sub = `${formatLabel(r.format)}, ${courseTitle(course)}, ${fmtDate(P.round.date)}`;
   if (tv) {
-    page(title, `<div class="tvboard"><div class="tvhead"><h1>${esc(title)}</h1><p>${esc(sub)} · ${dot}</p></div>${body}</div>`, { bare: true });
+    page(title, `<div class="tvboard"><div class="tvhead"><h1>${esc(title)}</h1><p>${esc(sub)} ${dot}</p></div>${body}</div>`, { bare: true });
   } else {
     page(title, `<p class="center">${dot} ${esc(plural(r.entries.filter(e => e.role !== "member").length, Mo.isTeamFormat(r.format) ? "team" : "player"))}</p>${body}
       <p class="muted small center" style="margin-top:18px">Shared from Hagolf. <a href="#live/${esc(token)}/tv">Show it on a big screen ›</a></p>`, { back: "#home", brand: false, bell: false, sub });

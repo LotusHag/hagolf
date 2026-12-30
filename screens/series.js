@@ -37,7 +37,7 @@ const FIXTURE_STAGES = 6;
 const newFlight = (rid, name) => ({ id: Fl.newId("f"), round: rid, name, format: "stableford", from: [{ field: true }], carry: [], pair: "seeded" });
 
 // ---------------------------------------------------------------- the plan and its cards
-const cardName = (e, P, f) => `${e.name}${P.rounds.length > 1 ? `, round ${Fl.roundIndex(P, f.round) + 1}` : ""}${Fl.flightsIn(P, f.round).length > 1 ? ` · ${f.name}` : ""}`;
+const cardName = (e, P, f) => `${e.name}${P.rounds.length > 1 ? `, round ${Fl.roundIndex(P, f.round) + 1}` : ""}${Fl.flightsIn(P, f.round).length > 1 ? `, ${f.name}` : ""}`;
 
 /** The plan saved, and every flight's card made or brought into line with it: name, date, course, format, teams. */
 export function savePlan(e, P) {
@@ -271,7 +271,7 @@ async function stageSheet(e, P, at = null) {
   const [v, fd] = await formSheet({ title: `Stage ${i + 1}`, lead: many ? "" : `${P.major ? "A major" : "An event"} of one round is this one stage.`, body: `<div class="stagesheet">
     ${many ? `<ol class="planlines">${lines(was ? stages : [...stages, { date: day, format: fmt, holes: holes0, link: link0 || "field", pair: "seeded", size: size0 }])}</ol>` : ""}
     ${locked ? `<p class="muted small">Its card has scores, so its day, how it is played and its holes stay as they are.</p>` : ""}
-    ${open.length > 1 ? `<label>Day<select name="date"${off}>${open.map(d => `<option value="${d.date}" ${d.date === day ? "selected" : ""}>Day ${d.k + 1} · ${esc(fmtDate(d.date))}</option>`).join("")}</select></label>` : `<input type="hidden" name="date" value="${day}">`}
+    ${open.length > 1 ? `<label>Day<select name="date"${off}>${open.map(d => `<option value="${d.date}" ${d.date === day ? "selected" : ""}>Day ${d.k + 1}, ${esc(fmtDate(d.date))}</option>`).join("")}</select></label>` : `<input type="hidden" name="date" value="${day}">`}
     <p class="pickline">How it is played</p><div class="card radios">${Fl.formatChoices(P, fmt).map(([k, t]) => radio("fmt", k, t, Fl.isChoice(P, k, fmt), off)).join("")}</div>
     <div class="insize"><p class="pickline">Players in a group</p><div class="segpick">${[[0, "Everyone"], [2, "2"], [3, "3"], [4, "4"]].map(([k, t]) => `<label><input type="radio" name="size" value="${k}" ${k === size0 ? "checked" : ""}><span>${t}</span></label>`).join("")}</div></div>
     <p class="pickline">Holes</p><div class="segpick">${Fl.HOLES.map(h => `<label><input type="radio" name="holes" value="${h}" ${h === holes0 ? "checked" : ""}${off}><span>${h} holes</span></label>`).join("")}</div>
@@ -301,7 +301,7 @@ async function stageSheet(e, P, at = null) {
   const Q = Fl.planFromStages([...list, ...F.more], P.days || days, keepOf(P));
   savePlan(e, Q);
   const rd = !Q.fixture && Q.rounds.find(x => !x.course);
-  if (rd) toCourses({ eventId: e.id, round: rd.id, label: `${e.name} · stage ${Fl.roundIndex(Q, rd.id) + 1}` });
+  if (rd) toCourses({ eventId: e.id, round: rd.id, label: `${e.name}, stage ${Fl.roundIndex(Q, rd.id) + 1}` });
 }
 
 /** How many are in the field, for planning a knockout from it; null on a site's major (its field is its flights) or while nobody is in. */
@@ -593,7 +593,7 @@ function board(e, P, f, carry = true) {
   const fix = left.length && runsField(e) ? ` <a class="linkish" href="#event/${esc(left[0].card)}">Set ${left.length === 1 ? "it" : "them"} on the tee sheet ›</a>` : "";
   // match play in groups (and a site Major's scramble) ranks on match points, as its card does, not on the points or net under them
   const gm = Fl.onMatchPts(P, f);
-  return ranking(Fl.standing(e, f, P, { carry }).filter(x => x.holes), !gm && Fl.onNet(f), x => carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `thru ${x.holes}${gm ? " · match pts" : ""}`, gm ? x => mpText(x.mp || 0) : null) + leftLine(left, fix);
+  return ranking(Fl.standing(e, f, P, { carry }).filter(x => x.holes), !gm && Fl.onNet(f), x => carries ? `${plural(x.rounds, "round")}, ${x.holes} holes` : `thru ${x.holes}${gm ? ", match pts" : ""}`, gm ? x => mpText(x.mp || 0) : null) + leftLine(left, fix);
 }
 
 // ---------------------------------------------------------------- the flow
@@ -603,7 +603,7 @@ function flightBox(e, P, f, stage = false) {
   const from = f.from.map(s => s.flight).filter(Boolean), carry = (f.carry || []).filter(id => !from.includes(id));
   let st = stateOf(e, P, f);
   const pairs = Fl.isMatch(f) && !Fl.fromField(f), k = Fl.roundIndex(P, f.round);
-  const how = `${Fl.formatName(P, f.format)}${f.format === "groupmatch" ? f.size ? ` of ${f.size}` : ", as one group" : ""}${pairs ? ` · ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}`;
+  const how = `${Fl.formatName(P, f.format)}${f.format === "groupmatch" ? f.size ? ` of ${f.size}` : ", as one group" : ""}${pairs ? `, ${Fl.PAIRINGS[f.pair || "seeded"][0].toLowerCase()}` : ""}`;
   // a stage under the one before: who plays it as the stacker says it; the first stage is everyone, said by nothing
   const who = !stage ? `${cap(Fl.sourceText(P, f))}${Fl.carried(P, f).length ? ", scores added on" : ""}`
     : S.playedEvent(e) ? "" : Fl.fromField(f) ? (f.carry || []).length ? "Everyone, scores added on" : k ? "Everyone again" : "" : `${cap(Fl.sourceText(P, f))}${Fl.carried(P, f).length ? ", scores added on" : ""}`;
@@ -621,9 +621,9 @@ function flow(e, P, edit) {
   // a major's stages are stacked whole: splitting one into flights is for events built from a course, and groups are a format
   const days = Fl.daysOf(P), many = days.length > 1, stages = !!P.days && stacked(P);
   // under its days, a stage says its day and course (whose name says its holes); a round says its date
-  const where = rd => [P.days ? many ? `Day ${Fl.dayIndex(P, rd.date) + 1}` : "" : fmtDate(rd.date), rd.course ? courseName(rd.course) : `course to pick · ${rd.holes || 18} holes`].filter(Boolean).join(" · ");
+  const where = rd => [P.days ? many ? `Day ${Fl.dayIndex(P, rd.date) + 1}` : "" : fmtDate(rd.date), rd.course ? courseName(rd.course) : `course to pick, ${rd.holes || 18} holes`].filter(Boolean).join(", ");
   // a major set up as stages: its days, each when play starts, then its stages stacked, and one button for the next
-  const dayRows = P.days ? `<div class="rows">${days.map((d, i) => `<${edit ? `button data-act="day" data-date="${esc(d.date)}"` : "div"} class="hrow"><span class="t"><b>${many ? `Day ${i + 1} · ` : ""}${esc(fmtDate(d.date))}</b><span>${esc(d.start ? `play starts ${d.start}` : edit ? "set when play starts" : "")}</span></span>${edit ? `<span class="chev">›</span>` : ""}</${edit ? "button" : "div"}>`).join("")}</div>
+  const dayRows = P.days ? `<div class="rows">${days.map((d, i) => `<${edit ? `button data-act="day" data-date="${esc(d.date)}"` : "div"} class="hrow"><span class="t"><b>${many ? `Day ${i + 1}, ` : ""}${esc(fmtDate(d.date))}</b><span>${esc(d.start ? `play starts ${d.start}` : edit ? "set when play starts" : "")}</span></span>${edit ? `<span class="chev">›</span>` : ""}</${edit ? "button" : "div"}>`).join("")}</div>
     ${edit && !P.fixture ? `<div class="btnrow"><button class="btn small" data-act="addday">Add a day</button></div>` : ""}` : "";
   return `${dayRows}${P.rounds.length ? `<div class="flow">${P.rounds.map((rd, k) => `<section class="flowround">
       <div class="flowtop"><${edit ? `button data-act="round" data-round="${esc(rd.id)}"` : "div"} class="flowhead"><b>${P.days ? "Stage" : "Round"} ${k + 1}</b><span>${esc(where(rd))}</span></${edit ? "button" : "div"}>
@@ -728,7 +728,7 @@ async function roundSheet(e, P, rd) {
   // a card with scores keeps its date; a site's major plays on its days, and its first stays on the fixture's date
   const days = Fl.daysOf(P), pick = P.fixture && !busy && days.length > 1;
   const date = busy ? `<label>Date<input name="date" type="date" value="${esc(rd.date)}" disabled></label><p class="muted small">Its card has scores, so its date stays.</p>`
-    : pick ? `<label>Day<select name="date">${days.map((d, i) => `<option value="${d.date}" ${d.date === rd.date ? "selected" : ""}>Day ${i + 1} · ${esc(fmtDate(d.date))}</option>`).join("")}</select></label>`
+    : pick ? `<label>Day<select name="date">${days.map((d, i) => `<option value="${d.date}" ${d.date === rd.date ? "selected" : ""}>Day ${i + 1}, ${esc(fmtDate(d.date))}</option>`).join("")}</select></label>`
     : P.fixture ? `<input type="hidden" name="date" value="${esc(rd.date)}">` : `<label>Date<input name="date" type="date" value="${esc(rd.date)}"></label>`;
   // a stage of 9 holes plays any of its club's nines; a site's major's 18 is the site's to change
   const c = courseBy(rd.course), nines = !busy && P.days && c && holesOf(c.slug) === 9 ? clubNines(c) : [];
@@ -736,7 +736,7 @@ async function roundSheet(e, P, rd) {
   const [v, fd] = await formSheet({ title: `${cap(w)} ${k}`, lead: courseName(rd.course), body: date + ninePick,
     actions: [{ label: "Done", value: "ok", kind: "primary" }, ...(busy || P.fixture ? [] : [{ label: "Change the course", value: "course" }]),
       ...(busy || P.rounds.length < 2 ? [] : [{ label: `Remove the ${w}`, value: "drop", kind: "danger" }])] });
-  if (v === "course") return toCourses({ eventId: e.id, round: rd.id, label: `${e.name} · ${w} ${k}` });
+  if (v === "course") return toCourses({ eventId: e.id, round: rd.id, label: `${e.name}, ${w} ${k}` });
   if (v === "drop") {
     if (!await confirmSheet(`Remove ${w} ${k}?`, `Its ${P.days ? "card goes" : "divisions and their cards go"} with it.`, { label: "Remove", danger: true })) return;
     dropFlights(e, P, fs.map(f => f.id));
@@ -905,7 +905,7 @@ async function fieldSheet(e, added = "") {
   const grey = (name, sub) => `<label class="muted"><input type="checkbox" disabled> <span><b>${esc(name)}</b><small>${esc(sub)}</small></span></label>`;
   const hiSub = hi => hi !== null && hi !== undefined ? `index ${fmtIndex(Number(hi))}` : "";
   const [v, f] = await formSheet({ title: "Who's playing?", lead: added ? `${added} is in. The next name, or Done.` : "Tick who is in. A new name can take an address: the invite goes there, and their place waits for them when they sign in with it.", body: `
-    <div class="fmtlist">${me ? tick("me:", "Me", "I'm playing too") : ""}${friends.map(x => tick(`friend:${x.id}`, x.name, ["friend", hiSub(x.hi)].filter(Boolean).join(" · "))).join("")}
+    <div class="fmtlist">${me ? tick("me:", "Me", "I'm playing too") : ""}${friends.map(x => tick(`friend:${x.id}`, x.name, ["friend", hiSub(x.hi)].filter(Boolean).join(", "))).join("")}
       ${known.map(({ p, acct }) => acct ? grey(p.name, "on Hagolf: add them as a friend to put them in") : tick(`golfer:${p.id}`, p.name, hiSub(S.currentIndex(p)) || "played with you")).join("")}</div>
     <p class="pickline">Somebody new</p>
     <div class="two"><label>Name<input name="name" autocomplete="off" placeholder="Name" maxlength="80"></label><label>Email <span class="muted">(optional)</span><input name="email" type="email" inputmode="email" autocomplete="off" placeholder="their address"></label></div>
@@ -999,7 +999,7 @@ export function series(id, tab = null) {
   const me = building ? "" : !cards.length ? `<p class="muted">This event has no rounds left.</p>`
     : !left.length ? `<a class="btn primary wide" href="#review/${esc(cards[cards.length - 1].id)}">The last round's results</a>`
     : (place || N.seated) && nr ? `<div class="card todaycard"><div><div class="k caps">${nr.date === S.today() ? "Today" : esc(fmtDate(nr.date))}</div>
-        <div class="name">${hasBye(nr, S.mySeat(nr)) ? "You have a bye: you go through" : myTee(nr) ? `You're off at ${esc(myTee(nr))}` : "You're in"}</div><div class="muted small">${esc(N.wait ? N.wait : [flightOfCard(e, P, nr) ? Fl.flightTitle(P, flightOfCard(e, P, nr)) : "", courseName(nr.course)].filter(Boolean).join(" · "))}</div></div>
+        <div class="name">${hasBye(nr, S.mySeat(nr)) ? "You have a bye: you go through" : myTee(nr) ? `You're off at ${esc(myTee(nr))}` : "You're in"}</div><div class="muted small">${esc(N.wait ? N.wait : [flightOfCard(e, P, nr) ? Fl.flightTitle(P, flightOfCard(e, P, nr)) : "", courseName(nr.course)].filter(Boolean).join(", "))}</div></div>
         ${N.wait || hasBye(nr, S.mySeat(nr)) || String(nr.date || "") > S.today() ? "" : `<button class="btn primary" data-act="teeoff" data-rid="${esc(nr.id)}">${played({ entries: [S.mySeat(nr)].filter(Boolean) }) ? "Open my card" : "Tee off"}</button>`}</div>`
     : fixture || !((e.openTo === "society" && g) || runs) ? ""
     : e.spots && taking >= e.spots ? `<p class="muted">The field is full.</p>` : `<button class="btn primary wide" data-act="join">I'm in</button>`;
@@ -1024,7 +1024,7 @@ export function series(id, tab = null) {
   const levels = show === "overall" ? eventPlayoffs(e) : [];
   const playoffs = levels.map(({ B }, k) => {
     const who = B.run.alive.map(id => firstName((B.board.find(p => String(p.id) === id) || {}).name || "?")).join(" & ");
-    return g && runsIt(g) ? `<div class="rows"><button class="hrow" data-act="playoff" data-id="${k}"><span class="t"><b>${esc(`Level${levels.length > 1 ? ` for the ${B.title.toLowerCase()} trophy` : ""}: play-off on extra holes`)}</b><span>${esc(`${who} · extra hole ${B.run.holes.length + 1}`)}</span></span><span class="chev">›</span></button></div>`
+    return g && runsIt(g) ? `<div class="rows"><button class="hrow" data-act="playoff" data-id="${k}"><span class="t"><b>${esc(`Level${levels.length > 1 ? ` for the ${B.title.toLowerCase()} trophy` : ""}: play-off on extra holes`)}</b><span>${esc(`${who}, extra hole ${B.run.holes.length + 1}`)}</span></span><span class="chev">›</span></button></div>`
       : `<p class="muted small">${esc(`${who} are level: a play-off on extra holes settles it.`)}</p>`;
   }).join("");
   const overall = `${teams ? `<h2>Teams</h2>${teamTable(teams)}` : ""}${fins.map(finalBoard).join("")}${playoffs}`;
@@ -1044,7 +1044,7 @@ export function series(id, tab = null) {
     : show === "overall" ? overall
     : show === "round" ? roundBody || `<p class="muted">Nobody has a score yet.</p>`
     : show === "format" ? flow(e, P, editing)
-    : `<div class="list">${field.map(s => `<div><span class="lead">${avatar(s.name, "", s.account && F.lookOf(s.account))}<div><div class="name">${esc(s.name)}</div><div class="muted small">${esc([s.erased ? "account removed; their place is free again" : s.account ? (s.account === S.myAccount() ? "you" : "on Hagolf") : s.invited ? "invited" : "a name, not on Hagolf yet", runs && !s.account && !s.erased && playsOff(s).hi === null ? "no index" : "", teamOf(s)].filter(Boolean).join(" · "))}</div></div></span>${runs ? `<button class="btn small" data-act="out" data-spot="${esc(s.spot)}" data-name="${esc(s.name)}">Out</button>` : ""}</div>`).join("")}
+    : `<div class="list">${field.map(s => `<div><span class="lead">${avatar(s.name, "", s.account && F.lookOf(s.account))}<div><div class="name">${esc(s.name)}</div><div class="muted small">${esc([s.erased ? "account removed; their place is free again" : s.account ? (s.account === S.myAccount() ? "you" : "on Hagolf") : s.invited ? "invited" : "a name, not on Hagolf yet", runs && !s.account && !s.erased && playsOff(s).hi === null ? "no index" : "", teamOf(s)].filter(Boolean).join(", "))}</div></div></span>${runs ? `<button class="btn small" data-act="out" data-spot="${esc(s.spot)}" data-name="${esc(s.name)}">Out</button>` : ""}</div>`).join("")}
         ${open ? `<div><div><div class="name muted">${plural(open, "open place")}</div><div class="muted small">${esc(e.openTo === "none" ? "for you to fill" : OPEN[e.openTo])}</div></div></div>` : ""}</div>
         ${!field.length && !open ? `<p class="muted">Nobody yet.</p>` : ""}`;
 
@@ -1058,7 +1058,7 @@ export function series(id, tab = null) {
   // what each card still needs before its day, a line each, to the place on its card that does it
   const todo = left.map(r => {
     const f = flightOfCard(e, P, r), close = f && closeToSeat(e, P, f, r), d = !close && stillToDo(r);
-    return close ? row("todo", close, "", `${r.id}:close`) : d ? row("todo", `${f ? Fl.flightTitle(P, f) : r.name} · ${d[1]}`, "", `${r.id}:${d[0]}`) : "";
+    return close ? row("todo", close, "", `${r.id}:close`) : d ? row("todo", `${f ? Fl.flightTitle(P, f) : r.name}, ${d[1]}`, "", `${r.id}:${d[0]}`) : "";
   }).join("");
   const run = editing && fixture ? `<p class="muted small">The host sets the field and the tee times on ${esc(g ? g.name : "the society")}'s site.</p>`
     : editing && runs ? `<h2>Run it</h2><div class="rows">${todo}
@@ -1069,7 +1069,7 @@ export function series(id, tab = null) {
       ${Fl.cutTies(e, P).map(t => row("cut", "Who went through?", `${t.players.map(x => firstName(x.name)).join(", ")} level at the cut in ${Fl.boardTitle(P, t.from)}${t.picked ? ": your pick stands, change it" : ""}`, t.key)).join("")}
       ${toSeat(e, P).map(x => row(x.act, x.title, x.sub, x.id)).join("")}
       ${row("field", "Who's playing?", "friends, people you played with, new names and their addresses")}
-      ${row("places", "Open places", `${e.spots ? plural(e.spots, "place") : "no limit"} · ${OPEN_SHORT[e.openTo || "none"]}`)}
+      ${row("places", "Open places", `${e.spots ? plural(e.spots, "place") : "no limit"}, ${OPEN_SHORT[e.openTo || "none"]}`)}
       ${e.openTo === "link" ? row("link", "Send the link", "whoever opens it takes an open place") : ""}
       ${!P.major && (P.teams.length || P.flights.some(Fl.isMatch)) ? row("teams", "Teams", P.teams.length ? `${P.teams.join(" v ")}: every match scores for them` : "none: every match stands alone") : ""}
     </div><p class="center" style="margin-top:18px"><button class="btn small danger" data-act="drop">Cancel the event</button></p>` : "";
@@ -1078,7 +1078,7 @@ export function series(id, tab = null) {
 
   const days = Fl.daysOf(P), span = days.length ? `${fmtDate(days[0].date)}${days.length > 1 ? ` – ${fmtDate(days[days.length - 1].date)}` : ""}` : "";
   page(e.name, `${me}${tabs}${body}${run}`,
-    { back: g ? `#league/${g.id}/days` : "#home", sub: [span, P.rounds.length || !P.days ? plural(P.rounds.length, P.days ? "stage" : "round") : "", g ? g.name : ""].filter(Boolean).join(" · "), bell: false, actions: (images ? iconBtn("images", "share", "Share") : "") + (A.signedIn() && others.length ? iconBtn("report", "flag", "Report or block") : "") });
+    { back: g ? `#league/${g.id}/days` : "#home", sub: [span, P.rounds.length || !P.days ? plural(P.rounds.length, P.days ? "stage" : "round") : "", g ? g.name : ""].filter(Boolean).join(", "), bell: false, actions: (images ? iconBtn("images", "share", "Share") : "") + (A.signedIn() && others.length ? iconBtn("report", "flag", "Report or block") : "") });
   watchFlow();
   if (ui.seriesNew === id) { ui.seriesNew = null; addToField(e).then(() => series(id)); }
   bind(async ev => {
@@ -1099,7 +1099,7 @@ export function series(id, tab = null) {
     if (act === "addstage") await stageSheet(e, Pn);
     if (act === "day") await daySheet(e, Pn, b.dataset.date);
     if (act === "addday") addDay(e, Pn);
-    if (act === "addround") return toCourses({ eventId: id, label: `${e.name} · round ${Pn.rounds.length + 1}` });
+    if (act === "addround") return toCourses({ eventId: id, label: `${e.name}, round ${Pn.rounds.length + 1}` });
     if (act === "seatfield") {
       const split = await splitSheet(e, Pn, b.dataset.id);
       if (!split) return;
@@ -1189,7 +1189,7 @@ export async function eventLink(token) {
     const gone = `<h3>${said}</h3><p class="muted">${off ? "Whoever ran it called it off, so there is no place to take. A round somebody played in it stays in their history." : "If the place was yours, it is under the event on Play."}</p>`;
     return A.signedIn() ? (toast(said, 5000), go("#home")) : previewPage("An event", gone, "#home");
   }
-  const head = `<h3>${esc(P.event.name)}</h3><p class="muted">${esc(P.rounds.map(r => `${shortDate(r.date)} ${courseTitle(courseBy(r.course) || { name: r.course })}`).join(" · "))}</p>
+  const head = `<h3>${esc(P.event.name)}</h3><p class="muted">${esc(P.rounds.map(r => `${shortDate(r.date)} ${courseTitle(courseBy(r.course) || { name: r.course })}`).join(", "))}</p>
     ${P.spot ? `<p>Your place: <b>${esc(P.spot.name)}</b></p>` : P.open !== null ? `<p>${plural(P.open, "open place")} left</p>` : ""}
     <p class="muted small">${esc(P.field.map(x => firstName(x.name)).join(", ") || "Nobody in it yet")}</p>`;
   if (!A.signedIn()) return previewPage("An event", head, `#ev/${token}`);

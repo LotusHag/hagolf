@@ -7,7 +7,7 @@ import * as Y from "../sync.js";
 import * as N from "../notify.js";
 import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName, ordinal, fmtDate, shortDate, avatar, sheet, confirmSheet, shareLink, qrHtml, ICONS, emptyState, roundClub, roundLoop, safeCompute, subtabs, courseBy, courseTitle, iconBtn, figRow, plainTips } from "../ui.js";
 import { computeLeaving, fmtIndex, fmtToPar, fix, statSummary, isMatchFormat, isTeamFormat, apartRemoved, inSeatOrder } from "../model.js";
-import { statLine, statHolesOf } from "./extras.js";
+import { statHolesOf } from "./extras.js";
 import { playerRounds, ninesPlayerBlock, gameOf, gameBody, donut, donutKey, pct, parOrBetter } from "./stats.js";
 import { courseOf } from "./public.js";
 import { buildRound } from "../model.js";
@@ -22,7 +22,7 @@ let searchTimer = null;
 /** The line under a friend's name: their index and where they last played. */
 function friendSub(f) {
   const c = f.last && courseBy(f.last.course);
-  return [f.hi !== null && f.hi !== undefined ? `index ${fmtIndex(Number(f.hi))}` : "", f.last ? `${shortDate(f.last.date)}${c ? `, ${courseTitle(c)}` : ""}` : "no rounds yet"].filter(Boolean).join(" · ");
+  return [f.hi !== null && f.hi !== undefined ? `index ${fmtIndex(Number(f.hi))}` : "", f.last ? `${shortDate(f.last.date)}${c ? `, ${courseTitle(c)}` : ""}` : "no rounds yet"].filter(Boolean).join(", ");
 }
 const lastDate = f => (f.last && f.last.date) || "";
 const doneRounds = id => S.roundsOf(id).filter(r => r.status === "done");
@@ -73,7 +73,7 @@ export function people() {
       : acct ? emptyState("people", "No friends yet", "Find someone you've played with above, or send them your link.") : ""}
     ${acct ? `<div class="btnrow"><button class="btn" data-act="mylink">${ICONS.link} Send my link</button><button class="btn" data-act="myqr">${ICONS.qr} My QR code</button></div>` : ""}
     ${held.outgoing.length ? `<h2>Asked</h2><div class="list">${held.outgoing.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">waiting for them</div></div></span><button class="btn small" data-act="decline" data-id="${esc(p.id)}">Cancel</button></div>`).join("")}</div>` : ""}
-    ${contacts.length ? `<h2>On your cards</h2><div class="list">${contacts.map(p => personRow(p, [p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))}` : "", plural(p.rounds.size, "round")].filter(Boolean).join(" · "), `#player/${p.id}`)).join("")}</div>` : ""}
+    ${contacts.length ? `<h2>On your cards</h2><div class="list">${contacts.map(p => personRow(p, [p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))}` : "", plural(p.rounds.size, "round")].filter(Boolean).join(", "), `#player/${p.id}`)).join("")}</div>` : ""}
     ${held.blocked.length ? `<h2>Blocked</h2><div class="list">${held.blocked.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">cannot find you, ask you or send you cards</div></div></span><button class="btn small" data-act="unblock" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Unblock</button></div>`).join("")}</div>` : ""}`,
     { back: "#me", bell: false });
   const qEl = document.getElementById("q");
@@ -149,7 +149,7 @@ function latestRounds(G, id) {
     const mine = S.getRound(r.id);
     const M = mine ? safeCompute(computeLeaving, mine, true) : null;
     const x = M && M.players.find(q => q.id === id);
-    const body = `<div><div class="name">${esc(c ? courseTitle(c) : r.name)}</div><div class="muted small">${esc(fmtDate(r.date))}${x ? ` · ${x.pts} pts` : ""}</div></div>`;
+    const body = `<div><div class="name">${esc(c ? courseTitle(c) : r.name)}</div><div class="muted small">${esc(fmtDate(r.date))}${x ? `, ${x.pts} pts` : ""}</div></div>`;
     return mine ? `<a href="#review/${r.id}">${body}<span class="chev">›</span></a>` : `<div>${body}</div>`;
   }).join("");
   return rows ? `<h2>Latest rounds</h2><div class="list">${rows}</div>` : "";
@@ -176,7 +176,7 @@ export async function person(id, topic) {
     const them = M ? M.players.find(p => p.id === id || contacts.some(c => c.id === p.id) || (r.entries.find(e => e.playerId === p.id) || {}).accountId === id) : null;
     const us = M && mine ? M.players.find(p => p.id === mine.id) : null;
     const loop = roundLoop(r);
-    return `<a href="#review/${r.id}"><div><div class="name">${esc(roundClub(r))}</div><div class="muted small">${loop ? `${esc(loop)} · ` : ""}${esc(fmtDate(r.date))}${them ? ` · ${esc(first)} ${them.pts} pts` : ""}${us ? ` · you ${us.pts} pts` : ""}</div></div><span class="chev">›</span></a>`;
+    return `<a href="#review/${r.id}"><div><div class="name">${esc(roundClub(r))}</div><div class="muted small">${loop ? `${esc(loop)}, ` : ""}${esc(fmtDate(r.date))}${them ? `, ${esc(first)} ${them.pts} pts` : ""}${us ? `, you ${us.pts} pts` : ""}</div></div><span class="chev">›</span></a>`;
   };
   const draw = (G, keep) => page(name, `
     <div class="person">${avatar(name, "big", F.lookOf(id))}<div class="who"><div class="name">${esc(name)}</div><div class="handle">${f ? esc(friendSub(f)) : incoming ? "wants to be your friend" : outgoing ? "asked, waiting for them" : blocked ? "blocked" : "not a friend yet"}</div></div></div>
@@ -216,7 +216,7 @@ export async function person(id, topic) {
       if (act === "sharecard") {
         const rs = S.rounds().filter(r => r.status === "done" && S.iPlayed(r)).slice(0, 30);
         if (!rs.length) return toast("No finished card of yours to send yet");
-        const v = await sheet({ title: `Send ${first} a card`, body: `<div class="list">${rs.map(r => `<button data-act="${esc(r.id)}" data-sheet-act><div><div class="name">${esc(roundClub(r))}</div><div class="muted small">${roundLoop(r) ? `${esc(roundLoop(r))} · ` : ""}${esc(fmtDate(r.date))}</div></div><span class="chev">›</span></button>`).join("")}</div>`, actions: [{ label: "Cancel", value: "no" }] });
+        const v = await sheet({ title: `Send ${first} a card`, body: `<div class="list">${rs.map(r => `<button data-act="${esc(r.id)}" data-sheet-act><div><div class="name">${esc(roundClub(r))}</div><div class="muted small">${roundLoop(r) ? `${esc(roundLoop(r))}, ` : ""}${esc(fmtDate(r.date))}</div></div><span class="chev">›</span></button>`).join("")}</div>`, actions: [{ label: "Cancel", value: "no" }] });
         if (v && v !== "no") { await F.shareRound(v, [id]); toast("Sent"); }
       }
     } catch (e) { toast(e.message, 5000); }
@@ -268,21 +268,21 @@ export function player(id, sub = "") {
     const { Ms, members } = leagueResults(g);
     const kind = S.cleanFormats(g.formats)[0];
     const row = standingsFor(g, Ms, members, kind).rows.find(r => r.id === S.identityOf(p.id) || r.id === p.id);
-    return row ? `<a href="#league/${g.id}/p/${esc(row.id)}"><span class="lead">${ICONS.leagues}<div><div class="name">${esc(g.name)}</div><div class="muted small">${placeOrdinal(row)} · ${esc(standingValue(kind, row))}</div></div></span><span class="chev">›</span></a>` : "";
+    return row ? `<a href="#league/${g.id}/p/${esc(row.id)}"><span class="lead">${ICONS.leagues}<div><div class="name">${esc(g.name)}</div><div class="muted small">${placeOrdinal(row)}, ${esc(standingValue(kind, row))}</div></div></span><span class="chev">›</span></a>` : "";
   }).filter(Boolean).join("");
   const ring = G ? `<div class="card statcard"><div class="dwrap">${donut(G.counts, `${pct(parOrBetter(G), G.holes)}%`, "par or better")}${donutKey(G.counts, G.played, "round")}</div>
-    <p class="muted small statfoot">${plural(G.holes, "hole")} · ${fix(G.avgPts)} pts a round${G.played > 1 ? ` · best ${G.bestPts}` : ""}</p></div>` : "";
+    <p class="muted small statfoot">${plural(G.holes, "hole")}, ${fix(G.avgPts)} pts a round${G.played > 1 ? `, best ${G.bestPts}` : ""}</p></div>` : "";
   const list = rs.map(({ r, M, x, seat }) => {
     const where = [roundClub(r), roundLoop(r)].filter(Boolean).join(", ");
     // playerRounds has the golfer's seat answer to the golfer's id on M
     const won = matchFor(M, { ...seat, playerId: x.id }, r);
-    if (won) return figRow(`#review/${r.id}`, fmtDate(r.date), esc(won.margin), won.word.toLowerCase(), `${where} · ${won.against} · match play`);
-    return figRow(`#review/${r.id}`, fmtDate(r.date), x.pts, "pts", `${where} · ${x.stied ? "T" : ""}${ordinal(x.splace)} of ${M.field}${x.gross !== null ? ` · gross ${x.gross} ${fmtToPar(x.topar)}` : " · no return"}${x.statline.any ? ` · ${statLine(x.statline)}` : ""}`);
+    if (won) return figRow(`#review/${r.id}`, fmtDate(r.date), esc(won.margin), won.word.toLowerCase(), `${where}, ${won.against}, match play`);
+    return figRow(`#review/${r.id}`, fmtDate(r.date), x.pts, "pts", `${where}, ${x.stied ? "T" : ""}${ordinal(x.splace)} of ${M.field}${x.gross !== null ? `, gross ${x.gross} ${fmtToPar(x.topar)}` : ", no return"}`);
   }).join("");
   const linkedTo = p.linkedAccount && !isMe ? F.friendById(p.linkedAccount) : null;
   const ownName = !isMe && A.signedIn() && p.owner === S.myAccount();
   page(isMe ? "My rounds" : firstName(shown), `
-    <div class="person">${avatar(p.name, "big", isMe ? F.lookOf(S.myAccount()) : linkedTo && linkedTo.look)}<div class="who"><div class="name">${esc(shown)}</div><div class="handle">${p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))} · ` : ""}${plural(rs.length, "round")}${linkedTo ? ` · <a href="#person/${esc(p.linkedAccount)}">friend</a>` : ""}</div></div></div>
+    <div class="person">${avatar(p.name, "big", isMe ? F.lookOf(S.myAccount()) : linkedTo && linkedTo.look)}<div class="who"><div class="name">${esc(shown)}</div><div class="handle">${p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))}, ` : ""}${plural(rs.length, "round")}${linkedTo ? `, <a href="#person/${esc(p.linkedAccount)}">friend</a>` : ""}</div></div></div>
     ${ring}
     ${leagueLines || G ? `<div class="list">${leagueLines}${G ? `<a href="${back}/numbers"><span class="lead">${ICONS.chart}<div><div class="name">Numbers</div><div class="muted small">shots, nines, holes by par, habits</div></div></span><span class="chev">›</span></a>` : ""}</div>` : ""}
     <h2>${ICONS.card}Rounds</h2>

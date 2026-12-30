@@ -91,7 +91,7 @@ export async function partners() {
       <button class="btn primary wide" type="submit" style="margin-top:12px">Use the code</button></form>
       <p class="muted small" style="margin:8px 0 0">A course or a company gives you one to put its look on the rounds you set up.</p></div>
     ${clubs.length ? `${sect("Yours")}${clubs.map(c => `<div class="card">
-        <div class="row"><div><div class="name">${esc(c.name)}</div><div class="muted small">${esc(KIND_WORD[c.kind] || "Partner")} · ${c.role === "owner" ? "you run it" : c.role === "organiser" ? "you organise it" : "member"}${c.live ? "" : " · contract ended"}</div></div>
+        <div class="row"><div><div class="name">${esc(c.name)}</div><div class="muted small">${esc(KIND_WORD[c.kind] || "Partner")}, ${c.role === "owner" ? "you run it" : c.role === "organiser" ? "you organise it" : "member"}${c.live ? "" : ", contract ended"}</div></div>
           ${["owner", "organiser"].includes(c.role) ? `<a class="btn small primary" href="#partner/${esc(c.id)}">Dashboard</a>` : ""}</div>
         <p class="muted small" style="margin:8px 0">${c.live ? "Rounds and societies you set up can wear its look." : "Its look stays on the rounds it was on; new ones go without."}</p>
         ${c.live ? `<div class="btnrow"><button class="btn small" data-act="scan" data-club="${esc(c.id)}">${ICONS.camera || ""} Scan a paper card</button><button class="btn small" data-act="society" data-club="${esc(c.id)}">${ICONS.trophy || ""} Start a society</button></div>
@@ -192,7 +192,7 @@ export async function partner(id, tab = "rounds") {
     ${C.live ? "" : `<div class="banner warn">The contract has ended. The look stays on the rounds it was on; codes and new rounds wait for a renewal.</div>`}
     ${subtabs(tabs.map(([t, l]) => `<button data-act="tab" data-t="${t}" class="${t === tab ? "on" : ""}">${l}</button>`).join(""))}
     <div id="dpane"><p class="muted center" style="margin:30px 0">Loading…</p></div>`;
-  page(C.name, head, { back: "#partners", wide: true, sub: `${KIND_WORD[C.kind] || "Partner"} · ${k.name}` });
+  page(C.name, head, { back: "#partners", wide: true, sub: `${KIND_WORD[C.kind] || "Partner"}, ${k.name}` });
   bind(ev => { const b = ev.target.closest("[data-act=tab]"); if (b) go(`#partner/${id}/${b.dataset.t}`); });
   const pane = document.getElementById("dpane");
   try { await (PANES[tab] || PANES.rounds)(pane, C); } catch (e) { pane.innerHTML = `<div class="banner warn">${esc(e.message)}</div>`; }
@@ -216,7 +216,7 @@ const PANES = {
       ${Ms.length ? `<div class="dtable"><table><thead><tr><th>Date</th><th>Round</th><th>Course</th><th class="n">Players</th><th>Leader</th><th></th></tr></thead><tbody>
         ${Ms.map(M => `<tr class="click" data-act="open" data-r="${esc(M.id)}"><td>${esc(fmtDate(M.date))}</td><td>${esc(M.name)}${M.status === "done" ? "" : ` <span class="live">live</span>`}</td>
           <td>${esc(courseTitle(M.course))}</td><td class="n">${M.field}${M.hidden ? ` <span class="muted" title="kept their scores from you">+${M.hidden}</span>` : ""}</td>
-          <td>${M.live ? `in play, ${M.live[0] && M.live[0].thru ? `${esc(M.live[0].name)} · ${M.live[0].pts} pts after ${M.live[0].thru}` : "nobody out yet"}` : M.stbl_board[0] ? `${esc(M.stbl_board[0].name)} · ${M.stbl_board[0].pts} pts` : ""}</td><td class="chev">${open === M.id ? "⌄" : "›"}</td></tr>
+          <td>${M.live ? `in play, ${M.live[0] && M.live[0].thru ? `${esc(M.live[0].name)}, ${M.live[0].pts} pts after ${M.live[0].thru}` : "nobody out yet"}` : M.stbl_board[0] ? `${esc(M.stbl_board[0].name)}, ${M.stbl_board[0].pts} pts` : ""}</td><td class="chev">${open === M.id ? "⌄" : "›"}</td></tr>
           ${open === M.id ? `<tr class="sub"><td colspan="6"><table class="inner">${M.live
             ? `<thead><tr><th>Player</th><th class="n">Holes</th><th class="n">Gross so far</th><th class="n">To par</th><th class="n">Pts</th></tr></thead><tbody>${M.live.map(p => `<tr><td>${esc(p.name)}</td><td class="n">${p.thru}</td><td class="n">${p.thru ? p.gross : ""}</td><td class="n">${p.thru ? fmtToPar(p.topar) : ""}</td><td class="n"><b>${p.thru ? p.pts : ""}</b></td></tr>`).join("")}</tbody>`
             : `<thead><tr><th>#</th><th>Player</th><th class="n">Hcp</th><th class="n">Gross</th><th class="n">To par</th><th class="n">Net</th><th class="n">Pts</th></tr></thead><tbody>${boardRows(M)}</tbody>`}</table>
@@ -266,7 +266,7 @@ const PANES = {
     const fresh = cache[C.id].made;
     const link = code => `${appBase()}#redeem/${code}`;
     const state = c => c.revoked ? "revoked" : c.expires && c.expires < S.today() ? "expired" : c.uses_max && c.uses >= c.uses_max ? "used up" : "active";
-    pane.innerHTML = `${fresh ? `<div class="card codebig"><small>New code${fresh.note ? ` · ${esc(fresh.note)}` : ""}</small><b>${esc(fresh.code)}</b>
+    pane.innerHTML = `${fresh ? `<div class="card codebig"><small>New code${fresh.note ? `, ${esc(fresh.note)}` : ""}</small><b>${esc(fresh.code)}</b>
         <div class="qrwrap">${qrHtml(link(fresh.code))}</div><p class="muted small">Shown once. Read it out, or send the link: it opens straight on the code.</p>
         <div class="btnrow"><button class="btn small primary" data-act="share" data-code="${esc(fresh.code)}">Send the link</button></div></div>` : ""}
       <div class="card"><form id="mkcode"><div class="two"><label style="margin-top:0">Uses <span class="muted">(0 = up to the seats)</span><input name="uses" inputmode="numeric" value="0"></label>

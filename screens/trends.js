@@ -68,7 +68,7 @@ function chart(m, H = 92) {
   if (hi - lo < m.eps * 2) { const mid = (hi + lo) / 2; lo = mid - m.eps; hi = mid + m.eps; }
   const x = i => L + (vs.length === 1 ? 0 : (i / (vs.length - 1)) * (W - L - R));
   const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const dots = m.s.map((d, i) => `<circle class="tdot" cx="${x(i).toFixed(1)}" cy="${y(d.v).toFixed(1)}" r="2.6"><title>${esc(`${shortDate(d.date)} · ${m.fmt(d.v)}`)}</title></circle>`).join("");
+  const dots = m.s.map((d, i) => `<circle class="tdot" cx="${x(i).toFixed(1)}" cy="${y(d.v).toFixed(1)}" r="2.6"><title>${esc(`${shortDate(d.date)}, ${m.fmt(d.v)}`)}</title></circle>`).join("");
   const line = m.rolling.map((v, i) => v === null ? "" : `${i === m.k - 1 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
   const last = m.rolling.length - 1;
   return `<svg class="tchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${m.label}: from ${m.fmt(m.then)} to ${m.fmt(m.now)}`)}">

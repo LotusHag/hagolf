@@ -68,9 +68,9 @@ async function ninesSheet(club) {
         else {
           const rest = nines.filter(c => c.slug !== st.first && comboOf(club, st.first, c.slug));
           inner += `<p class="pickline">First nine</p><div class="chips-wrap">${chip(courseBy(st.first), "clear", true)}</div>
-            <p class="pickline">Then</p><div class="chips-wrap">${rest.map(c => { const x = comboOf(club, st.first, c.slug); return chip(c, "second", false, `par ${x.course_par}${(x.notes || []).length ? " · worked out" : ""}`); }).join("")}</div>`;
+            <p class="pickline">Then</p><div class="chips-wrap">${rest.map(c => { const x = comboOf(club, st.first, c.slug); return chip(c, "second", false, `par ${x.course_par}${(x.notes || []).length ? ", worked out" : ""}`); }).join("")}</div>`;
         }
-        if (others.length) inner += `<p class="pickline">Also here</p><div class="chips-wrap">${others.map(c => chip(c, "other", false, `${c.n} holes · par ${c.course_par}`)).join("")}</div>`;
+        if (others.length) inner += `<p class="pickline">Also here</p><div class="chips-wrap">${others.map(c => chip(c, "other", false, `${c.n} holes, par ${c.course_par}`)).join("")}</div>`;
         el.querySelector("#nbody").innerHTML = inner;
       };
       draw();
@@ -93,7 +93,7 @@ async function ninesSheet(club) {
 /** A club of several fixed courses: which one. */
 async function coursesSheet(club) {
   const cs = S.courses().filter(c => c.name === club);
-  return sheet({ title: club, body: `<div class="list">${cs.map(c => `<button data-sheet="${esc(c.slug)}"><div><div class="name">${esc(c.loop || c.name)}</div><div class="muted small">${c.n} holes · par ${c.course_par}</div></div><span class="chev">›</span></button>`).join("")}</div>` });
+  return sheet({ title: club, body: `<div class="list">${cs.map(c => `<button data-sheet="${esc(c.slug)}"><div><div class="name">${esc(c.loop || c.name)}</div><div class="muted small">${c.n} holes, par ${c.course_par}</div></div><span class="chev">›</span></button>`).join("")}</div>` });
 }
 
 /** The courses this phone has played, newest first, with the date of that round. */
@@ -123,20 +123,20 @@ export function newRound(slug = null, rid = null) {
   const clubRow = club => {
     const k = nines.get(club.name) || 0;
     const also = k >= 2 ? othersOf(club.name).length : 0;
-    const what = k >= 2 ? `${plural(k, "nine")} · 9 or 18 holes${also ? ` · ${plural(also, "other course")}` : ""}`
-      : club.courses.length === 1 ? `${club.courses[0].n} holes · par ${club.courses[0].course_par}` : plural(club.courses.length, "course");
+    const what = k >= 2 ? `${plural(k, "nine")}, 9 or 18 holes${also ? `, ${plural(also, "other course")}` : ""}`
+      : club.courses.length === 1 ? `${club.courses[0].n} holes, par ${club.courses[0].course_par}` : plural(club.courses.length, "course");
     const w = club.where;
     const away = near && w && w.lat ? kmApart(here, w) : null;
     return { away, html: `<button class="course" data-act="pick-club" data-club="${esc(club.name)}"
       data-q="${esc((club.name + " " + placeOf(w) + " " + club.courses.map(c => c.loop).join(" ")).toLowerCase())}">
-      <div><div class="name">${esc(club.name)}</div><div class="muted small">${placeOf(w) ? esc(placeOf(w)) + " · " : ""}${what}</div></div>
+      <div><div class="name">${esc(club.name)}</div><div class="muted small">${placeOf(w) ? esc(placeOf(w)) + ", " : ""}${what}</div></div>
       ${away !== null ? `<span class="away num">${Math.round(away)} km</span>` : ""}<span class="chev">›</span></button>` };
   };
   let rows = clubs.map(clubRow);
   if (near) rows = rows.sort((a, b) => (a.away ?? 1e9) - (b.away ?? 1e9));
   page("Where?", `
     ${rec.length ? `<h2>Played lately</h2><div class="list">${rec.map(({ c, date }) => `<button class="course" data-act="pick-course" data-slug="${esc(c.slug)}">
-      <div><div class="name">${esc(courseTitle(c))}</div><div class="muted small">${date ? `last played ${esc(shortDate(date))}` : `${c.n} holes · par ${c.course_par}`}</div></div><span class="chev">›</span></button>`).join("")}</div>` : ""}
+      <div><div class="name">${esc(courseTitle(c))}</div><div class="muted small">${date ? `last played ${esc(shortDate(date))}` : `${c.n} holes, par ${c.course_par}`}</div></div><span class="chev">›</span></button>`).join("")}</div>` : ""}
     <input id="q" class="search" placeholder="Search club or town" value="${esc(ui.courseQ || "")}" autocomplete="off">
     ${navigator.geolocation && !near && !here.denied ? `<button class="btn soft wide" data-act="near">${here.asked ? "Finding you…" : "Clubs near me"}</button>` : ""}
     ${near ? `<h2>Near you</h2>` : ""}
@@ -144,7 +144,7 @@ export function newRound(slug = null, rid = null) {
     <p id="cnone" class="muted center" hidden>Nothing matches.${ui.eventFor || swap ? "" : ` <a href="#new/unlisted">Not listed? Play it anyway ›</a>`}</p>
     ${ui.eventFor || swap ? "" : `<div class="list" id="unl"><a href="#new/unlisted"><span class="lead">${ICONS.plus}<div><div class="name">Not listed? Play it anyway</div><div class="muted small">Fill in each hole's par as you play it</div></div></span><span class="chev">›</span></a></div>`}`,
     { back: swap ? `#players/${swap.id}` : "#home", sub: swap ? formatLabel(swap.format) : ui.eventFor ? ui.eventFor.label || "New event"
-        : ui.dayLeague && S.getLeague(ui.dayLeague) ? `${S.getLeague(ui.dayLeague).name} · today` : formatLabel(fmt),
+        : ui.dayLeague && S.getLeague(ui.dayLeague) ? `${S.getLeague(ui.dayLeague).name}, today` : formatLabel(fmt),
       actions: ui.dayLeague || ui.eventFor || swap ? "" : `<button class="btn small ghost" data-act="fmt">Change</button>` });
 
   const q = document.getElementById("q");

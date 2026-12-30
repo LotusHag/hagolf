@@ -1200,7 +1200,7 @@ export const clubById = id => mine(state.bag).find(x => x.club_id === id) || nul
 /** "Driver · Qi10" where another club in `list` is a Driver too, else "Driver". */
 export function clubLabel(c, list = bag()) {
   const twin = c.name && list.some(y => y !== c && y.club.trim().toLowerCase() === c.club.trim().toLowerCase());
-  return twin ? `${c.club} · ${c.name}` : c.club;
+  return twin ? `${c.club}, ${c.name}` : c.club;
 }
 
 export function saveClub(c) {

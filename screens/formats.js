@@ -162,7 +162,7 @@ export function leftLine(left, fix = "") {
   if (!left || !left.length) return "";
   const said = x => x.name.startsWith(REMOVED) && x.why.startsWith(REMOVED) ? REMOVED : x.name;   // apartRemoved numbered the name, not the reason
   const why = x => (x.why.startsWith(`${said(x)}:`) ? x.why.slice(said(x).length + 1) : x.why.slice(said(x).length)).replace(/;.*$/, "").trim();
-  return `<p class="muted small leftout">Left out: ${left.map(x => `${nameHtml(x)} (${esc(why(x))})`).join(" · ")}.${fix}</p>`;
+  return `<p class="muted small leftout">Left out: ${left.map(x => `${nameHtml(x)} (${esc(why(x))})`).join(", ")}.${fix}</p>`;
 }
 
 
@@ -239,31 +239,31 @@ export function standingValue(kind, r) {
 export function boardLine(kind, r, g) {
   const days = n => plural(n, "day");
   if (kind in ELO_BASIS) {
-    const moved = r.last === null ? "" : ` · ${eloDelta(r.last)} last time`;
+    const moved = r.last === null ? "" : `, ${eloDelta(r.last)} last time`;
     return { value: String(Math.round(r.score)), unit: "pts",
       sub: `${plural(r.played, "day")}${moved}` };
   }
   if (kind in MATCH_BASIS) {
     const word = kind.startsWith("soccer") ? "played" : "matches";
     return { value: String(r.points), unit: "pts",
-      sub: `${r.played} ${word} · ${r.won} W ${r.drawn} D ${r.lost} L${r.up ? ` · ${r.up > 0 ? "+" : ""}${r.up} up` : ""}` };
+      sub: `${r.played} ${word}, ${r.won} W ${r.drawn} D ${r.lost} L${r.up ? `, ${r.up > 0 ? "+" : ""}${r.up} up` : ""}` };
   }
   if (kind === "stroke") {
-    const nr = r.nr ? ` · ${plural(r.nr, "no return")}` : "";
+    const nr = r.nr ? `, ${plural(r.nr, "no return")}` : "";
     const unit = g.bestN ? `best ${g.bestN} per 18` : "per 18";
     if (!r.played) return { value: "–", unit, sub: r.nr ? `no score yet${nr}` : "no days yet" };
     return { value: fmtParAvg(r.counted), unit,
-      sub: `${days(r.played)}${g.bestN ? ` · ${fmtParAvg(r.avg)} over all` : ""}${r.wins ? ` · ${plural(r.wins, "win")}` : ""}${nr}` };
+      sub: `${days(r.played)}${g.bestN ? `, ${fmtParAvg(r.avg)} over all` : ""}${r.wins ? `, ${plural(r.wins, "win")}` : ""}${nr}` };
   }
   if (kind === "majors") return { value: String(r.counted), unit: r.counted === 1 ? "trophy" : "trophies",
-    sub: `${plural(r.played, "major")}${r.counted ? ` · ${r.stbl} Stableford · ${r.gross} gross` : ""}` };
+    sub: `${plural(r.played, "major")}${r.counted ? `, ${r.stbl} Stableford, ${r.gross} gross` : ""}` };
   if (kind in GP_BASIS) {
-    const nr = r.nr ? ` · ${r.nr} scored nothing` : "";
+    const nr = r.nr ? `, ${r.nr} scored nothing` : "";
     return { value: String(r.counted), unit: g.bestN ? `best ${g.bestN}` : "pts",
-      sub: `${days(r.played)}${r.wins ? ` · ${plural(r.wins, "win")}` : ""}${r.best ? ` · best ${r.best}` : ""}${nr}` };
+      sub: `${days(r.played)}${r.wins ? `, ${plural(r.wins, "win")}` : ""}${r.best ? `, best ${r.best}` : ""}${nr}` };
   }
   return { value: String(r.counted), unit: g.bestN ? `best ${g.bestN}` : "pts",
-    sub: `${days(r.played)} · ${fix(r.avg)} avg${r.wins ? ` · ${plural(r.wins, "win")}` : ""}` };
+    sub: `${days(r.played)}, ${fix(r.avg)} avg${r.wins ? `, ${plural(r.wins, "win")}` : ""}` };
 }
 
 /** How each table splits a tie, in the order its standings sort does. */
@@ -356,12 +356,12 @@ export function dayIs(r, short = false) {
   const g = r.leagueId && S.getLeague(r.leagueId);
   if (!g) return null;
   const fs = S.cleanFormats(g.formats), m = majorSetting(g.majorElo), elo = fs.some(f => f in ELO_BASIS), row = S.leagueRoundRow(g.id, r.id), mark = markOf(g, row);
-  if (unconfirmed(g, row)) return short ? "Major" : `Major · not yet confirmed on ${siteOf(g).host}`;
+  if (unconfirmed(g, row)) return short ? "Major" : `Major, not yet confirmed on ${siteOf(g).host}`;
   if (mark === MAJOR_LEAD) return short ? "Major" : ["Major", "stage leading on",
-    elo && m.stages === "final" ? "not counted in the Elo" : ""].filter(Boolean).join(" · ");
+    elo && m.stages === "final" ? "not counted in the Elo" : ""].filter(Boolean).join(", ");
   // a major decided in match play is won by the final's winner, not on two boards
   if (mark) return short ? "Major" : ["Major", isMatchFormat(r.format) ? "decided by a match-play final" : "Stableford and gross trophies",
-    !isMajors(g) && m.weight !== 1 && elo ? `counts ${majorTimes(m.weight)} in the Elo` : ""].filter(Boolean).join(" · ");
+    !isMajors(g) && m.weight !== 1 && elo ? `counts ${majorTimes(m.weight)} in the Elo` : ""].filter(Boolean).join(", ");
   return short ? FORMAT_NAMES[fs[0]] : fs.map(f => FORMAT_NAMES[f]).join(", ");
 }
 /** A major's Elo weight in words: "twice", "one and a half times". */

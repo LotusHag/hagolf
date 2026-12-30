@@ -609,10 +609,10 @@ export const brandNow = () => BRAND;
 export function brandKick(s) {
   const k = BRAND && BRAND.kicker;
   if (!k) return s;
-  return !s || String(s).trim().toLowerCase() === String(k).trim().toLowerCase() ? k : `${k} · ${s}`;
+  return !s || String(s).trim().toLowerCase() === String(k).trim().toLowerCase() ? k : `${k}, ${s}`;
 }
 export const brandTitle = (key, s) => (BRAND && BRAND.titles && BRAND.titles[key]) || s;
-const DATE_SEP = "  ·  ";
+const DATE_SEP = ", ";
 export const brandDate = s => BRAND && BRAND.date ? (s ? `${s}${DATE_SEP}${BRAND.date}` : BRAND.date) : s;
 const markText = () => String(BRAND.mark || BRAND.name || "").slice(0, 40);
 

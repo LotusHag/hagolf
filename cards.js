@@ -245,10 +245,10 @@ function cardTiles(M, p) {
     grossTile = ["Gross", "NR", `from hole ${L[p.from_hole - 1]}, ${p.holes_played} of ${n} holes`];
     netTile = ["Net", "NR", "no return"];
   } else {
-    grossTile = ["Gross", String(p.gross), `${fmtToPar(p.topar)}  ·  ${p.gplace} of ${N}`];
+    grossTile = ["Gross", String(p.gross), `${fmtToPar(p.topar)}, ${p.gplace} of ${N}`];
     netTile = ["Net", String(p.net), `${fmtToPar(p.net - sum(PAR))} to par`];
   }
-  const tiles = [grossTile, netTile, ["Stableford", String(p.pts), `points  ·  ${p.splace} of ${N}`]];
+  const tiles = [grossTile, netTile, ["Stableford", String(p.pts), `points, ${p.splace} of ${N}`]];
   tiles.push(["Against the field", fmtSigned(vsTotal, 1), `strokes ${vsTotal < 0 ? "fewer" : "more"}`]);
   return tiles;
 }
@@ -256,7 +256,7 @@ function cardTiles(M, p) {
 export function renderCard(M, p, T, { extras = false } = {}) {
   if (isPhone(T)) return phoneCard(M, p, T, { extras });
   const n = M.n, SI = M.si, L = M.labels, PAR = p.par;
-  const holeLine = h => M.course.unlisted ? `par ${PAR[h]}` : `par ${PAR[h]}  ·  SI ${SI[h]}`;
+  const holeLine = h => M.course.unlisted ? `par ${PAR[h]}` : `par ${PAR[h]}, SI ${SI[h]}`;
   // The extras are a choice; the room for them is not. Whether this card kept any or not the by-section
   // block ends with the same reserved strip, so the two cards are the same card.
   const strip = extras ? stripReadings(p.statline) : [];
@@ -293,7 +293,7 @@ export function renderCard(M, p, T, { extras = false } = {}) {
   fig.fitText(Mx, 0.52, p.name, (0.50 - MARGIN - 0.02) * W_IN, 34, 10, { family: "display", color: T.INK, va: "top" });
   const bits = metaBits(M, p);
   const metaW = (0.50 - MARGIN - 0.02) * W_IN;
-  const metaLines = fig.wrap(bits.join("  ·  "), metaW, 10);
+  const metaLines = fig.wrap(bits.join(", "), metaW, 10);
   fig.text(Mx, 1.12, metaLines.slice(0, 2).join("\n"), { size: metaLines.length > 1 ? 8.5 : 10, color: T.INK_3, va: "top", lineSpacing: 1.35 });
   headerRule(fig, 1.45);
 
@@ -388,10 +388,10 @@ export function renderCard(M, p, T, { extras = false } = {}) {
     }
   });
   glyphLegend(axs, LX + 0.3, 5.0, n <= 9 ? 0.4 : 0.5, 7.5);
-  let note = mp ? "hole: W won, H halved, L lost  ·  match: holes up (+) or down (−) after it" : "strokes = handicap strokes received on that hole";
-  if (p.penalty_total) note = "amber +n = penalty strokes, counted in the score  ·  " + note;
-  if (p.filled.some(Boolean)) note = `a hole with no score counts ${pickupNote(M) || NO_SCORE}  ·  ` + note;
-  if (p.skipped.some(Boolean)) note = "– = not played (joined late)  ·  " + note;
+  let note = mp ? "hole: W won, H halved, L lost; match: holes up (+) or down (−) after it" : "strokes = handicap strokes received on that hole";
+  if (p.penalty_total) note = "amber +n = penalty strokes, counted in the score; " + note;
+  if (p.filled.some(Boolean)) note = `a hole with no score counts ${pickupNote(M) || NO_SCORE}; ` + note;
+  if (p.skipped.some(Boolean)) note = "– = not played (joined late); " + note;
   axs.text(xmax, 5.0, note, { size: 7.5, color: T.INK_3, ha: "right", va: "center" });
 
   // against the field
@@ -485,7 +485,7 @@ function phoneCard(M, p, T, { extras }) {
   };
 
   // header, as draw.js header() sets it on a phone: the name fitted to the width, the handicap wrapped under it
-  const meta = probe.wrap(metaBits(M, p).join("  ·  "), W, 10);
+  const meta = probe.wrap(metaBits(M, p).join(", "), W, 10);
   const ruleY = 1.0 + meta.length * PH_LINE + 0.12;
   add(ruleY, fig => {
     kicker(fig, Mx, 0.30, M.name);

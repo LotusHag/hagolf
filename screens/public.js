@@ -33,7 +33,7 @@ export async function board(token) {
       ${tip(formatNote(pick, g), "How this table is scored")}`
     : `<p class="muted center" style="margin:30px 0 14px">No finished rounds on this board${season === null ? "" : " this season"} yet.</p>`);
   page(g.name, `${body}<p class="muted small center" style="margin-top:18px">${P.league.showHandicaps ? "" : "Handicaps are not shown on this board. "}Shared from Hagolf.${signInLine()}${publicReport()}</p>`,
-    { back: "#home", brand: true, bell: false, sub: `${season === null ? "" : `Season ${seasonName(g, season)} · `}${plural(rounds.length, "round")} · ${g.formats.map(f => FORMAT_NAMES[f]).join(", ")}` });
+    { back: "#home", brand: true, bell: false, sub: `${season === null ? "" : `Season ${seasonName(g, season)}, `}${plural(rounds.length, "round")}, ${g.formats.map(f => FORMAT_NAMES[f]).join(", ")}` });
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (b && b.dataset.act === "bfmt") { ui.boardFmt = b.dataset.f; board(token); }
@@ -57,14 +57,14 @@ export async function card(token) {
   const chips = p => p.scores.map((v, i) => {
     const par = c.par[i];
     const cls = p.skipped[i] ? "empty" : v === null ? "empty" : v === 0 ? "pick" : ["under", "par", "bogey", "double"][outcome(v - par)];
-    return `<span class="chip ${cls}"><small>${(c.first_hole || 1) + i}</small>${p.skipped[i] ? "—" : v === null ? "–" : v === 0 ? "P" : v}</span>`;
+    return `<span class="chip ${cls}"><small>${(c.first_hole || 1) + i}</small>${p.skipped[i] ? "—" : v === null ? "–" : v === 0 ? "X" : v}</span>`;
   }).join("");
   const rows = M.stbl_board.map(p => `<div class="card pl ${ui.expanded === p.id ? "open" : ""}">
       <button class="row plain" data-act="expand" data-pid="${esc(p.id)}">
-        <div class="who"><span class="pos ${p.splace === 1 ? "p1" : ""}">${p.stied ? "T" : ""}${p.splace}</span><div><div class="name">${esc(p.name)}</div><div class="muted small">hcp ${fmtHcp(p.ph)} · ${esc(p.tee)}</div></div></div>
+        <div class="who"><span class="pos ${p.splace === 1 ? "p1" : ""}">${p.stied ? "T" : ""}${p.splace}</span><div><div class="name">${esc(p.name)}</div><div class="muted small">hcp ${fmtHcp(p.ph)}, ${esc(p.tee)}</div></div></div>
         <div class="nums"><span><b class="num">${p.gross === null ? "NR" : p.gross}</b><small>gross${p.topar !== null ? " " + fmtToPar(p.topar) : ""}</small></span><span><b class="num">${p.net === null ? "NR" : p.net}</b><small>net</small></span><span class="acc"><b class="num">${p.pts}</b><small>pts</small></span></div></button>
       ${ui.expanded === p.id ? `<div class="chips">${chips(p)}</div>` : ""}</div>`).join("");
-  page(P.round.name, `<p class="muted small" style="margin:4px 4px 8px">${esc(fmtDate(P.round.date))} · ${esc(c.loop ? `${c.name} · ${c.loop}` : c.name)} · ${plural(M.field, "player")}</p>${rows}${leftLine(M.left)}
+  page(P.round.name, `<p class="muted small" style="margin:4px 4px 8px">${esc(fmtDate(P.round.date))}, ${esc(c.loop ? `${c.name}, ${c.loop}` : c.name)}, ${plural(M.field, "player")}</p>${rows}${leftLine(M.left)}
     <p class="muted small center" style="margin-top:18px">Shared from Hagolf. Tap a player for their holes.${signInLine()}${publicReport()}</p>`,
     { back: "#home", brand: true, bell: false, sub: "Shared card" });
   bind(ev => { if (ev.target.closest("[data-act=report]")) return reportSheet({ kind: "card", token }, P.round.name); const b = ev.target.closest("[data-act=expand]"); if (b) { ui.expanded = ui.expanded === b.dataset.pid ? null : b.dataset.pid; card(token); } });

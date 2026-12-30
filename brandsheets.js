@@ -38,7 +38,7 @@ function shortDate(d, withYear = true) {
   return m ? `${+m[3]} ${MONTHS[+m[2] - 1].slice(0, 3)}${withYear ? ` ${m[1]}` : ""}` : "";
 }
 const ordinal = n => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
-const SEP = "  ·  ";
+const SEP = ", ";
 
 /** The partner's kicker where it says something the logo does not: never just the partner's own name again. */
 /** The partner's line above the title, unless it would only repeat the partner's name or the title itself. */

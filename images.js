@@ -74,7 +74,7 @@ function roundSays(M, key) {
   const top = key === "net" ? [...M.players].filter(p => p.net !== null).sort((a, b) => a.net - b.net)[0]
     : key === "gross" ? (M.gross || M).gross_board[0] : M.stbl_board[0];
   const v = !top ? "" : key === "net" ? `net ${top.net}` : key === "gross" ? `${top.gross}` : `${top.pts} pts`;
-  return [plural(M.field, "player"), top && v ? `${firstName(top.name)} first on ${v}` : ""].filter(Boolean).join(" · ");
+  return [plural(M.field, "player"), top && v ? `${firstName(top.name)} first on ${v}` : ""].filter(Boolean).join(", ");
 }
 
 /**
@@ -99,7 +99,7 @@ export function roundImages(rid, want = null, pid = null) {
   if (kinds.includes("cards")) {
     const players = [...M.players].sort((a, b) => (b.id === me) - (a.id === me));
     for (const p of players) choices.push({ key: `card:${p.id}`, group: "Cards", label: p.id === me ? "Your card" : p.name,
-      sub: p.gross === null ? "no return" : `${p.gross} gross${isMatchFormat(M.format) ? "" : ` · ${p.pts} pts`}`,
+      sub: p.gross === null ? "no return" : `${p.gross} gross${isMatchFormat(M.format) ? "" : `, ${p.pts} pts`}`,
       render: draw(() => sized(T, r.name, p.name, Tz => renderCards(M, Tz, [p.name], EXTRAS)[0].fig)) });
   }
   const key = pid ? `card:${pid}` : want || (choices[0]?.key.startsWith("bs:") ? choices[0].key : roundDefault(M, r));
@@ -120,7 +120,7 @@ function eventFormat(e, P) {
   return {
     title: e.name, kicker: "The format",
     sub: P.rounds.length ? `${fmtDate(P.rounds[0].date)}${P.rounds.length > 1 ? ` – ${fmtDate(P.rounds[P.rounds.length - 1].date)}` : ""}` : "",
-    rounds: P.rounds.map((rd, k) => ({ title: `${P.days ? "Stage" : "Round"} ${k + 1}`, sub: `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
+    rounds: P.rounds.map((rd, k) => ({ title: `${P.days ? "Stage" : "Round"} ${k + 1}`, sub: `${fmtDate(rd.date)}, ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
       flights: Fl.flightsIn(P, rd.id).map(f => {
         const to = f.from.map(s => s.flight).filter(Boolean);
         return { id: f.id, name: f.name, how: `${Fl.formatName(P, f.format)}${Fl.carried(P, f).length ? ", scores added on" : ""}`, from: (s => s.charAt(0).toUpperCase() + s.slice(1))(Fl.sourceText(P, f)),
@@ -134,10 +134,10 @@ function flightBoard(e, P, f) {
   const rd = P.rounds.find(x => x.id === f.round), match = Fl.isMatch(f), mp = Fl.onMatchPts(P, f), net = !mp && Fl.onNet(f), carried = Fl.carried(P, f), carries = carried.length > 0;
   // a board that adds on earlier rounds is the event's overall one, not the last round's
   const first = carries ? P.rounds.find(x => carried.some(c => c.round === x.id)) : null;
-  return { title: Fl.boardTitle(P, f), kicker: e.name, sub: first && first.date !== rd.date ? `${fmtDate(first.date)} to ${fmtDate(rd.date)}` : `${fmtDate(rd.date)} · ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
+  return { title: Fl.boardTitle(P, f), kicker: e.name, sub: first && first.date !== rd.date ? `${fmtDate(first.date)} to ${fmtDate(rd.date)}` : `${fmtDate(rd.date)}, ${courseTitle(courseBy(rd.course) || { name: rd.course })}`,
     right: Fl.formatName(P, f.format), unit: net ? "Net" : mp ? "Match points" : "Points",
     rows: match ? [] : Fl.standing(e, f, P).filter(x => x.holes).map(x => ({ place: x.place, tied: x.tied, name: x.name, twin: x.twin, value: net ? fmtToPar(x.net) : String(x.mp ?? x.pts),
-      sub: carries ? `${plural(x.rounds, "round")} · ${x.holes} holes` : `${x.holes} holes` })),
+      sub: carries ? `${plural(x.rounds, "round")}, ${x.holes} holes` : `${x.holes} holes` })),
     matches: match ? Fl.matchesOf(e, f).map(m => `${m.sides.A.join(" & ")} v ${m.sides.B.join(" & ")}: ${m.result || m.status}`) : [] };
 }
 
@@ -173,7 +173,7 @@ export function societyImages(gid, { kind, day = null, onDay = false, pid = null
   const draw = (title, name, make, date = null) => () => B.withBrand(brand, date, () => sized(T, title, name, make));
   const formats = S.cleanFormats(g.formats);
   const choices = formats.map(f => ({ key: `table:${f}`, label: tableLabel(formats, f),
-    sub: (() => { const rows = standingsFor(g, Ms, members, f).rows; return rows.length ? `${plural(rows.length, "player")} · ${firstName(rows[0].name)} on top` : "nobody ranked yet"; })(),
+    sub: (() => { const rows = standingsFor(g, Ms, members, f).rows; return rows.length ? `${plural(rows.length, "player")}, ${firstName(rows[0].name)} on top` : "nobody ranked yet"; })(),
     render: draw(g.name, STANDINGS_TITLES[f] || "Table", Tz => brand ? leagueSheet(standingsFor(g, Ms, members, f), g, Tz, f, styleOf(brand, "league")) : standingsPoster(standingsFor(g, Ms, members, f), g, Tz, f)) }));
   if (day) {
     choices.push({ key: "day", label: day.D.title, sub: day.D.says, render: draw(g.name, day.D.title, Tz => dayPoster(day.D, Tz)) });
@@ -190,7 +190,7 @@ export function societyImages(gid, { kind, day = null, onDay = false, pid = null
   }
   const me = S.me(), first = p => pid ? p.id === pid : isMyRow(p, me);
   for (const p of [...St.players].sort((a, b) => first(b) - first(a) || a.name.localeCompare(b.name)))
-    choices.push({ key: `season:${p.id}`, group: "Seasons", label: p.name, sub: `${plural(p.played, "day")} · ${fix(p.avgPts)} points a round`,
+    choices.push({ key: `season:${p.id}`, group: "Seasons", label: p.name, sub: `${plural(p.played, "day")}, ${fix(p.avgPts)} points a round`,
       render: draw(g.name, p.name, Tz => statsPlayerPoster(St, p, g, Tz, EXTRAS)) });
   const want = pid ? `season:${pid}` : onDay && day ? "day" : `table:${formats.includes(kind) ? kind : formats[0]}`;
   return { choices, open: Math.max(choices.findIndex(c => c.key === want), 0) };
@@ -203,6 +203,6 @@ export function mineImages(St, p) {
   const hi = acc && acc.hi !== null && acc.hi !== undefined ? acc.hi : null;
   const T = makeTheme(appTheme());
   const name = (S.me() || {}).name || p.name;
-  return { choices: [{ key: "mine", label: "Your season", sub: `${plural(p.played, "round")} · ${fix(p.avgPts)} points a round`,
+  return { choices: [{ key: "mine", label: "Your season", sub: `${plural(p.played, "round")}, ${fix(p.avgPts)} points a round`,
     render: () => sized(T, name, "My season", Tz => statsMinePoster(St, p, Tz, { ...EXTRAS, hi, name })) }], open: 0 };
 }

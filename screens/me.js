@@ -293,7 +293,7 @@ function about() {
   const st = Y.sync;
   const synced = st.status === "error" ? `Not synced: ${st.error}` : st.status === "syncing" ? "Syncing…" : st.status === "signedout" ? "Signed out" : st.status === "off" ? "Not connected" : `Synced${st.lastPull ? ` at ${new Date(st.lastPull).toTimeString().slice(0, 5)}` : ""}`;
   sub("About", `<div class="prose"><p><b>Hagolf</b> scores a round on the phone, keeps societies with the people you play with, and makes the posters and player cards, in any look.</p>
-    <p>Version ${esc(DATA.version)} · ${S.courses().length} courses · ${DATA.themes.length} themes.</p>
+    <p>Version ${esc(DATA.version)}, ${S.courses().length} courses, ${DATA.themes.length} themes.</p>
     <p>Handicaps follow the World Handicap System: course handicap from index, slope and rating, strokes by stroke index, Stableford against net par. Check a course's rating against the card in the clubhouse before a competition.</p>
     <p>Questions, or anything about your data: <a href="mailto:privacy@hagolf.app">privacy@hagolf.app</a>.</p></div>
     <div class="card"><div class="row"><div class="name">${esc(synced)}</div><button class="btn small" data-act="sync-now">Sync now</button></div></div>

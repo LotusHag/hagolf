@@ -153,7 +153,7 @@ export function players(rid, only = 0, keep = false) {
     const i = esc(e.playerId);   // a row is its golfer: another phone's change can reorder the card while this is open
     const info = seatInfo(r, c, e);
     const sub = [e.accountId && e.accountId === me ? "you" : "",
-      info.error || match ? "" : `course hcp ${fmtHcp(info.ch)}`, showGroups ? `group ${e.group || 1}` : "", (e.fromHole || 1) > 1 && e.fromHole - 1 !== S.startOf(r, e) ? `from hole ${c.first_hole + e.fromHole - 1}` : "", who === "some" && e.trackStats ? "putts and the rest" : ""].filter(Boolean).join(" · ");
+      info.error || match ? "" : `course hcp ${fmtHcp(info.ch)}`, showGroups ? `group ${e.group || 1}` : "", (e.fromHole || 1) > 1 && e.fromHole - 1 !== S.startOf(r, e) ? `from hole ${c.first_hole + e.fromHole - 1}` : "", who === "some" && e.trackStats ? "putts and the rest" : ""].filter(Boolean).join(", ");
     const side = sidedMatch(fmt) && !locked ? `<div class="eseg sides">${["A", "B"].map(sd => `<button data-act="side" data-i="${i}" data-s="${sd}" class="${e.side === sd ? "on" : ""}">${sd}</button>`).join("")}</div>` : "";
     return `<div class="card who" data-i="${i}">
       <div class="whotop"><${edits(e) ? `button class="wname" data-act="psheet" data-i="${i}"` : `div class="wname"`}><b>${esc(e.name)}</b><small>${esc(sub)}${info.error ? ` <span class="warn">${esc(info.error)}</span>` : ""}</small></${edits(e) ? "button" : "div"}>
@@ -193,7 +193,7 @@ export function players(rid, only = 0, keep = false) {
   // the server keeps a fixture's tees, start holes and ratings as the society set them: said, not silently put back
   if (fixed && !g) rows = `<p class="muted small">${FIXED_WHY}</p>${rows}`;
 
-  const opts = [formatLabel(fmt), r.date === S.today() ? "today" : fmtDate(r.date), r.allowance !== 100 && !match ? `${r.allowance}%` : "", lg.length ? `counts: ${lg.map(g => g.name).join(", ")}` : ""].filter(Boolean).join(" · ");
+  const opts = [formatLabel(fmt), r.date === S.today() ? "today" : fmtDate(r.date), r.allowance !== 100 && !match ? `${r.allowance}%` : "", lg.length ? `counts: ${lg.map(g => g.name).join(", ")}` : ""].filter(Boolean).join(", ");
   // the course on a line of its own, whole: tapped, Where? again, to put this same card on the club meant
   const where = courseSwaps(r) ? `<button data-act="course" aria-label="Change the course: ${esc(roundWhere(r))}"><span>${esc(roundWhere(r))}</span><span class="chev">›</span></button>` : `<p>${esc(roundWhere(r))}</p>`;
   const ready = sidedMatch(fmt) ? people.some(e => e.side === "A") && people.some(e => e.side === "B")
@@ -228,7 +228,7 @@ export function players(rid, only = 0, keep = false) {
     }
     if (act === "drop-round") return dropRound(rid);
     if (act === "menu") {
-      const v = await sheet({ title: roundName(r), body: `<div class="list"><button data-sheet="drop"><span class="lead">${ICONS.x}<div><div class="name">${r.status === "done" ? "Delete this round" : "Discard this round"}</div><div class="muted small">Everywhere · Undo is there for a moment</div></div></span></button></div>`, actions: [{ label: "Cancel", value: "no" }] });
+      const v = await sheet({ title: roundName(r), body: `<div class="list"><button data-sheet="drop"><span class="lead">${ICONS.x}<div><div class="name">${r.status === "done" ? "Delete this round" : "Discard this round"}</div><div class="muted small">Everywhere. You can undo it for a moment.</div></div></span></button></div>`, actions: [{ label: "Cancel", value: "no" }] });
       if (v === "drop") dropRound(rid);
       return;
     }
@@ -409,7 +409,7 @@ export async function addSheet(r, c) {
   const twin = name => [...roster, ...theirs].filter(x => S.nameKey(x.name) === S.nameKey(name)).length > 1;
   const playedWith = [...roster.filter(p => !me || p.id !== me.id).map(p => ({ kind: "roster", p })), ...theirs.map(p => ({ kind: "golfer", p }))]
     .sort((a, b) => a.p.name.localeCompare(b.p.name));
-  const pwSub = ({ kind, p }) => [hiSub(S.currentIndex(p)), kind === "golfer" && twin(p.name) && keeper(p.owner) ? `kept by ${keeper(p.owner)}` : ""].filter(Boolean).join(" · ");
+  const pwSub = ({ kind, p }) => [hiSub(S.currentIndex(p)), kind === "golfer" && twin(p.name) && keeper(p.owner) ? `kept by ${keeper(p.owner)}` : ""].filter(Boolean).join(", ");
   const hiSub = hi => hi !== null && hi !== undefined ? `index ${fmtIndex(Number(hi))}` : "no index yet";
   const line = (kind, id, name, sub, look = null) => `<button class="addrow" data-sheet="${kind}:${esc(id)}" data-q="${esc(name.toLowerCase())}">${avatar(name, "", look)}<span><b>${esc(name)}</b><small>${esc(sub)}</small></span><span class="plus">+</span></button>`;
   const v = await sheet({ title: "Add a player", body: `
@@ -486,7 +486,7 @@ async function playerSheet(r, c, shown, why = null, hiOff = false) {
   const ov = pchOf(r, e);
   // a fixture's groups and field are its flights: a golfer is taken off, or moved, on the society's site
   const showGroups = !fixed && (r.entries.length > 4 || r.entries.some(x => (x.group || 1) > 1));
-  const v = await sheet({ title: e.name, lead: Mo.isMatchFormat(r.format) ? "Match play: no handicap" : info.error ? info.error : `Course handicap ${fmtHcp(info.ch)} · plays off ${fmtHcp(info.ph)}`, body: `<form id="psf">
+  const v = await sheet({ title: e.name, lead: Mo.isMatchFormat(r.format) ? "Match play: no handicap" : info.error ? info.error : `Course handicap ${fmtHcp(info.ch)}, plays off ${fmtHcp(info.ph)}`, body: `<form id="psf">
       ${Mo.isMatchFormat(r.format) ? "" : `<div class="two"><label>Handicap index <span class="muted">(empty: none yet)</span><input name="hi" inputmode="decimal" value="${esc(hiShown(e))}" ${hiOff ? "disabled" : ""}></label>
         ${fixed ? "" : `<label>Course hcp <span class="muted">(club table)</span><input name="pch" inputmode="numeric" value="${ov ?? ""}" placeholder="worked out"></label>`}</div>`}
       ${c.unlisted ? "" : `<p class="pickline">Tee</p><div class="tees">${tees.map(t => `<label class="tee ${t === e.tee ? "on" : ""}" style="--c:${teeColor(t)}"><input type="radio" name="tee" value="${esc(t)}" ${t === e.tee ? "checked" : ""} ${fixed ? "disabled" : ""} hidden><i></i></label>`).join("")}</div>`}

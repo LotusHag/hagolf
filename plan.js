@@ -104,7 +104,7 @@ export function pairUp(n, how, rand = Math.random) {
 export function flightTitle(P, f, short = false) {
   const k = roundIndex(P, f.round) + 1, many = flightsIn(P, f.round).length > 1, w = P.days ? "Stage" : "Round";
   if (short) return many ? f.name : `${w} ${k}`;
-  return P.rounds.length > 1 && many ? `${w} ${k} · ${f.name}` : many ? f.name : `${w} ${k}`;
+  return P.rounds.length > 1 && many ? `${w} ${k}, ${f.name}` : many ? f.name : `${w} ${k}`;
 }
 
 export const ordinalOf = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
@@ -232,7 +232,7 @@ export function planLines(P, field = null) {
     // a last knockout of 2 is the final: no pairing to tell
     const pair = !isMatch(f) || fromField(f) ? "" : n && n[i] === 2 && i === P.rounds.length - 1 ? ", the final" : `, ${PAIRINGS[f.pair || "seeded"][0].toLowerCase()}`;
     const groups = f.format !== "groupmatch" ? "" : f.size ? ` of ${f.size}` : ", as one group";
-    return `${multi ? `Day ${dayIndex(P, rd.date) + 1} · ` : ""}${who ? `${who} · ` : ""}${holes}${fmt.toLowerCase()}${groups}${pair}`;
+    return `${multi ? `Day ${dayIndex(P, rd.date) + 1}, ` : ""}${who ? `${who}, ` : ""}${holes}${fmt.toLowerCase()}${groups}${pair}`;
   })).flat();
 }
 

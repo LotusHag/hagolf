@@ -42,8 +42,8 @@ export function donut(counts, big, small) {
 }
 export function donutKey(counts, per = 0, unit = "round") {
   const total = sumc(counts);
-  return `<ul class="dkey">${SCORE_BUCKETS.map((b, k) => `<li class="${counts[k] ? "" : "off"}"><i class="${b.key}"></i><span>${b.label}</span><b class="num">${counts[k]}</b>
-    <small>${counts[k] ? `${pct(counts[k], total)}%${per ? ` · ${fix(counts[k] / per)} a ${unit}` : ""}` : "&mdash;"}</small></li>`).join("")}</ul>`;
+  return `<ul class="dkey">${per && total ? `<li class="dkh" aria-hidden="true"><span></span><small>a ${unit}</small></li>` : ""}${SCORE_BUCKETS.map((b, k) => `<li class="${counts[k] ? "" : "off"}"><i class="${b.key}"></i><span>${b.label}</span><b class="num">${counts[k]}</b>
+    <small>${counts[k] ? `${pct(counts[k], total)}%` : ""}</small>${per ? `<small>${counts[k] ? `${fix(counts[k] / per)}<span class="sr"> a ${unit}</span>` : ""}</small>` : ""}</li>`).join("")}</ul>`;
 }
 const donutTip = lead => `<p>${lead}</p>
   <p>Each hole is counted by its score against par, before any handicap strokes: a birdie is one under, a bogey one over. The ring is how they split, and the figure in the middle is the share played in par or better.</p>
@@ -69,7 +69,7 @@ function formChart(rs) {
   const top = Math.max(...rs.map(r => Math.max(val(r), fld(r) || 0)), 0.01);
   const cols = rs.map(r => {
     const h = (val(r) / top) * 88, f = fld(r) === null ? null : (fld(r) / top) * 88;
-    const title = `${fmtDate(r.date)} · ${r.where}${r.loop ? ` · ${whereName(r.loop)}` : ""} · ${r.pts} points over ${plural(r.n, "hole")}${r.fieldPts === null ? "" : `, the rest of the field ${fix(r.fieldPts)}`}`;
+    const title = `${fmtDate(r.date)}, ${r.where}${r.loop ? `, ${whereName(r.loop)}` : ""}, ${r.pts} points over ${plural(r.n, "hole")}${r.fieldPts === null ? "" : `, the rest of the field ${fix(r.fieldPts)}`}`;
     return `<a class="fcol" href="#review/${r.id}" title="${esc(title)}"><div class="fplot">${rs.length <= 10 ? `<b class="fval num" style="bottom:calc(${h}% + 2px)">${mixed ? fix(val(r), 2) : r.pts}</b>` : ""}
         ${f === null ? "" : `<i class="fghost" style="height:${f}%"></i>`}<i class="fbar" style="height:${h}%"></i></div><small>${esc(shortDate(r.date))}</small></a>`;
   }).join("");
@@ -109,7 +109,7 @@ const xbody = (name, span, cells, cls = "") => `<tbody${cls ? ` class="${cls}"` 
 const XTAB_SHORT = { fairway: "Fwy", upDown: "U&amp;D", penalty: "Pen", bunkers: "Bunk", sandOut: "Out" };
 
 const holeRow = (label, x) => x && x.holes ? { label, v: x.pts, big: fix(x.pts, 2),
-  sub: `${fmtSigned(x.vspar, 2)} a hole · ${plural(x.holes, "hole")}` } : null;
+  sub: `${fmtSigned(x.vspar, 2)} a hole, ${plural(x.holes, "hole")}` } : null;
 const holesTip = who => `<p>How ${who} plays each kind of hole, cut two ways: <b>Par</b> splits them into par 3s, 4s and 5s, <b>Stroke index</b> into the hardest, middle and easiest third of the card. Each bar is the Stableford points a hole of that kind is worth on average; under it, how far the average score is over or under par, and how many have been played.</p>
   <p>Every scorecard gives each hole a stroke index, the number that ranks the holes from hardest (1) to easiest. The hardest holes are also where handicap strokes are given, which is why they often pay the most Stableford points even though they are played worst against par.</p>
   <p>The mark is net par: two points, a hole played exactly to the handicap. A bar past it is drawn green.</p>`;
@@ -125,7 +125,7 @@ function holeKinds(x, who, gains = null) {
   const bars = rows => rows.length ? `${barRows(rows, { top: 3, mark: 2 })}${markKey("net par")}` : "";
   return `${h2tip("Hole breakdown", `${holesTip(who)}${gains ? gains.tip : ""}`)}
     ${switched("holes", [{ k: "par", label: "Par", html: bars(pars) }, { k: "index", label: "Stroke index", html: bars(bands) }, gains && { k: "gains", label: "Where to gain", html: gains.html }],
-      body => `<div class="card">${leads([lead(fix(x.pts, 2), "points a hole", "every hole")])}<div class="sgap"></div>${body}</div>`)}`;
+      body => `<div class="card">${leads([lead(fix(x.pts, 2), "points a hole")])}<div class="sgap"></div>${body}</div>`)}`;
 }
 
 // rounds behind each figure in the form table: spread needs two, last three three, trend four (model.js)
@@ -267,12 +267,25 @@ function gainsSelf(St, p, who, mixed) {
   const g = gainsFor(p, mixed, { kind: () => ({ pts: p.pts, holes: p.holes }), skill: ownBest(St, p) }).slice(0, 3);
   const unit = mixed ? "per 18" : "a round";
   const your = who === "you" ? "your" : `${who}'s`, own = who === "you" ? "your" : "their";
+  const misses = gainsMiss(p, mixed);
   return { tip: `<p><b>Where to gain</b> measures ${your} game against nothing but ${own} own cards.</p>
       <p>Where the cards keep putts, greens, fairways, up and downs or penalties, each is set against ${own} better half of rounds at it: the half of the rounds, from four kept, in which ${who === "you" ? "you" : "they"} putted best, hit the most greens, and so on. <b>Worth</b> is the gap, times how often it comes up in a round, times what it costs. ${gainsSkillTip}</p>
       <p>Where they do not, each kind of hole is set against ${own} points a hole over every hole, and worth is what bringing it up to that average would add ${mixed ? "per 18 holes" : "to a round"}. ${gainsKindTip}</p>
-      <p>A reading needs ${RATE_MIN} attempts, a kind of hole ${GAIN_MIN} holes.</p>`,
-    html: !g.length ? `<p class="muted small" style="margin:0">Nothing sits clearly below ${own} own level yet.</p>`
-      : g.map(x => `<div class="kv"><span>${esc(x.label)}</span><span class="muted">${x.fmt(x.now)} ${x.say} against ${x.fmt(x.base)} · <b class="acc">${fmtSigned(x.worth)}</b> ${unit}</span></div>`).join("") };
+      <p>A reading needs ${RATE_MIN} attempts, a kind of hole ${GAIN_MIN} holes.</p>${misses ? `<p><b>Tee shots</b> sets the misses side by side: how many strokes more ${who === "you" ? "you take" : "they take"} on a hole after missing short, long, left or right than after hitting the fairway, and what that adds up to ${mixed ? "per 18 holes" : "in a round"}. A side is priced from four misses, set against four fairways hit.</p>` : ""}`,
+    html: switched("gains", [{ k: "game", label: "Whole game", html: !g.length ? `<p class="muted small" style="margin:0">Nothing sits clearly below ${own} own level yet.</p>`
+      : g.map(x => `<div class="kv"><span>${esc(x.label)}</span><span class="muted">${x.fmt(x.now)} ${x.say} against ${x.fmt(x.base)}, <b class="acc">${fmtSigned(x.worth)}</b> ${unit}</span></div>`).join("") }, misses && { k: "misses", label: "Tee shots", html: `${misses}<p class="muted small" style="margin:8px 0 0">Strokes lost ${unit} against hitting the fairway</p>` }]) };
+}
+
+const MISS_WORD = { short: "Short", long: "Long", left: "Left", right: "Right" };
+/** Short, long, left and right side by side: what each kind of miss off the tee costs a round, on the golfer's own cards. Null until one can be priced. */
+function gainsMiss(p, mixed) {
+  const s = p.statline, m = s && s.missCost;
+  if (!m || !Object.values(m).some(x => x.cost !== null)) return null;
+  const holes = mixed ? 18 : p.holes / p.played;
+  return barRows(Object.entries(MISS_WORD).map(([k, label]) => {
+    const { holes: n, cost } = m[k], worth = cost === null ? null : cost * (n / s.holes) * holes;
+    return { label, v: worth ?? 0, big: worth === null ? "–" : fmtSigned(worth), sub: `${plural(n, "miss", "misses")}${cost === null ? "" : `, ${fmtSigned(cost)} strokes each`}` };
+  }));
 }
 
 const MATCH_TIP = "Match play rounds count here and nowhere else on this page: a match is settled hole by hole on who won it, so its strokes and points say nothing about anyone's golf.";
@@ -294,7 +307,7 @@ function fieldRing(St, said) {
   const F = St.field;
   return `<div class="card statcard hasi">${infoBtn("How the holes went", donutTip(said), "corner")}
       <div class="dwrap">${donut(F.counts, `${pct(parOrBetter(F), F.holes)}%`, "par or better")}${donutKey(F.counts, F.rounds, "round")}</div>
-      <p class="muted small" style="margin:10px 0 0">${plural(F.holes, "hole")} · ${fix(F.avgPts)} pts a round · ${fmtSigned(F.vspar, 2)} a hole against par</p></div>`;
+      <p class="muted small" style="margin:10px 0 0">${plural(F.holes, "hole")}, ${fix(F.avgPts)} pts a round, ${fmtSigned(F.vspar, 2)} a hole against par</p></div>`;
 }
 
 /** One bar a player, best scores on the left: how often each is at par or better. */
@@ -308,7 +321,7 @@ function whoScoresWhat(St, where = "in this society") {
 /** `who` is null for the whole society, or the chosen players' names, already escaped. */
 function fieldStats(St, nines = "", who = null) {
   const F = St.field;
-  const recSub = r => `${firstName(r.player)} · ${shortDate(r.date)}`;
+  const recSub = r => `${firstName(r.player)}, ${shortDate(r.date)}`;
   const over = `${plural(F.holes, "hole")} over ${plural(F.rounds, "round")} on ${plural(F.cards, "day")}`;
   return `
     ${fieldRing(St, who ? `Every hole ${who} played in this society${St.players.length > 1 ? ", taken together" : ""}: ${over}.` : `Every hole this society has played: ${over}.`)}
@@ -332,7 +345,7 @@ function playerStats(St, p, nines = "", gid = "", cards = [], only = null, named
   const R = p.rest, one = p.played === 1, first = firstName(p.name);
   const tile = (big, small) => `<div><b class="num">${big}</b><small>${small}</small></div>`;
   const fig = (big, label, sub = "") => `<div><b class="num">${big}</b><small>${label}</small>${sub ? `<i>${sub}</i>` : ""}</div>`;
-  const recSub = r => `${shortDate(r.date)} · ${whereName(r.where)}`;
+  const recSub = r => `${shortDate(r.date)}, ${whereName(r.where)}`;
   const line = (label, value) => `<div class="kv"><span>${label}</span><span class="muted">${value}</span></div>`;
   const per = k => p.played ? p.counts[k] / p.played : 0;
   const birdies = p.counts[0] + p.counts[1];
@@ -378,7 +391,7 @@ function playerStats(St, p, nines = "", gid = "", cards = [], only = null, named
     ${want("notiles") && only ? "" : `<div class="mecard"><div class="stats">${tile(p.played, plural(p.played, "round").split(" ")[1])}${tile(fix(p.avgPts), "avg pts")}${one ? "" : tile(p.bestPts, "best")}${p.returns ? tile(fmtToPar(Math.round(p.avgTopar)), "avg to par") : ""}${p.wins ? tile(p.wins, plural(p.wins, "win").split(" ")[1]) : ""}</div></div>`}
     <div class="card statcard hasi">${infoBtn("How the holes went", donutTip(`Every hole ${third ? `${esc(first)} has played${society ? " in this society" : ""}` : "you have played"}: ${plural(p.holes, "hole")} over ${plural(p.played, "round")}. ${third ? esc(first) : "You"} ${birdies ? `make${third ? "s" : ""} ${fix(birdies / p.played)} birdies or better` : `${third ? "has" : "have"} yet to make a birdie`} and ${fix(per(2))} pars a round.`), "corner")}
       <div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts, p.played, "round")}</div>
-      <p class="muted small" style="margin:10px 0 0">${plural(p.holes, "hole")} · ${fmtSigned(p.vspar, 2)} a hole against par</p></div>
+      <p class="muted small" style="margin:10px 0 0">${plural(p.holes, "hole")}, ${fmtSigned(p.vspar, 2)} a hole against par</p></div>
     ${one || !society ? "" : `${h2tip("Round by round", `One bar a round, oldest on the left: ${society ? `${esc(first)}'s` : "your"} points ${mixed ? "a hole, because the rounds mix nines and eighteens" : "in each round"}.${society ? " The grey column behind a bar is what everyone else in the society scored that day." : ""} Tap a bar for that card.`)}${formChart(p.rounds)}`}
 ` : ""}
     ${want("core") || want("habits") ? form : ""}
@@ -443,18 +456,18 @@ function rivalCard(r, me, them) {
   const better = (a, b) => r.lower ? a < b : a > b;
   const mark = l !== null && Math.abs(l) >= 1;
   const verdict = rivalVerdict(r, me, them);
-  const tile = (label, n, v, up) => `<div class="sside ${up ? "up" : ""}"><small>${label}<i>${plural(n, "round")}${up ? " · better" : ""}</i></small><b class="num">${val(v)}</b></div>`;
+  const tile = (label, n, v, up) => `<div class="sside ${up ? "up" : ""}"><small>${label}<i>${plural(n, "round")}${up ? ", better" : ""}</i></small><b class="num">${val(v)}</b></div>`;
   const split = r.lift === null
     ? `<p class="muted small" style="margin:10px 0 0">Splitting ${them}'s good days from their bad ones needs two rounds of each; so far ${r.goodN} better than their own average and ${r.badN} worse.${verdict ? ` ${verdict}` : ""}</p>`
     : `<div class="split">${tile(`${them} better than their average`, r.goodN, r.onGood, mark && better(r.onGood, r.onBad))}${tile(`${them} worse than it`, r.badN, r.onBad, mark && better(r.onBad, r.onGood))}</div>
       ${verdict ? `<p class="muted small" style="margin:10px 0 0">${verdict}</p>` : ""}`;
-  return `<div class="card rival"><div class="rhead"><b>${esc(r.name)}</b><span class="muted small">${plural(r.played, "round")} together · ${rivalRecord(r, me, them)}</span></div>
+  return `<div class="card rival"><div class="rhead"><b>${esc(r.name)}</b><span class="muted small">${plural(r.played, "round")} together, ${rivalRecord(r, me, them)}</span></div>
     <div class="tapes mine">${tapeRow(unit, r.myAvg, r.theirAvg, r.lower, val)}</div>
     ${r.sg && r.sg.total !== null ? `<div class="sgline">${sgWords(r.sg, them)}</div>` : ""}${split}</div>`;
 }
 function rivalRows(rs, me, nameOf) {
   return `<div class="card rivalrows">${rs.map(r => { const val = v => r.scale ? fix(v * r.scale) : fix(v, 2);
-    return `<div class="kv"><span>${esc(r.name)}</span><span class="muted">${val(r.myAvg)} to ${val(r.theirAvg)} · ${rivalRecord(r, me, nameOf(r))}</span></div>`; }).join("")}</div>`;
+    return `<div class="kv"><span>${esc(r.name)}</span><span class="muted">${val(r.myAvg)} to ${val(r.theirAvg)}, ${rivalRecord(r, me, nameOf(r))}</span></div>`; }).join("")}</div>`;
 }
 function rivalsBlock(St, p, gid, cards = []) {
   const basis = H2H_BASES.some(([k]) => k === ui.basis[gid]) ? ui.basis[gid] : "points";
@@ -563,9 +576,9 @@ function ninesFieldBlock(gid, rounds, only = null) {
   const table = [...rows.values()].map(e => ({ ...e, played: e.pts.length, avgPts: e.pts.reduce((a, b) => a + b, 0) / e.pts.length, bestGross: e.gs.length ? Math.min(...e.gs) : null, avgGross: e.gs.length ? e.gs.reduce((a, b) => a + b, 0) / e.gs.length : null }))
     .sort((a, b) => b.avgPts - a.avgPts || (a.avgGross ?? 99) - (b.avgGross ?? 99) || a.name.localeCompare(b.name));
   return `${h2tip("The nines walked", `This club's loops are rated on their own, so every nine is scored on its own stroke index and course rating, whether it was walked alone or as half of an 18. Pick a loop; the bars rank the players on it by average points, and the mark is net par, eighteen points.`)}
-    <label>Loop<select data-act="ninetab">${nines.map(x => `<option value="${esc(x.slug)}" ${x.slug === pick ? "selected" : ""}>${esc(nineName(x.slug))} · ${plural(x.played, "card")}</option>`).join("")}</select></label>
+    <label>Loop<select data-act="ninetab">${nines.map(x => `<option value="${esc(x.slug)}" ${x.slug === pick ? "selected" : ""}>${esc(nineName(x.slug))}, ${plural(x.played, "card")}</option>`).join("")}</select></label>
     <div class="card" style="margin-top:12px">${barRows(table.map((e, i) => ({ label: `${i + 1}. ${e.name}`, v: e.avgPts, big: fix(e.avgPts),
-      sub: [`${e.played} walked`, e.bestGross === null ? "" : `best ${e.bestGross}`, e.avgGross === null ? "" : `avg ${fix(e.avgGross)}`].filter(Boolean).join(" · ") })), { top: 27, mark: 18 })}
+      sub: [`${e.played} walked`, e.bestGross === null ? "" : `best ${e.bestGross}`, e.avgGross === null ? "" : `avg ${fix(e.avgGross)}`].filter(Boolean).join(", ") })), { top: 27, mark: 18 })}
       ${markKey("net par")}</div>
     ${loop.unrated.length ? `<p class="muted small" style="margin:10px 4px">${namesList(loop.unrated)} walked it too. This loop carries no rating for the tees they played, so there is no way to work out their strokes on it.</p>` : ""}`;
 }
@@ -574,7 +587,7 @@ export function ninesPlayerBlock(rounds, pid, first) {
   if (!nines.length) return "";
   return `${h2tip("Nines walked", `<p>Each loop is scored on its own stroke index and course rating, whether ${esc(first)} walked it alone or as half of an 18, so the loops can be compared with each other.</p><p>Each bar is the average Stableford points on that loop. The mark is net par, eighteen points: a nine played exactly to the handicap.</p>`)}
     <div class="card">${barRows(nines.map(x => ({ label: nineName(x.slug), v: x.avgPts, big: fix(x.avgPts),
-      sub: [`${x.played} walked`, x.bestGross === null ? "" : `best ${x.bestGross}`, x.avgGross === null ? "" : `avg ${fix(x.avgGross)}`].filter(Boolean).join(" · ") })), { top: 27, mark: 18 })}
+      sub: [`${x.played} walked`, x.bestGross === null ? "" : `best ${x.bestGross}`, x.avgGross === null ? "" : `avg ${fix(x.avgGross)}`].filter(Boolean).join(", ") })), { top: 27, mark: 18 })}
       ${markKey("net par")}</div>`;
 }
 export function ninesForPoster(rounds, members) {
@@ -670,10 +683,10 @@ function honourWhen(e) {
   const r = e.round;
   if (!r) return e.date ? `reached ${esc(shortDate(e.date))}` : "";
   // a run that ran over from one card to the next is dated from where it began to where it got this long
-  const when = e.from && e.from !== r ? `${esc(shortDate(e.from.date))} to ${esc(shortDate(r.date))}` : `${esc(shortDate(r.date))} · ${esc(whereName(r.where))}`;
+  const when = e.from && e.from !== r ? `${esc(shortDate(e.from.date))} to ${esc(shortDate(r.date))}` : `${esc(shortDate(r.date))}, ${esc(whereName(r.where))}`;
   // the worst hole says which hole, and what went on the card there
-  const hole = e.hole ? ` · ${esc(e.hole.score)} on hole ${esc(e.hole.label)}, a par ${esc(e.hole.par)}` : "";
-  return `${when}${hole}${e.ongoing ? ` · <em class="going">still going</em>` : ""}`;
+  const hole = e.hole ? `, ${esc(e.hole.score)} on hole ${esc(e.hole.label)}, a par ${esc(e.hole.par)}` : "";
+  return `${when}${hole}${e.ongoing ? `, <em class="going">still going</em>` : ""}`;
 }
 const honourValue = (key, e) => { const u = HONOURS[key][1](e); return `${esc(e.value)}${u ? ` <span class="u">${esc(u)}</span>` : ""}`; };
 
@@ -690,7 +703,7 @@ function honoursDoor(g, Ms, members, St) {
   // the trophies on the card are the ones won; a society with none yet shows the first four there are to win
   const won = recs.filter(r => !r.booby && r.value !== null), shown = (won.length ? won : recs.filter(r => !r.booby)).slice(0, 4);
   return `<a class="card honrow" href="#league/${esc(g.id)}/honours"><span class="tros">${shown.map(r => TROPHIES[r.key]).join("")}</span><span class="t"><b>Honours board</b>
-    <span>${set(true) + set(false) ? `${set(true)} of ${of(true)} won · ${set(false)} ${set(false) === 1 ? "booby prize" : "booby prizes"} handed out` : "Every record still to win"}</span></span><span class="chev">›</span></a>`;
+    <span>${set(true) + set(false) ? `${set(true)} of ${of(true)} won, ${set(false)} ${set(false) === 1 ? "booby prize" : "booby prizes"} handed out` : "Every record still to win"}</span></span><span class="chev">›</span></a>`;
 }
 
 /** A society's numbers: the ring, the honours, form, who scores what; the rest each on a page of its own (`part`). */
@@ -698,7 +711,7 @@ export function societyNumbers(g, Ms, members, part = "") {
   const St = leagueStats(Ms, members);
   if (!St.rounds.length) return `<p class="muted center" style="margin:30px 0">No finished rounds in this society yet.</p>`;
   const F = St.field, gid = esc(g.id);
-  const recSub = r => `${firstName(r.player)} · ${shortDate(r.date)}`;
+  const recSub = r => `${firstName(r.player)}, ${shortDate(r.date)}`;
   const who = "everyone in this society together";
   // one page for par and stroke index; it keeps the last pick, an old hardest-holes link opens on stroke index
   if (part === "holes" || part === "hardest") { if (part === "hardest") ui.pane.holes = "index"; return `<div class="statsbody">${holeKinds(F, who)}</div>`; }
@@ -836,7 +849,7 @@ function majorRecords(rounds, rows, n9and18, gid) {
       const best = low ? Math.min(...v) : Math.max(...v);
       return rs.filter(r => r[key] === best);
     };
-    const said = hs => hs.length > 1 ? esc(andNames(hs)) : `${esc(hs[0].player)} · ${esc(shortDate(hs[0].date))}`;
+    const said = hs => hs.length > 1 ? esc(andNames(hs)) : `${esc(hs[0].player)}, ${esc(shortDate(hs[0].date))}`;
     const link = hs => hs.length === 1 ? `#review/${esc(hs[0].id)}` : "";
     const stb = top("pts"), low = top("topar", true);
     out.push(recRow(TROPHIES[n === 9 ? "stb9" : "stb18"], `Highest Stableford${len}`, stb ? String(stb[0].pts) : null, "pts", stb && said(stb), stb && link(stb)));
@@ -868,8 +881,8 @@ function holesByCourse(St, days) {
     // hardest is the furthest over par; level, the lower stroke index
     const hard = [...holes].sort((a, b) => b.vspar - a.vspar || a.si - b.si);
     const rank = x => { const i = hard.indexOf(x); return i === 0 ? "hardest" : i === hard.length - 1 ? "easiest" : `${ordinal(i + 1)} hardest`; };
-    return `<div class="card dists"><div class="caps muted mcourse">${esc(C.where)} · ${plural(C.majors.size, "major")}</div>${inlineKey()}
-      ${holes.map(x => `<div class="drow"><div class="dname">Hole ${esc(x.label)} · par ${x.par}<small class="muted">${rank(x)} · ${fmtSigned(x.vspar, 2)} · ${fix(x.pts, 2)} pts · index ${x.si}</small></div>${distBar(x.counts)}</div>`).join("")}</div>`;
+    return `<div class="card dists"><div class="caps muted mcourse">${esc(C.where)}, ${plural(C.majors.size, "major")}</div>${inlineKey()}
+      ${holes.map(x => `<div class="drow"><div class="dname">Hole ${esc(x.label)}, par ${x.par}<small class="muted">${rank(x)}, ${fmtSigned(x.vspar, 2)}, ${fix(x.pts, 2)} pts, index ${x.si}</small></div>${distBar(x.counts)}</div>`).join("")}</div>`;
   }).join("");
 }
 
@@ -895,7 +908,7 @@ export function majorsStatsBody(g, Ms, members) {
   const byMajor = days.length < 2 ? "" : `${h2tip("Major by major", `<p>Newest first: how many played, what won each trophy and the field's average Stableford points, so it shows what it has taken to win.</p>`)}
     <table class="stand xtab"><thead><tr><th>Field</th><th>Stableford</th><th>Gross</th><th>Avg pts</th></tr></thead>
       ${[...days].reverse().map(d => { const ws = d.stbl.filter(p => p.place === 1), wg = d.gross.filter(p => p.place === 1);
-        return xbody(`${majorName(d.c)}${d.c.date ? ` · ${shortDate(d.c.date)}` : ""}`, 4, `<td>${d.stbl.length}</td>
+        return xbody(`${majorName(d.c)}${d.c.date ? `, ${shortDate(d.c.date)}` : ""}`, 4, `<td>${d.stbl.length}</td>
           <td>${ws.length ? `<b class="num">${ws[0].pts}</b><small class="tsub">${esc(andNames(ws))}</small>` : "&ndash;"}</td>
           <td>${wg.length ? `<b class="num">${wg[0].gross}</b><small class="tsub">${esc(andNames(wg))}</small>` : "&ndash;"}</td>
           <td>${d.stbl.length ? fix(mean(d.stbl.map(p => p.pts))) : "&ndash;"}</td>`); }).join("")}</table>`;
@@ -920,7 +933,7 @@ export function majorsPlayerBody(g, Ms, members, pid) {
     ${h2tip("Their majors", `<p>Newest first: where ${esc(firstName(r.name))} finished on each of the major's two boards, and the trophies won. Tap one for the whole day.</p>`)}
     <div class="rows">${[...days].reverse().map(d => { const x = d.stbl.find(q => q.id === pid), y = d.gross.find(q => q.id === pid), w = won(x, y);
       return `<a class="hrow" href="#league/${esc(g.id)}/day/${d.href}"><span class="t"><b>${esc(majorName(d.c))}</b>
-        <span>${esc([d.c.date ? fmtDate(d.c.date) : "", d.where, line("Stableford", x, x && `${x.pts} pts`), line("gross", y, y && `${y.gross}`), w ? `won the ${w}` : ""].filter(Boolean).join(" · "))}</span></span>
+        <span>${esc([d.c.date ? fmtDate(d.c.date) : "", d.where, line("Stableford", x, x && `${x.pts} pts`), line("gross", y, y && `${y.gross}`), w ? `won the ${w}` : ""].filter(Boolean).join(", "))}</span></span>
         ${w ? `<span class="ricon">${ICONS.trophy}</span>` : `<span class="chev">›</span>`}</a>`; }).join("")}</div>
     ${p ? fieldRing({ field: { ...p, rounds: p.played } }, `Every hole ${esc(firstName(r.name))} has played in this society's majors: ${plural(p.holes, "hole")} over ${plural(p.played, "major")}.`) : ""}</div>`;
 }
@@ -938,7 +951,7 @@ function marginChart(H, fA, fB, unit) {
     const h = r.winner === "tie" ? 0 : r.margin === null ? 100 : Math.max(8, (r.margin / top) * 100);
     const val = r.margin === null ? "NR" : r.margin;
     const who = r.winner === "a" ? fA : r.winner === "b" ? fB : "";
-    const title = `${fmtDate(r.date)} · ${r.where} · ${r.winner === "tie" ? "halved" : `${who} by ${r.margin === null ? "default" : plural(r.margin, unit)}`}`;
+    const title = `${fmtDate(r.date)}, ${r.where}, ${r.winner === "tie" ? "halved" : `${who} by ${r.margin === null ? "default" : plural(r.margin, unit)}`}`;
     const bar = r.winner === "tie" ? `<i class="mtie"></i>`
       : `<i class="mbar ${r.winner}${r.margin === null ? " nr" : ""}" style="height:${h * 0.4}%"></i>${said ? `<b class="mval num ${r.winner}" style="--h:${h * 0.4}%">${val}</b>` : ""}`;
     return `<a class="mcol" href="#review/${esc(r.id)}" title="${esc(title)}"><div class="mplot">${bar}</div><small>${esc(shortDate(r.date))}</small></a>`;
@@ -978,7 +991,7 @@ export function h2hParts(Ms, H, a, b, A_, B_, basis) {
       <div class="a">${donut(pa.counts, `${pct(parOrBetter(pa), pa.holes)}%`, "par or better")}<b>${esc(fA)}</b></div>
       <div class="b">${donut(pb.counts, `${pct(parOrBetter(pb), pb.holes)}%`, "par or better")}<b>${esc(fB)}</b></div></div>
       <ul class="h2key">${key}</ul>
-      <p class="muted small center" style="margin:10px 0 0">${each} · a hole against par: ${esc(fA)} ${fmtSigned(pa.vspar, 2)}, ${esc(fB)} ${fmtSigned(pb.vspar, 2)}</p></div>`;
+      <p class="muted small center" style="margin:10px 0 0">${each}, a hole against par: ${esc(fA)} ${fmtSigned(pa.vspar, 2)}, ${esc(fB)} ${fmtSigned(pb.vspar, 2)}</p></div>`;
 
   const per = (p, ks) => pct(ks.reduce((s, k) => s + p.counts[k], 0), p.holes);
   const both = (x, y) => x && y && x.holes >= 6 && y.holes >= 6;
@@ -1012,7 +1025,7 @@ export function h2hParts(Ms, H, a, b, A_, B_, basis) {
     return x.id ? `<a class="${cls}" href="#review/${esc(x.id)}">${inner}</a>` : `<span class="${cls}">${inner}</span>`;
   };
   const row = (icon, label, x, y, w) => x || y ? `<div class="rrow">${cell("a", x, w)}<span class="rwhat">${ICONS[icon]}<span>${esc(label)}</span></span>${cell("b", y, w)}</div>` : "";
-  const won = w => w && w.margin !== null ? { id: w.id, v: w.margin, big: `+${w.margin}`, sub: `${plural(w.margin, unit)} · ${shortDate(w.date)}` } : null;
+  const won = w => w && w.margin !== null ? { id: w.id, v: w.margin, big: `+${w.margin}`, sub: `${plural(w.margin, unit)}, ${shortDate(w.date)}` } : null;
   const best = p => p.bestRound ? { id: p.bestRound.id, v: p.bestRound.pts, big: p.bestRound.pts, sub: shortDate(p.bestRound.date) } : null;
   const longest = n => n ? { v: n, big: n, sub: "in a row" } : null;
   const top = (x, y) => ahead(x ? x.v : null, y ? y.v : null) || (x && !y ? "a" : y && !x ? "b" : "");
@@ -1026,7 +1039,7 @@ export function h2hParts(Ms, H, a, b, A_, B_, basis) {
 /** A golfer's donut with its key, and the holes, rounds and points a round under it. */
 export function playerRing(p) {
   return `<div class="card statcard"><div class="dwrap">${donut(p.counts, `${pct(parOrBetter(p), p.holes)}%`, "par or better")}${donutKey(p.counts, p.played, "round")}</div>
-    <p class="muted small statfoot">${plural(p.holes, "hole")} · ${plural(p.played, "round")} · ${fix(p.avgPts)} pts a round</p></div>`;
+    <p class="muted small statfoot">${plural(p.holes, "hole")}, ${plural(p.played, "round")}, ${fix(p.avgPts)} pts a round</p></div>`;
 }
 
 /**

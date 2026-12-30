@@ -5,6 +5,7 @@
 // Both screens draw it: the scoring screen once per player, and the check screen for the hole being corrected,
 // so a number goes into a card one way and is put right the same way.
 import { hasFairway, STAT_START, waterOf } from "./model.js";
+import { haptic } from "./native.js";
 
 /** Nested rings for under par, nested squares for over, plain ink for par: `scoreGlyph` in draw.js, in CSS. */
 export const markCls = d => d <= -2 ? "c2" : d === -1 ? "c1" : d === 0 ? "" : d === 1 ? "s1" : "s2";
@@ -15,22 +16,24 @@ export const markCls = d => d <= -2 ? "c2" : d === -1 ? "c1" : d === 0 ? "" : d 
  */
 export function mark(v, par, extra = "") {
   if (v === null || v === undefined) return `<span class="mk empty ${extra}">–</span>`;
-  if (v === 0) return `<span class="mk pk ${extra}"><b>P</b></span>`;
+  if (v === 0) return `<span class="mk pk ${extra}"><b aria-label="picked up">X</b></span>`;   // as on a paper card; a P would read as par
   return `<span class="mk ${markCls(v - par)} ${extra}"><b class="num">${v}</b></span>`;
 }
 
 // ---------------------------------------------------------------- the score
 /**
  * The stepper. The first tap on either side enters the par of the hole -- the score most holes are nearest to,
- * and the one already under the thumb -- and after that they move by one.
+ * and the one already under the thumb -- and after that they move by one. Where a hole can be picked up, a tap on
+ * the number slides that out from behind it, over the minus: a slip on the plus can never lose a score.
  */
 export function scoreStepper(e, i, h, par, pickUp = false) {
-  const v = e.scores[h];
+  const v = e.scores[h], asks = pickUp && v !== 0;
   return `<div class="pscore">
     <button class="sbtn" data-act="dec" data-i="${i}" aria-label="One fewer">−</button>
-    <button class="sval" data-act="par" data-i="${i}" aria-label="${v === null ? `Enter par, ${par}` : v === 0 ? "Picked up" : `${v} strokes`}">${mark(v, par)}</button>
+    ${asks ? `<span class="pkslide"><button data-act="pickup" data-i="${i}">Pick up</button></span>` : ""}
+    <button class="sval" data-act="${asks ? "pick-ask" : "par"}" data-i="${i}" ${asks ? `aria-expanded="false"` : ""} aria-label="${asks ? `${v === null ? "No score" : `${v} strokes`}, pick up` : v === null ? `Enter par, ${par}` : v === 0 ? `Picked up, enter par ${par}` : `${v} strokes`}">${mark(v, par)}</button>
     <button class="sbtn" data-act="inc" data-i="${i}" aria-label="One more">+</button>
-  </div>${pickUp ? `<div class="pkrow"><button class="linkish" data-act="pickup" data-i="${i}" aria-pressed="${v === 0}">${v === 0 ? "Picked up" : "Pick up"}</button></div>` : ""}`;
+  </div>`;
 }
 
 /** The score a tap leaves on a hole, or undefined when it changes nothing: the first tap is par, one below 1 is a pick-up, which goes no lower. */
@@ -57,11 +60,66 @@ const wetMark = (pen, water) => { const w = waterOf(pen, water) ?? 0; return w ?
 // the fairway seen from the tee: hit in the middle, a miss on the side it went, long at the top
 const ARROW = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 10.5v-9M2.5 5 6 1.5 9.5 5"/></svg>`;
 const TICK = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m1.8 6.6 2.8 2.8 5.6-6.6"/></svg>`;
-const FW_PAD = [["long", "Missed long", ARROW], ["left", "Missed left", ARROW], ["hit", "Fairway hit", TICK], ["right", "Missed right", ARROW], ["short", "Missed short", ARROW]];
-const FW_WORD = { hit: "Fairway", left: "Left", right: "Right", long: "Long", short: "Short" };
+const FW = { long: "Missed long", left: "Missed left", hit: "Fairway hit", right: "Missed right", short: "Missed short" };
+const FW_WORD = { long: "Long", left: "Left", hit: "Fwy", right: "Right", short: "Short" };
+
+/** The fairway as a small square saying what was chosen; a tap pops the pad out over the card, a tap beside it puts it away. */
+function fairwayTile(set, i, open) {
+  const cur = set ?? STAT_START.fairway, glyph = v => `<span class="fwg ${v}">${v === "hit" ? TICK : ARROW}</span>`;
+  const btn = `<button class="xfwbtn ${set === null ? "soft" : ""}" data-act="fw-ask" data-i="${i}" aria-expanded="${open}" aria-label="${FW[cur] || "Fairway missed"}, change"><span class="xlab ${cur === "hit" ? "" : "miss"}">${FW_WORD[cur] || "Miss"}</span>${FW[cur] ? glyph(cur) : ""}</button>`;
+  const pop = !open ? "" : `<div class="xscrim" data-act="fw-ask" data-i="${i}"></div><div class="xpop" data-at="${cur}" role="group" aria-label="Fairway"><div class="xin"><span class="xlab">Fairway</span><i class="xmark ${set === null ? "soft" : ""}"></i>
+    ${Object.entries(FW).map(([v, label]) => `<button class="xfwb ${v}" data-act="st-fw" data-v="${v}" data-i="${i}" aria-label="${label}" aria-pressed="${set === v}">${glyph(v)}<small>${v === "hit" ? "Hit" : FW_WORD[v]}</small></button>`).join("")}</div></div>`;
+  return `<div class="xfw">${btn}${pop}</div>`;
+}
+/**
+ * Draws the card again after a tap on the fairway, and moves the pad: out of its button when it opens; on a pick the
+ * marker goes to that side and the pad folds back. The card is already drawn by then, so nothing waits for the motion.
+ */
+export function movePad(tile, draw, pick = null) {
+  const was = tile()?.querySelector(".xpop");
+  draw();
+  const now = tile();
+  if (!now) return;
+  const pop = now.querySelector(".xpop");
+  if (pop) { pop.classList.add("opens"); return pop.querySelector(".xfwb.hit").focus({ preventScroll: true }); }
+  now.querySelector(".xfwbtn").focus({ preventScroll: true });
+  if (pick) haptic("LIGHT");
+  if (!was || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  was.classList.replace("opens", "shuts") || was.classList.add("shuts");
+  was.inert = true;
+  now.append(was);
+  if (pick) {
+    now.classList.add("picked");
+    void was.offsetWidth;   // the marker's old place has to be drawn once, or it would not travel
+    was.dataset.at = pick;
+    was.querySelector(".xmark").classList.remove("soft");
+  }
+  was.addEventListener("animationend", e => { if (e.target === was) was.remove(); });
+}
+globalThis.document?.addEventListener("keydown", e => { if (e.key === "Escape") { document.querySelector(".xscrim")?.click(); slidePick(document.querySelector(".pscore.out"), false); } });
+
+function slidePick(bar, out) {
+  bar?.classList.toggle("out", out);
+  bar?.querySelector(".sval").setAttribute("aria-expanded", out);
+}
+// The screen may draw the row again in between, so the slide is found again by its golfer and moves on what is there now.
+let slidOut = null;
+const barOf = i => [...document.querySelectorAll(".pscore .sval")].find(b => b.dataset.i === i)?.parentElement;
+globalThis.document?.addEventListener("click", () => { slidOut = document.querySelector(".pscore.out .sval")?.dataset.i ?? null; }, true);
+globalThis.document?.addEventListener("click", ev => {
+  const i = ev.target.closest?.("[data-act=pick-ask]")?.dataset.i ?? null, was = slidOut === null ? null : barOf(slidOut);
+  if (was) {
+    // a row drawn anew starts closed: put it back out first, or it would vanish instead of sliding home
+    if (!was.classList.contains("out")) { was.classList.add("still", "out"); void was.offsetWidth; was.classList.remove("still"); }
+    slidePick(was, false);
+  }
+  if (i === null || i === slidOut) return;
+  const bar = barOf(i);
+  if (bar) { void bar.offsetWidth; slidePick(bar, true); }
+});
 
 /** Every extra this card keeps, for one player, as tiles: three counts and the fairway, which a par 3 has none of. */
-export function extrasRows(c, e, i, h, kinds, asking = false) {
+export function extrasRows(c, e, i, h, kinds, asking = false, fwOpen = false) {
   if (!e.trackStats) return "";
   const x = e.stats[h] || {};
   const on = COUNTS.filter(([k]) => kinds[k]);
@@ -80,9 +138,7 @@ export function extrasRows(c, e, i, h, kinds, asking = false) {
       <b class="xv num ${none ? "none" : v === null ? "soft" : "on"}${ring}">${shown}${k === "penaltyShots" && v > 0 ? wetMark(v, x.water) : ""}</b>
       <button class="xb" data-act="x-inc" data-k="${k}" data-i="${i}" aria-label="${label}, one more">+</button></div></div>`;
   };
-  const set = x.fairway ?? null, cur = set ?? STAT_START.fairway;
-  const opt = ([val, label, icon]) => `<button class="xfwb ${val} ${cur === val ? (set === null ? "on soft" : "on") : ""}" data-act="st-fw" data-v="${val}" data-i="${i}" aria-label="${label}" aria-pressed="${set === val}"><span>${icon}</span></button>`;
   return `<div class="pxtra">
     ${on.map(step).join("")}
-    ${fw ? `<div class="xfw"><span class="xlab ${cur === "hit" ? "" : "miss"}">${FW_WORD[cur] || "Missed"}</span><div class="xpad">${FW_PAD.map(opt).join("")}</div></div>` : ""}</div>`;
+    ${fw ? fairwayTile(x.fairway ?? null, i, fwOpen) : ""}</div>`;
 }

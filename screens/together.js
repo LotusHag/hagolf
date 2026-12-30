@@ -101,7 +101,7 @@ export async function liveSheet(r) {
 
 /** The card a code opens, as a line: its kind, name, course and day. */
 const cardHead = r => { const c = courseBy(r.course); return `<div class="card"><div class="k caps">${esc(formatLabel(r.format))}</div><div class="name">${esc(r.name)}</div>
-  <div class="muted small">${esc(c ? courseTitle(c) : r.course)}${r.date ? ` · ${esc(fmtDate(r.date))}` : ""}</div></div>`; };
+  <div class="muted small">${esc(c ? courseTitle(c) : r.course)}${r.date ? `, ${esc(fmtDate(r.date))}` : ""}</div></div>`; };
 
 /** The names on the card still free, and "add me": the one question a code asks; with no name to pick, just "add me". */
 const seatPicker = seats => {
