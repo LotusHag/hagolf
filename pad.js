@@ -31,17 +31,26 @@ export function scoreStepper(e, i, h, par, pickUp = false) {
   return `<div class="pscore">
     <button class="sbtn" data-act="dec" data-i="${i}" aria-label="One fewer">−</button>
     ${asks ? `<span class="pkslide"><button data-act="pickup" data-i="${i}">Pick up</button></span>` : ""}
-    <button class="sval" data-act="${asks ? "pick-ask" : "par"}" data-i="${i}" ${asks ? `aria-expanded="false"` : ""} aria-label="${asks ? `${v === null ? "No score" : `${v} strokes`}, pick up` : v === null ? `Enter par, ${par}` : v === 0 ? `Picked up, enter par ${par}` : `${v} strokes`}">${mark(v, par)}</button>
+    <button class="sval" data-act="${asks ? "pick-ask" : "par"}" data-i="${i}" ${asks ? `aria-expanded="false"` : ""} aria-label="${asks ? `${v === null ? "No score" : `${v} strokes`}, pick up` : v === null ? `Enter par, ${par}` : v === 0 ? "Picked up, score it again" : `${v} strokes`}">${mark(v, par)}</button>
     <button class="sbtn" data-act="inc" data-i="${i}" aria-label="One more">+</button>
   </div>`;
 }
 
-/** The score a tap leaves on a hole, or undefined when it changes nothing: the first tap is par, one below 1 is a pick-up, which goes no lower. */
-export function stepped(act, v, par) {
-  if (act === "pickup") return v === 0 ? undefined : 0;
-  if (act === "inc") return v === null || v === 0 ? par : Math.min(30, v + 1);
+// what a pick-up replaced, by round, golfer and hole, so a slip gives the score back; only while the app is open
+const REPLACED = new Map();
+/**
+ * The score a tap leaves on a hole, or undefined when it changes nothing: the first tap is par, one below 1 is a pick-up,
+ * which goes no lower. Off a pick-up it is the score that was there before it, else par.
+ */
+export function stepped(act, v, par, key = "") {
+  if (act === "pickup") {
+    if (v === 0) return undefined;
+    if (v === null) REPLACED.delete(key); else REPLACED.set(key, v);
+    return 0;
+  }
   if (act === "dec") return v === 0 ? undefined : v === null ? par : v - 1;
-  return v === null || v === 0 ? par : undefined;
+  if (v === 0) return REPLACED.get(key) ?? par;
+  return v === null ? par : act === "inc" ? Math.min(30, v + 1) : undefined;
 }
 
 // ---------------------------------------------------------------- the extras, on the same stepper
@@ -71,6 +80,14 @@ function fairwayTile(set, i, open) {
     ${Object.entries(FW).map(([v, label]) => `<button class="xfwb ${v}" data-act="st-fw" data-v="${v}" data-i="${i}" aria-label="${label}" aria-pressed="${set === v}">${glyph(v)}<small>${v === "hit" ? "Hit" : FW_WORD[v]}</small></button>`).join("")}</div></div>`;
   return `<div class="xfw">${btn}${pop}</div>`;
 }
+/** The open pad moved down by what would stand behind the header or off the top, when its row is scrolled up there. */
+export function keepPadIn() {
+  const pop = document.querySelector(".xpop:not(.shuts)");
+  if (!pop) return;
+  pop.style.removeProperty("--down");
+  const over = (document.querySelector("header.top")?.getBoundingClientRect().bottom ?? 0) + 6 - pop.getBoundingClientRect().top;
+  if (over > 0) pop.style.setProperty("--down", `${Math.ceil(over)}px`);
+}
 /**
  * Draws the card again after a tap on the fairway, and moves the pad: out of its button when it opens; on a pick the
  * marker goes to that side and the pad folds back. The card is already drawn by then, so nothing waits for the motion.
@@ -81,7 +98,7 @@ export function movePad(tile, draw, pick = null) {
   const now = tile();
   if (!now) return;
   const pop = now.querySelector(".xpop");
-  if (pop) { pop.classList.add("opens"); return pop.querySelector(".xfwb.hit").focus({ preventScroll: true }); }
+  if (pop) { keepPadIn(); pop.classList.add("opens"); return pop.querySelector(".xfwb.hit").focus({ preventScroll: true }); }
   now.querySelector(".xfwbtn").focus({ preventScroll: true });
   if (pick) haptic("LIGHT");
   if (!was || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -98,8 +115,12 @@ export function movePad(tile, draw, pick = null) {
 }
 globalThis.document?.addEventListener("keydown", e => { if (e.key === "Escape") { document.querySelector(".xscrim")?.click(); slidePick(document.querySelector(".pscore.out"), false); } });
 
+// Pick up takes a tap only once it has slid out: a tap meant for the minus still reaches the minus
+const ARMED_AFTER = 300;
 function slidePick(bar, out) {
   bar?.classList.toggle("out", out);
+  bar?.classList.remove("armed");
+  if (out) setTimeout(() => bar?.classList.toggle("armed", bar.classList.contains("out")), ARMED_AFTER);
   bar?.querySelector(".sval").setAttribute("aria-expanded", out);
 }
 // The screen may draw the row again in between, so the slide is found again by its golfer and moves on what is there now.
@@ -118,6 +139,9 @@ globalThis.document?.addEventListener("click", ev => {
   if (bar) { void bar.offsetWidth; slidePick(bar, true); }
 });
 
+/** One stroke gets the ball going, so a hole can never have as many putts as strokes. */
+export const mostPutts = v => v ? Math.min(9, v - 1) : 9;
+
 /** Every extra this card keeps, for one player, as tiles: three counts and the fairway, which a par 3 has none of. */
 export function extrasRows(c, e, i, h, kinds, asking = false, fwOpen = false) {
   if (!e.trackStats) return "";
@@ -132,11 +156,11 @@ export function extrasRows(c, e, i, h, kinds, asking = false, fwOpen = false) {
     const v = x[k] ?? null, shown = v === null ? STAT_START[k] : v;
     // the card's notation on the greens: a two-putt rings once, anything better rings twice, worse rings not
     const ring = k !== "putts" ? "" : shown === 2 ? " r1" : shown <= 1 ? " r2" : "";
-    const none = k !== "putts" && shown === 0;
+    const none = k !== "putts" && shown === 0, full = k === "putts" && shown >= mostPutts(e.scores[h]);
     return `<div class="xst"><span class="xlab">${label}</span><div class="xrow">
       <button class="xb" data-act="x-dec" data-k="${k}" data-i="${i}" aria-label="${label}, one fewer">−</button>
       <b class="xv num ${none ? "none" : v === null ? "soft" : "on"}${ring}">${shown}${k === "penaltyShots" && v > 0 ? wetMark(v, x.water) : ""}</b>
-      <button class="xb" data-act="x-inc" data-k="${k}" data-i="${i}" aria-label="${label}, one more">+</button></div></div>`;
+      <button class="xb" data-act="x-inc" data-k="${k}" data-i="${i}" aria-label="${label}, one more"${full ? ` aria-disabled="true"` : ""}>+</button></div></div>`;
   };
   return `<div class="pxtra">
     ${on.map(step).join("")}

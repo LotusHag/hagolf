@@ -443,7 +443,7 @@ export function page(title, body, { back = "#home", bar = "", sub = "", tabs = n
       <div class="ttl">${brand ? `<div class="wordmark" role="heading" aria-level="1">Hagolf</div>` : `<h1>${esc(title)}</h1>`}${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
       <div class="acts end">${actions}${gearBtn}</div></header>`
     : `<header class="top">${back ? `<button class="back" data-goback="${esc(back)}" aria-label="Back">‹</button>` : "<span class='back none'></span>"}
-      <div class="ttl">${brand ? `<div class="brand">Hagolf</div>` : `<h1>${esc(title)}</h1>`}${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
+      <div class="ttl">${brand ? `<div class="brand">Hagolf</div>` : `<h1${String(title).length > 20 ? ` class="long"` : ""}>${esc(title)}</h1>`}${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
       <div class="acts">${actions}${bellBtn}${gearBtn}</div></header>`;
   const write = () => {
     app.innerHTML = bare ? `<main class="bare">${body}</main>` : `${head}

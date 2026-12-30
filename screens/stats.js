@@ -693,13 +693,13 @@ function honoursDoor(g, Ms, members, St) {
  */
 function honoursPage(g, Ms, members) {
   const tile = rec => {
-    const [title, , takes] = HONOURS[rec.key];
+    const [title] = HONOURS[rec.key];
     const open = rec.value === null;
-    const who = open ? takes : rec.also.length === 1 ? `${firstName(rec.name)} & ${firstName(rec.also[0])}`
+    const who = open ? "" : rec.also.length === 1 ? `${firstName(rec.name)} & ${firstName(rec.also[0])}`
       : `${firstName(rec.name)}${rec.also.length ? ` and ${plural(rec.also.length, "other")}` : ""}`;
     return `<button class="htile${open ? " open" : ""}${rec.booby ? " booby" : ""}" data-act="honour" data-k="${rec.key}"><span class="tro">${TROPHIES[rec.key]}</span>
       <b class="num">${open ? "&#8211;" : honourValue(rec.key, rec)}</b><span class="ht">${esc(title)}</span>
-      <span class="hw">${esc(who)}${rec.ongoing ? ` <em class="going">going</em>` : ""}</span></button>`;
+      ${who ? `<span class="hw">${esc(who)}${rec.ongoing ? ` <em class="going">going</em>` : ""}</span>` : ""}</button>`;
   };
   const recs = honoursOf(g, Ms, members);
   // what has been won comes first, in rows of three; the next ones to win fill the last row, and the rest wait behind one row

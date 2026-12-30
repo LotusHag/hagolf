@@ -4,7 +4,7 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
-import { page, bind, esc, go, toast, ICONS, emptyState, sheet, promptSheet, leagueBadge } from "../ui.js";
+import { page, bind, esc, go, toast, firstName, ICONS, emptyState, sheet, promptSheet, leagueBadge } from "../ui.js";
 import { FORMAT_NAMES, leagueResults, standingsFor, standingValue, myRow, placeOrdinal, daysPlayed } from "./formats.js";
 
 export function leagues() {
@@ -17,7 +17,7 @@ export function leagues() {
     const Sx = standingsFor(g, Ms, members, kind);
     const mine = myRow(Sx.rows, me);
     const fmts = S.cleanFormats(g.formats).map(f => FORMAT_NAMES[f]).join(", ");
-    return `<a href="#league/${g.id}"><span class="lead">${leagueBadge(g)}<div><div class="name">${esc(g.name)}</div><div class="muted small">${daysPlayed(g, Ms)}, ${fmts}${Sx.rows[0] ? `, leads: ${esc(Sx.rows[0].name)}` : ""}</div></div></span>
+    return `<a href="#league/${g.id}"><span class="lead">${leagueBadge(g)}<div><div class="name">${esc(g.name)}</div><div class="muted small">${daysPlayed(g, Ms)}, ${fmts}${Sx.rows[0] && !(mine && mine.place === 1) ? `, ${esc(firstName(Sx.rows[0].name))} leads` : ""}</div></div></span>
       ${mine ? `<span class="pill done">${placeOrdinal(mine)}, ${standingValue(kind, mine)}</span>` : `<span class="chev">›</span>`}</a>`;
   }).join("");
   page("Societies", `

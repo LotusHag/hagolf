@@ -1285,7 +1285,7 @@ function crestView(C) {
   if (!C.runs) return go(`#league/${gid}`);
   const now = crestOf(g), T = themeHere(), drawn = animal => leagueBadge({ ...g, icon: crestKey({ ...now, animal }) });
   shell(g, "Crest", `
-    <div class="iconrow crestnow">${leagueBadge(g, "big")}${leagueBadge(g)}<span class="t"><b>The ${esc(now.animal)}</b><span>${uploaded(g) ? "Picking a crest takes the place of the uploaded picture" : "Kept when the society is renamed"}</span></span></div>
+    <div class="iconrow crestnow">${leagueBadge(g, "big")}${leagueBadge(g)}<span class="t"><b>The ${esc(now.animal)}</b>${uploaded(g) ? "<span>Picking a crest takes the place of the uploaded picture</span>" : ""}</span></div>
     ${sect("Animal")}
     <div class="crestgrid">${choices(g).map(({ animal, word }) => `<button class="crestpick ${animal === now.animal ? "on" : ""}" data-act="crest" data-animal="${animal}" aria-pressed="${animal === now.animal}">
       ${drawn(animal)}<span>${esc(animal[0].toUpperCase() + animal.slice(1))}</span>${word ? `<small>from “${esc(word)}”</small>` : ""}</button>`).join("")}</div>

@@ -83,7 +83,6 @@ function account() {
       <label style="margin-top:0">Name<input name="name" maxlength="80" value="${esc(a.name || "")}" autocapitalize="words" required></label>
       <div class="two"><label>Handicap index<input name="hi" inputmode="decimal" value="${a.hi !== null && a.hi !== undefined ? esc(fmtIndex(Number(a.hi))) : ""}" placeholder="18,4"></label>
       <label>Rating<select name="gender"><option value="m" ${a.gender !== "f" ? "selected" : ""}>Men's</option><option value="f" ${a.gender === "f" ? "selected" : ""}>Women's</option></select></label></div>
-      <div class="linkbox" id="mylink">${esc(F.myLink())}</div>
       <button class="btn primary wide" type="submit" style="margin-top:14px">Save</button>
     </form>
     <div class="btnrow"><button class="btn" data-act="mylink">${ICONS.link} Send my link</button><button class="btn" data-act="myqr">${ICONS.qr} My QR code</button></div>
@@ -92,8 +91,7 @@ function account() {
     <p class="muted small" style="margin:6px 4px 14px">A place in an event sent to any of these finds you. Nobody else sees them.</p>
     <div id="pkslot"></div>
     <div class="btnrow"><button class="btn small" data-act="signout-all">Sign out on every phone</button></div>`, { back: "#me" });
-  const showLink = () => { const box = document.getElementById("mylink"); if (box) box.textContent = F.myLink(); };
-  F.refresh().then(showLink);
+  F.refresh();
   // the addresses an invite finds me at: one per way I sign in, and any I added (an Apple relay address hides the real one)
   F.myEmails().then(r => {
     const slot = document.getElementById("mailslot");
@@ -136,7 +134,7 @@ function account() {
       b.disabled = false;
       return;
     }
-    if (b.dataset.act === "myqr") return showMyLink().then(showLink);
+    if (b.dataset.act === "myqr") return showMyLink();
     if (b.dataset.act === "signout-all") { if (await confirmSheet("Sign out everywhere?", "Every phone signed in as you is signed out, and notifications stop.", { label: "Sign out everywhere", danger: true })) { await A.signOut(true); go("#welcome"); } }
   });
 }
@@ -167,7 +165,7 @@ function golfer(keep = false) {
   const swatches = (k, slot, names) => `<div class="swatches">${names.map(n => `<button data-act="set" data-k="${k}" data-v="${n}" style="--c:${swatchOf(T, slot, n)}" class="${on(k, n) ? "on" : ""}" aria-pressed="${on(k, n)}" aria-label="${slot === "skin" ? `skin tone ${n}` : n}"><i></i></button>`).join("")}</div>`;
   const cloth = Object.keys(CLOTH), legs = { trousers: "Trousers", shorts: "Shorts", skirt: "Skirt" };
   sub("Your golfer", `
-    <div class="person">${avatar(a.name, "big", lookString(sp))}<div class="who"><div class="name">${esc(a.name || "")}</div><div class="handle">How friends and societies see you, drawn by whichever theme they use</div></div></div>
+    <div class="person">${avatar(a.name, "big", lookString(sp))}<div class="who"><div class="name">${esc(a.name || "")}</div></div></div>
     <div class="figform">${label("Golfer")}${segs("fig", [["m", "Man"], ["f", "Woman"]])}
     ${label("Stance")}<div class="figgrid">${Object.entries(STANCES).map(([k, l]) => `<button class="figpick ${on("pose", k) ? "on" : ""}" data-act="set" data-k="pose" data-v="${k}" aria-pressed="${on("pose", k)}">${avatar("", "", lookString({ ...sp, pose: k }))}<span>${l}</span></button>`).join("")}</div>
     ${label("Shirt")}${swatches("top", "top", cloth)}
@@ -196,11 +194,10 @@ function updatesSettings() {
   const mutes = new Set((a && a.mutes) || []);
   sub("Updates", `
     <div class="card">
-      ${N.pushPossible() ? `<label class="switch"><span>Notify this phone<small>A push that says only that there is something new. The app then says what.</small></span><input type="checkbox" id="pushtoggle" ${N.pushState() === "granted" && S.state.settings.push ? "checked" : ""}></label>
+      ${N.pushPossible() ? `<label class="switch"><span>Notify this phone</span><input type="checkbox" id="pushtoggle" ${N.pushState() === "granted" && S.state.settings.push ? "checked" : ""}></label>
         ${N.pushState() === "denied" ? `<p class="muted small">Notifications are blocked for Hagolf on this phone; turn them back on in its settings.</p>` : ""}` : `<p class="muted small">This phone cannot show notifications${/iPhone|iPad/.test(navigator.userAgent) ? " until Hagolf is on the home screen (Share, then Add to Home Screen)" : ""}. The inbox still says everything.</p>`}
     </div>
     <h2>What gets pushed</h2>
-    <p class="muted small" style="margin:-4px 4px 8px">Everything still lands in your inbox; this is only about waking the phone.</p>
     <div class="card">${Object.entries(KINDS_WORDS).map(([k, w]) => `<label class="switch"><span>${esc(w)}</span><input type="checkbox" data-mute="${k}" ${mutes.has(k) ? "" : "checked"} ${a ? "" : "disabled"}></label>`).join("")}</div>`);
   const pt = document.getElementById("pushtoggle");
   if (pt) pt.addEventListener("change", async ev => {
@@ -221,8 +218,7 @@ function privacySettings() {
   sub("Privacy", `
     <div class="card"><label class="switch"><span>Keep me off shared boards<small>Initials instead of your name on any board or card that is not private.</small></span><input type="checkbox" id="hidepub" ${a.hidePublic ? "checked" : ""}></label>
       <label class="switch"><span>Read photos of scorecards<small>A photo you scan, with the names on it, and the names in your address book go to Anthropic, whose AI reads the scores.</small></span><input type="checkbox" id="scanok" ${scanAnswer() ? "checked" : ""}></label></div>
-    <div class="list">${row("#legal/privacy", "shield", "Privacy policy", "What is kept, who sees it, and your rights")}${row("#legal/terms", "info", "Terms")}</div>
-    <p class="muted small" style="margin:14px 4px">Blocked people are listed under People. Your data, and deleting your account, are under Your data.</p>`);
+    <div class="list">${row("#legal/privacy", "shield", "Privacy policy", "What is kept, who sees it, and your rights")}${row("#legal/terms", "info", "Terms")}</div>`);
   document.getElementById("scanok").addEventListener("change", ev => answerScan(ev.target.checked));
   document.getElementById("hidepub").addEventListener("change", async ev => {
     try { await A.update({ hidePublic: ev.target.checked }); toast(ev.target.checked ? "You are initials on shared boards from now on" : "Your name is back on shared boards"); } catch (e) { toast(e.message, 5000); }

@@ -20,6 +20,13 @@ import { nineName } from "./play.js";
 import { sendTheirRounds, sendable } from "./people.js";
 import { reportRow, reportWhat, accountsOn } from "./report.js";
 
+/** Holes as runs: 5, 8 to 18. */
+const holeSpans = holes => holes.reduce((runs, h) => {
+  const last = runs[runs.length - 1];
+  if (last && h === last[1] + 1) last[1] = h; else runs.push([h, h]);
+  return runs;
+}, []).map(([a, b]) => a === b ? a : b === a + 1 ? `${a}, ${b}` : `${a} to ${b}`).join(", ");
+
 // ---------------------------------------------------------------- what changed on a card, and who changed it
 const FIELD_WORDS = {
   strokes: "score", putts: "putts", fairway: "fairway", gir: "green in regulation", penalty_shots: "penalty shots", water_shots: "balls in the water",
@@ -246,7 +253,7 @@ export function review(rid, keep = false) {
   const order = [...ranked, ...gross, ...M.left.filter(x => !ranked.some(p => p.id === x.id) && !gross.some(p => p.id === x.id)).map(x => ({ id: x.id, name: x.name, why: x.why, bare: true }))];
   const missing = unfinished.map(e => {
     const holes = e.scores.map((v, i) => v === null && !S.joinsLate(r, e, i) ? c.first_hole + i : null).filter(x => x !== null);
-    return `<div class="card row warnrow"><div><div class="name">${esc(nm({ id: e.playerId, name: e.name }))}</div><div class="muted small">missing hole${holes.length === 1 ? "" : "s"} ${holes.join(", ")}</div></div>
+    return `<div class="card row warnrow"><div><div class="name">${esc(nm({ id: e.playerId, name: e.name }))}</div><div class="muted small">missing hole${holes.length === 1 ? "" : "s"} ${holeSpans(holes)}</div></div>
       ${edits(e) ? `<a class="btn small" href="#score/${rid}/${holes[0] - c.first_hole}">Enter</a>` : ""}</div>`;
   }).join("");
   // the whole round as one table: every player a line, every hole a score, the total at the right
@@ -297,7 +304,7 @@ export function review(rid, keep = false) {
     if (act === "pick") { S.setScore(r, e, Number(b.dataset.h), Number(b.dataset.v)); ui.conflicts[rid] = ui.conflicts[rid].filter(x => !(x.pid === b.dataset.pid && x.hole === Number(b.dataset.h))); return review(rid, true); }
     if (act === "sel-hole") { ui.expanded = e.playerId; ui.selHole = Number(b.dataset.h); return review(rid, true); }
     if (["inc", "dec", "par", "pickup"].includes(act)) {
-      const i = ui.selHole, v = stepped(act, e.scores[i], c.par[i]);
+      const i = ui.selHole, v = stepped(act, e.scores[i], c.par[i], `${rid}|${e.playerId}|${i}`);
       if (v === undefined) return;
       S.setScore(r, e, i, v);
       if (e.role !== "team") seedStats(r, e, i, c, kinds);

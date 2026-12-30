@@ -2,6 +2,7 @@
 import * as S from "../store.js";
 import { esc, plural } from "../ui.js";
 import { fmtSigned, hasFairway, STAT_START, waterOf } from "../model.js";
+import { mostPutts } from "../pad.js";
 
 export function statLine(x) {
   const bits = [];
@@ -35,6 +36,9 @@ export function statHolesOf(rounds, pid) {
   return out;
 }
 
+// putts brought down with the score, and what they were: stepping the score back up brings them back
+const LOWERED = new Map();
+const statKey = (r, e, h) => `${r.id}|${e.playerId}|${h}`;
 /**
  * A counted extra nudged by one: putts, penalty shots, shots from a bunker. A hole that has been scored already
  * carries the ordinary answer, so stepping is a correction of something, never the first word -- and a hole
@@ -42,7 +46,8 @@ export function statHolesOf(rounds, pid) {
  */
 export function statStep(r, e, h, kind, d, c, kinds) {
   const x = e.stats[h] || {}, cur = x[kind] ?? STAT_START[kind] ?? 0;
-  const next = Math.max(0, Math.min(9, cur + d));
+  const next = Math.max(0, Math.min(kind === "putts" ? mostPutts(e.scores[h]) : 9, cur + d));
+  if (kind === "putts" && next !== cur) LOWERED.delete(statKey(r, e, h));
   // a penalty starts as not in the water until its drop is tapped, and taking one off never leaves more wet than taken
   S.setStat(r, e, h, kind === "penaltyShots" ? { penaltyShots: next, water: Math.min(x.water ?? 0, next) } : { [kind]: next });
   if (kind !== "penaltyShots" || next === cur) return;
@@ -61,8 +66,8 @@ export function penAdd(r, e, h, wet, c, kinds) {
 }
 
 /**
- * The ordinary answer, written into a hole the moment it is scored: two putts, no sand, no penalty, the
- * fairway hit. Only what is still unanswered is filled, so nothing already tapped in is overwritten, and a
+ * The ordinary answer, written into a hole the moment it is scored: two putts (fewer when the
+ * score leaves no room for them), no sand, no penalty, the fairway hit. Only what is still unanswered is filled, so nothing already tapped in is overwritten, and a
  * hole with no score -- or one picked up -- is left alone, because it has nothing to say.
  */
 export function seedStats(r, e, h, c, kinds) {
@@ -71,6 +76,11 @@ export function seedStats(r, e, h, c, kinds) {
   if (v === null || v === 0) return;
   const x = e.stats[h] || {}, patch = {};
   for (const k of ["putts", "penaltyShots", "bunker"]) if (kinds[k] && (x[k] ?? null) === null) patch[k] = STAT_START[k];
+  if (kinds.putts) {
+    const key = statKey(r, e, h), had = x.putts ?? STAT_START.putts, want = Math.max(had, LOWERED.get(key) ?? 0), putts = Math.min(want, mostPutts(v));
+    if (putts < want) LOWERED.set(key, want); else LOWERED.delete(key);
+    if (putts !== (x.putts ?? null)) patch.putts = putts;
+  }
   if (kinds.penaltyShots && (x.water ?? null) === null) patch.water = 0;
   if (kinds.fairway && hasFairway(c.par[h]) && (x.fairway ?? null) === null) patch.fairway = STAT_START.fairway;
   if (Object.keys(patch).length) S.setStat(r, e, h, patch);

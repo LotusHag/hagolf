@@ -108,7 +108,7 @@ function roundsList() {
       : `<span class="v">${mine.pts}<small class="u"> pts</small><small class="pl">${mine.stied ? "T" : ""}${ordinal(mine.splace)} of ${M.field}</small></span>`;
     return `<a class="rround hrow lead" href="${resumeHash(r)}">${dayBlock(r.date)}
       <span class="t"><b>${esc(roundClub(r))}${shared.has(r.id) ? ` <i class="tag">shared</i>` : ""}</b>
-        <span>${esc([year, roundLoop(r), formatLabel(r.format), plural(r.entries.filter(e => e.role !== "team").length, "player")].filter(Boolean).join(", "))}</span></span>
+        <span>${esc([year, roundLoop(r), formatLabel(r.format), !mine || won || r.format === "stroke" ? plural(r.entries.filter(e => e.role !== "team").length, "player") : ""].filter(Boolean).join(", "))}</span></span>
       ${val}</a>`;
   };
   const list = shown.filter(hit);
@@ -145,8 +145,7 @@ export function bagPage() {
   page("My bag", `
     ${unitsSwitch()}
     ${clubs.length ? `<button class="btn primary wide" data-act="log">Log a range session</button>
-      <div class="list bag">${clubs.map(row).join("")}</div>
-      <p class="muted small center">Carry, then total. The bag button on the scoring screen shows these on every hole.</p>`
+      <div class="list bag">${clubs.map(row).join("")}</div>`
       : `${emptyState("bag", "Your clubs and how far they go", "Note them once; they're one tap away on every hole.")}<button class="btn primary wide" data-act="starter">Start with a usual bag</button>`}
     <button class="btn wide" data-act="add">+ Add a club</button>
     ${sessions.length ? `<h2>Range sessions</h2><div class="list">${sessions.map(x => {
@@ -302,9 +301,7 @@ export function keepPage() {
       ${opt("simple", "Simple", "just the score on every hole")}
       ${opt("advanced", "Advanced", "putts, fairways, bunker shots and penalties as well")}
     </div>
-    ${adv ? `<div class="card checks">${STAT_SWITCHES.map(s => `<label><input type="checkbox" name="kind" value="${s.key}" ${k[s.key] ? "checked" : ""}> ${esc(s.label)}</label>`).join("")}</div>
-    <p class="muted small">Greens in regulation, up and down and sand saves are worked out from these.</p>` : ""}
-    <p class="muted small">This follows you onto every card. Who's playing keeps them for nobody, you or everyone on that card.</p>`,
+    ${adv ? `<div class="card checks">${STAT_SWITCHES.map(s => `<label><input type="checkbox" name="kind" value="${s.key}" ${k[s.key] ? "checked" : ""}> ${esc(s.label)}</label>`).join("")}</div>` : ""}`,
     { back: "#me/settings", bell: false });
   document.querySelector("main").addEventListener("change", ev => {
     if (ev.target.name === "keep") {
