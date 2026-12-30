@@ -1,11 +1,12 @@
 // People: your friends, the requests either way, everybody you have typed onto a card, and the search box.
 // A friend, from here, is a page with their game on it: their numbers, their latest rounds, and yours together.
 import * as S from "../store.js";
+import { meTabs, meFrame } from "./mehead.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
 import * as Y from "../sync.js";
 import * as N from "../notify.js";
-import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName, ordinal, fmtDate, shortDate, avatar, sheet, confirmSheet, shareLink, qrHtml, ICONS, emptyState, roundClub, roundLoop, safeCompute, subtabs, courseBy, courseTitle, iconBtn, figRow, plainTips } from "../ui.js";
+import { page, scrollPos, scrollAt, bind, esc, go, toast, ui, plural, firstName, ordinal, fmtDate, shortDate, avatar, sheet, confirmSheet, shareLink, qrHtml, ICONS, emptyState, roundClub, roundLoop, safeCompute, subtabs, courseBy, courseTitle, iconBtn, figRow } from "../ui.js";
 import { computeLeaving, fmtIndex, fmtToPar, fix, statSummary, isMatchFormat, isTeamFormat, apartRemoved, inSeatOrder } from "../model.js";
 import { statHolesOf } from "./extras.js";
 import { playerRounds, ninesPlayerBlock, gameOf, gameBody, donut, donutKey, pct, parOrBetter } from "./stats.js";
@@ -62,7 +63,8 @@ export function people() {
   const friends = [...held.friends].sort((x, y) => lastDate(y).localeCompare(lastDate(x)) || x.name.localeCompare(y.name));
   const q = ui.search || "";
   const found = ui.found;
-  page("People", `
+  page("Me", `
+    ${meTabs("people")}
     ${acct ? `<input id="q" class="search" placeholder="Find someone you've played with" value="${esc(q)}" autocomplete="off" autocapitalize="off">
     ${q.trim().length >= 2 ? `<div class="list" id="found">${found === null ? `<div class="muted small">Searching…</div>` : found.length ? found.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">${p.league ? "in a society with you" : "played with you"}</div></div></span>
         ${p.state === "accepted" ? `<a class="btn small" href="#person/${esc(p.id)}">Friend</a>` : p.state === "requested" ? `<span class="muted small">Asked</span>` : `<button class="btn small primary" data-act="request" data-id="${esc(p.id)}">Add</button>`}</div>`).join("")
@@ -75,7 +77,7 @@ export function people() {
     ${held.outgoing.length ? `<h2>Asked</h2><div class="list">${held.outgoing.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">waiting for them</div></div></span><button class="btn small" data-act="decline" data-id="${esc(p.id)}">Cancel</button></div>`).join("")}</div>` : ""}
     ${contacts.length ? `<h2>On your cards</h2><div class="list">${contacts.map(p => personRow(p, [p.hi !== null && p.hi !== undefined ? `index ${fmtIndex(Number(p.hi))}` : "", plural(p.rounds.size, "round")].filter(Boolean).join(", "), `#player/${p.id}`)).join("")}</div>` : ""}
     ${held.blocked.length ? `<h2>Blocked</h2><div class="list">${held.blocked.map(p => `<div><span class="lead">${avatar(p.name, "", p.look)}<div><div class="name">${esc(p.name)}</div><div class="muted small">cannot find you, ask you or send you cards</div></div></span><button class="btn small" data-act="unblock" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Unblock</button></div>`).join("")}</div>` : ""}`,
-    { back: "#me", bell: false });
+    meFrame());
   const qEl = document.getElementById("q");
   if (qEl) qEl.addEventListener("input", () => {
     ui.search = qEl.value;
@@ -260,7 +262,7 @@ export function player(id, sub = "") {
   if (sub === "numbers") {
     const career = statSummary(statHolesOf(golf, p.id));
     const nines = ninesPlayerBlock(S.roundsOf(p.id), p.id, isMe ? "you" : first);
-    page(`${isMe ? "Your" : `${first}'s`} numbers`, G ? plainTips(`${shotsBody(career, golf.map(o => o.M), p.id, "everyone else on the card")}${nines}${gameBody(game, "holes")}${gameBody(game, "habits")}`)
+    page(`${isMe ? "Your" : `${first}'s`} numbers`, G ? `${shotsBody(career, golf.map(o => o.M), p.id, "everyone else on the card")}${nines}${gameBody(game, "holes")}${gameBody(game, "habits")}`
       : `<p class="muted center" style="margin:30px 0">No finished rounds yet.</p>`, { back });
     return;
   }

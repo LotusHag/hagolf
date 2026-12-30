@@ -1,6 +1,6 @@
 // The Trends tab: how a game has moved, round by round. The one reading that says most is drawn large; every other
 // one is a row saying in words whether it got better, worse or held, and opens to its own chart.
-import { esc, plural, shortDate, h2tip } from "../ui.js";
+import { esc, plural, shortDate, h2 } from "../ui.js";
 import { fix, fmtSigned, statSummary, strokesGained } from "../model.js";
 
 const avg = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -91,15 +91,12 @@ function spark(m) {
 /** The reading that says most about a game, drawn large: the figure now, what that means, and where it began. */
 const headline = m => `<div class="card"><div class="tmain"><b class="num">${esc(m.fmt(m.now))}</b>
     <span><em class="${toneOf(m)}">${esc(verdict(m))}</em><small>${esc(`from ${m.fmt(m.then)} at the start`)}</small></span></div>
-    ${chart(m, 120)}<p class="tnote">Each dot is a round. The line is the average of the last ${m.k} at each point; the dashed level is where the first ${m.k} began.</p></div>`;
+    ${chart(m, 120)}</div>`;
 
 /** Any other reading as one row; tap it for its chart. */
 const row = m => `<details class="trow"><summary><span>${esc(m.label)}<small class="${toneOf(m)}">${esc(verdict(m))}</small></span>
     ${spark(m)}<b class="num">${esc(m.fmt(m.now))}</b></summary>${chart(m)}</details>`;
 
-const TIP = `<p>Each reading sets the average of the latest few rounds against the first few, and calls it steady when the gap is too small to mean much. Anything counted a round is scaled to 18 holes, so a nine sits fairly beside an eighteen.</p>
-  <p>The handicap index is the one written on each card when it was played. Score to par is before handicap strokes. Strokes gained is against everyone on the same card. Fairways, greens, putts and up and downs count a round only when it kept enough holes of them.</p>
-  <p>The rows that moved most, against how much each one normally wobbles, come first. Tap a row to see its rounds.</p>`;
 
 /** The whole tab, for one player: `holes` are statHoles rows, `cards` league cards for strokes gained. */
 export function trendsBody(p, holes, cards, who = "you") {
@@ -111,8 +108,8 @@ export function trendsBody(p, holes, cards, who = "you") {
   const rest = ms.filter(m => m !== main).sort((a, b) => (b.moved - a.moved) || (b.moved ? b.z - a.z : 0));
   const tally = ["up", "down", "flat"].map((t, i) => [rest.filter(m => toneOf(m) === t).length, ["better", "worse", "steady"][i]])
     .filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(", ");
-  return `${h2tip(main.label, TIP, "trend")}${headline(main)}
-    ${rest.length ? `${h2tip("The rest of the game", TIP, "scorecard")}
+  return `${h2(main.label, "trend")}${headline(main)}
+    ${rest.length ? `${h2("The rest of the game", "scorecard")}
     <p class="tsum">${esc(`${who === "you" ? "Your" : `${who}'s`} latest rounds against the first: ${tally}.`)}</p>
     <div class="card tlist">${rest.map(row).join("")}</div>` : ""}`;
 }

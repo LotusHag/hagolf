@@ -5,7 +5,7 @@ import { brandForCourse } from "../brand.js";
 import * as S from "../store.js";
 import * as Y from "../sync.js";
 import * as A from "../auth.js";
-import { page, bind, esc, go, toast, sheet, plural, courseTitle, tip, ICONS, ui, parseHI, hiOk } from "../ui.js";
+import { page, bind, esc, go, toast, sheet, plural, courseTitle, ICONS, ui, parseHI, hiOk } from "../ui.js";
 import { fmtIndex, UNLISTED_TEE } from "../model.js";
 
 /** What a failed scan means to the golfer holding the phone, from the Worker's status and words. */
@@ -174,7 +174,6 @@ export function scan() {
     ${brandField("sbrand", brand())}
     <h2>Whose card is this?</h2>
     <p class="muted small">Check the numbers read off the photo${st.cards.length > 1 ? "s" : ""}, then say who each row belongs to.</p>
-    ${tip(`<p>The rows are in the order they sit on the card, and a number the reader was unsure of is marked in amber.</p><p>Walked 18 as two cards of nine? Pick the same player on both and the two halves become one round for them. Untick a row to leave that player out.</p>`, "Reading a photographed card")}
     ${st.cards.map(cardBlock).join("")}` : "";
   const label = st.busy ? "Reading the card…" : !st.cards.length ? "Take or choose a photo" : missing > 0 ? `Card ${st.cards.length + 1}: take or choose` : "Scan another photo";
   const sc = (A.account() || {}).scans, off = scanAnswer() === false;

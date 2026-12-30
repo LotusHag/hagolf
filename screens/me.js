@@ -36,6 +36,7 @@ function settings() {
   const keepWord = !S.keepsAny(keep) ? "Simple: score only" : S.keepPreset(keep) === "all" ? "Advanced" : `Advanced: ${STAT_SWITCHES.filter(k => keep[k.key]).map(k => k.short).join(", ")}`;
   sub("Your settings", `
     <div class="list">
+      ${acct ? row("#me/golfer", "golf", "Your golfer") : ""}
       ${row("#me/keep", "chart", "Stats I keep", esc(keepWord))}
       ${acct ? row("#partners", "club", "Courses and companies", (acct.clubs || []).length ? esc(acct.clubs.map(c => c.name).join(", ")) : "Have a code? Use it here") : ""}
       ${acct && acct.admin ? row("#admin", "settings", "Admin", "Course requests, look-ups, scans, partners") : ""}

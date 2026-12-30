@@ -3,7 +3,7 @@
 // screen is who is playing.
 import { brandForCourse } from "../brand.js";
 import * as S from "../store.js";
-import { page, bind, esc, go, ui, plural, courseTitle, courseBy, sheet, ICONS, tip, shortDate as uiShortDate } from "../ui.js";
+import { page, bind, esc, go, ui, plural, courseTitle, courseBy, sheet, ICONS, shortDate as uiShortDate } from "../ui.js";
 import { formatSheet } from "./home.js";
 import { dayCardId, joinDay } from "./together.js";
 import { seriesCourse, playedMajor } from "./series.js";
@@ -241,8 +241,7 @@ function unlistedForm() {
   const st = ui.unlisted || (ui.unlisted = { holes: 18, name: (ui.courseQ || "").trim() });
   page("Unlisted course", `
     <div class="filter"><button data-act="holes" data-v="9" class="${st.holes === 9 ? "on" : ""}">9 holes</button><button data-act="holes" data-v="18" class="${st.holes === 18 ? "on" : ""}">18 holes</button></div>
-    <div class="card"><label style="margin-top:0">Where is it? <span class="muted">(optional)</span><input id="rname" value="${esc(st.name || "")}" placeholder="The course, or anything you like"></label></div>
-    ${tip(`<p>You fill in the par of each hole on the course. With no course rating, everyone's course handicap is their index (half of it over nine holes), and the strokes fall on the holes in order.</p>`, "What you get without a card")}`,
+    <div class="card"><label style="margin-top:0">Where is it? <span class="muted">(optional)</span><input id="rname" value="${esc(st.name || "")}" placeholder="The course, or anything you like"></label></div>`,
   { back: "#new", bar: `<button class="btn primary" data-act="create-unlisted">Next: who is playing ›</button>` });
   bind(ev => {
     const b = ev.target.closest("[data-act]");

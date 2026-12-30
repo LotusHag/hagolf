@@ -3,10 +3,10 @@
 import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as F from "../social.js";
-import { page, bind, esc, go, ui, plural, courseBy, subtabs, tip, paint, themeNamed, appTheme, fmtDate } from "../ui.js";
+import { page, bind, esc, go, ui, plural, courseBy, subtabs, paint, themeNamed, appTheme, fmtDate } from "../ui.js";
 import { buildRound, boardRounds, fmtToPar, fmtHcp, outcome, isMatchFormat, decidesMajor, tableMembers } from "../model.js";
 import { publicReport, reportSheet } from "./report.js";
-import { FORMAT_NAMES, formatNote, standingsFor, standingsTable, readsMatches, shownSeason, inSeason, seasonName, seasonBar, pickSeason, leftOut, leftLine } from "./formats.js";
+import { FORMAT_NAMES, standingsFor, standingsTable, readsMatches, shownSeason, inSeason, seasonName, seasonBar, pickSeason, leftOut, leftLine } from "./formats.js";
 
 export const courseOf = (slug, list) => courseBy(slug) || (() => { const k = (list || []).find(x => x.slug === slug); return k && k.data ? { ...k.data, slug } : null; })();
 
@@ -29,8 +29,7 @@ export async function board(token) {
   const body = seasonBar(g) + (Ms.length ? `
       ${g.formats.length > 1 ? subtabs(g.formats.map(f => `<button data-act="bfmt" data-f="${f}" class="${f === pick ? "on" : ""}">${FORMAT_NAMES[f]}</button>`).join("")) : ""}
       ${standingsTable(pick, standingsFor(g, Ms, members, pick), g, null)}
-      ${leftLine(leftOut(Ms, members, pick))}
-      ${tip(formatNote(pick, g), "How this table is scored")}`
+      ${leftLine(leftOut(Ms, members, pick))}`
     : `<p class="muted center" style="margin:30px 0 14px">No finished rounds on this board${season === null ? "" : " this season"} yet.</p>`);
   page(g.name, `${body}<p class="muted small center" style="margin-top:18px">${P.league.showHandicaps ? "" : "Handicaps are not shown on this board. "}Shared from Hagolf.${signInLine()}${publicReport()}</p>`,
     { back: "#home", brand: true, bell: false, sub: `${season === null ? "" : `Season ${seasonName(g, season)}, `}${plural(rounds.length, "round")}, ${g.formats.map(f => FORMAT_NAMES[f]).join(", ")}` });

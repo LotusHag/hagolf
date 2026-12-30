@@ -1,7 +1,6 @@
 // The Shots tab: strokes gained first, then the ball's own way round -- off the tee, into the green and around it, and in.
-import { esc, plural, h2tip, switched } from "../ui.js";
+import { esc, plural, h2, switched } from "../ui.js";
 import { fix, fmtSigned, fmtPct, strokesGained } from "../model.js";
-import { SG_TIP } from "./extras.js";
 
 const signClass = v => v > 0.05 ? "up" : v < -0.05 ? "down" : "";
 const pctOf = (part, of) => of ? Math.round((part / of) * 100) : 0;
@@ -50,9 +49,7 @@ function sgSection(sg, who) {
   ]) : "";
   const note = per ? "" : sg.split ? `Putting splits off after 9 holes with putts on both cards; ${sg.split.holes} so far.` : "";
   // the split is measured only against players who kept putts too, a different baseline from the total's
-  const splitTip = per && (sg.split.holes < sg.holes || Math.abs(per.total - sg.per18) >= 0.05)
-    ? `<p>Here tee to green and putting are measured only against the players who kept putts as well, over ${plural(sg.split.holes, "hole")}. Against them you gained ${fmtSigned(per.total, 2)} a round, which is what the two add up to.</p>` : "";
-  return `${h2tip("Strokes gained", SG_TIP + `<p><b>By the kind of hole</b> is the same total split between par 3s, 4s and 5s, so the three add back up to it.</p>${splitTip}`, "gained")}
+  return `${h2("Strokes gained", "gained")}
     <div class="card sgcard">
       <div class="sgtop"><b class="num ${signClass(sg.per18)}">${fmtSigned(sg.per18, 2)}</b>
         <span>a round against ${esc(who)}<small>${plural(sg.holes, "hole")}${sg.rounds > 1 ? ` over ${plural(sg.rounds, "round")}` : ""}</small></span></div>
@@ -94,8 +91,7 @@ function teeSection(x) {
   const bias = L + R < 4 ? "" : Math.abs(L - R) <= Math.max(1, (L + R) * 0.15) ? "Misses go both ways."
     : `Misses go ${L > R ? "left" : "right"}: ${Math.max(L, R)} of ${L + R}.`;
   const ff = x.fromFairway;
-  return `${h2tip("Off the tee", `<p>Every par 4 and par 5 where the tee shot was kept: on the fairway, or missed left, right, long or short. A par 3 has no fairway, so it is never asked.</p>
-      <p><b>From the fairway</b> and <b>GIR after hitting the rough</b> are how often the green was then hit in regulation, which is what finding the fairway is worth to you.</p>${sideless > 0 ? `<p>${plural(sideless, "miss", "misses")} kept without a side ${sideless === 1 ? "is" : "are"} left out of the fan.</p>` : ""}`, "tee")}
+  return `${h2("Off the tee", "tee")}
     <div class="card">
       ${leads([lead(fmtPct(f.pct), "fairways hit", `${f.hit} of ${f.holes}`)])}
       ${teeFan(f.hit, L, R, long + short)}
@@ -116,13 +112,7 @@ function approachSection(x, perRound) {
   ];
   if (x.birdies && x.birdies.holes >= 6) figs.push(lead(fmtPct(x.birdies.pct), "GIR turned into birdies", `${x.birdies.made} of ${x.birdies.holes}`));
   if (x.fromGir) figs.push(lead(fix(x.fromGir.edge, 2), "strokes a green saves", `${fmtSigned(x.fromGir.hit.topar, 2)} on, ${fmtSigned(x.fromGir.miss.topar, 2)} off`));
-  return { tip: `<p><b>Greens in regulation</b>: on the green with two strokes still left for par, so a par 3 in one, a par 4 in two, a par 5 in three. Worked out from your strokes and your putts, never asked for: your score less your putts, two under par or better. Only holes played out with putts kept count; a hole picked up does not.</p>
-      <p>As a rough guide, a tour player hits about two greens in three, a scratch golfer a little over half, a 10 handicap about one in three and a 20 handicap about one in six.</p>
-      ${perRound ? `<p><b>Greens a round</b> is your rate scaled to 18 holes: how many of the 18 greens you would hit in a typical round.</p>` : ""}
-      <p><b>By the kind of hole</b> splits the same greens between par 3s, 4s and 5s, for each kind you have played at least three of. The bar is the share of those holes where you were on in regulation.</p>
-      <p><b>GIR turned into birdies</b> is how often a green in regulation became a birdie or better, which is mostly down to the putter.</p>
-      <p><b>Strokes a green saves</b> is how many strokes fewer you take on a hole when you hit the green in regulation than when you miss it. The line under it shows both sides: <b>on</b> is how far you finish over par on average when you hit the green, <b>off</b> when you miss it. The big number is the difference between the two.</p>`,
-    html: `<div class="sleads grid">${figs.join("")}</div>
+  return { html: `<div class="sleads grid">${figs.join("")}</div>
       ${pars.length > 1 ? `<div class="subhead">By the kind of hole</div>${pars.map(k => meter(`Par ${k}s`, x.girByPar[k].hit, x.girByPar[k].holes, "up")).join("")}` : ""}` };
 }
 
@@ -134,9 +124,7 @@ function shortSection(x, sandHere) {
   const pen = x.penalty && x.penalty.holes >= 9 ? x.penalty : null;
   const wet = pen && x.water && x.water.holes >= 9 ? x.water : null;
   if (!rows.length && !pen) return null;
-  return { tip: `<p><b>Up and down</b>: the green missed in regulation and par or better made anyway.${sandHere ? ` <b>Sand saves</b> ask the same of a greenside bunker.` : ""} Never asked for; it comes from your score.</p>
-      <p><b>Penalty shots</b> are counted a round of 18, over the holes where you kept them${wet ? `, and so are the balls <b>in the water</b>, over the holes where you said where your penalties went` : ""}.</p>`,
-    html: `${rows.join("")}
+  return { html: `${rows.join("")}
       ${pen ? `${rows.length ? `<div class="sgap"></div>` : ""}${leads([lead(fix((pen.total / pen.holes) * 18, 1), "penalty shots a round", `${pen.total} over ${plural(pen.holes, "hole")}`),
         ...(wet ? [lead(fix((wet.total / wet.holes) * 18, 1), "in the water a round", `${wet.total} over ${plural(wet.holes, "hole")}`)] : [])])}` : ""}` };
 }
@@ -146,8 +134,7 @@ function shortSection(x, sandHere) {
 function greenSection(x, perRound, sandHere) {
   const a = approachSection(x, perRound), s = shortSection(x, sandHere);
   if (!a && !s) return "";
-  const tip = [a && `<p><b>Into the green</b></p>${a.tip}`, s && `<p><b>Around the green</b></p>${s.tip}`].filter(Boolean).join("");
-  return `${h2tip("Approach and short game", tip, "approach")}
+  return `${h2("Approach and short game", "approach")}
     ${switched("green", [a && { k: "into", label: "Into the green", html: a.html }, s && { k: "around", label: "Around the green", html: s.html }], body => `<div class="card">${body}</div>`)}`;
 }
 
@@ -233,11 +220,7 @@ function sandSection(x) {
   const heads = [lead(fix(b.per18, 1), "bunkers per 18 holes", `${b.visits} in ${plural(b.holes, "hole")}`)];
   if (b.visits >= 3) heads.unshift(lead(fix(b.out, 1), "shots to get out", `${b.shots} from ${plural(b.visits, "bunker")}`));
   const saves = x.sand && x.sand.holes >= 3 ? meter("Sand saves", x.sand.saved, x.sand.holes, "up") : "";
-  return `${h2tip("Bunkers", `<p>Every greenside bunker, on the holes where bunker shots were kept.</p>
-      <p><b>Shots to get out</b> is how many shots a bunker took on average: 1.0 is every one out first time.</p>
-      <p><b>Bunkers per 18 holes</b> is how often a hole put you in one, scaled to 18. A hole kept with no bunker counts too.</p>
-      <p>Each ball is one bunker, coloured by how many shots it took to get out. The ones out first time lie nearest the flag.</p>
-      <p><b>Sand saves</b>: par or better from a greenside bunker. Never asked for; it comes from your score.</p>`, "bunker")}
+  return `${h2("Bunkers", "bunker")}
     <div class="card">${leads(heads)}${sandPit(b.takes)}${saves ? `<div class="sgap"></div>${saves}` : ""}</div>`;
 }
 
@@ -258,8 +241,7 @@ function puttSection(x) {
   if (!p || p.holes < 4) return "";
   const heads = [lead(fix(p.per18, 1), "putts a round", `over ${plural(p.holes, "hole")}`)];
   heads.push(lead(fix((p.three / p.holes) * 18, 1), "three-putts a round"));
-  return `${h2tip("On the green", `<p>Every hole where putts were kept. <b>Putts a round</b> is the average scaled to 18 holes.</p>
-      <p>The columns are how many putts each hole took, as a share of the holes. A hole chipped in or holed from off the green took none.</p>`, "putt")}
+  return `${h2("On the green", "putt")}
     <div class="card">${leads(heads)}${puttColumns(p)}</div>`;
 }
 

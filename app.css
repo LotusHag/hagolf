@@ -728,6 +728,8 @@ b.sgdown { color: var(--sc-bogey-ink); }
 .sleads:not(.grid) > div:only-child { flex-flow: row wrap; align-items: baseline; gap: 0 8px; }
 .sleads b { font-size: 1.875rem; font-weight: 600; line-height: 1.05; color: var(--ink); }
 .sleads.grid b { font-size: 1.5rem; }
+.sleads.numgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; }
+.numgrid .u { margin-left: 3px; font-size: 0.75rem; font-weight: 400; color: var(--ink3); }
 .sleads b .to { color: var(--ink3); font-size: .7em; margin: 0 4px; }
 .sleads small { font-size: 0.75rem; color: var(--ink2); margin-top: 3px; }
 .sleads i { font-style: normal; font-size: 0.6875rem; color: var(--ink3); margin-top: 1px; }
@@ -1000,17 +1002,8 @@ b.sgdown { color: var(--sc-bogey-ink); }
 
 .pickline { margin: 2px 4px 4px; color: var(--ink3); font-size: 0.75rem; font-weight: 600; }
 
-/* ---- an explanation behind an "i" */
-.tiphead { display: flex; align-items: center; margin: 22px 0 8px; }
-.tiphead:first-child { margin-top: 6px; }
-.tiphead h2 { flex: 1; margin: 0; }
-.tiphead.solo { justify-content: flex-end; gap: 0; margin: 2px 0 6px; color: var(--ink3); font-size: 0.8125rem; font-weight: 600; }
-.ibtn { flex: none; width: 40px; height: 40px; margin: -10px -10px -10px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink3); display: grid; place-items: center; cursor: pointer; }
-.ibtn > i { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line2); display: grid; place-items: center; font: italic 700 0.6875rem/1 Georgia, "Times New Roman", serif; }
-.ibtn:active > i, .ibtn:focus-visible > i { background: var(--green-fill); border-color: var(--green-fill); color: var(--green-ink); }
-.ibtn:focus-visible { outline: none; }
-.ibtn.corner { position: absolute; top: 2px; right: 2px; margin: 0; }
-/* the climb chart's door, a quiet twin of the info button beside it */
+/* ---- the climb chart, words in a sheet, small helpers */
+/* the climb chart's door, a quiet button */
 .gbtn { flex: none; width: 40px; height: 40px; margin: -10px -2px -10px 0; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; }
 .gbtn svg, .panel > .ph .gbtn svg { width: 19px; height: 19px; fill: none; stroke: var(--ink3); stroke-width: calc(1.8px * var(--isw)); stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
 .gbtn:active svg, .panel > .ph .gbtn:active svg { stroke: var(--green); }
@@ -1026,7 +1019,6 @@ b.sgdown { color: var(--sc-bogey-ink); }
 .climb .ctag.on { fill: var(--green); font-weight: 600; }
 .climb .cdate { font-size: 0.5625rem; fill: var(--ink3); }
 .climbfoot { margin: 10px 0 4px; text-align: center; }
-.hasi { position: relative; }
 .tipbody { color: var(--ink2); font-size: 0.9375rem; }
 .tipbody p { margin: 0 0 10px; } .tipbody p:last-child { margin-bottom: 0; }
 .tipbody b { color: var(--ink); font-weight: 600; }
@@ -1375,7 +1367,6 @@ a.dayl:active { color: var(--green); }
 .fold > summary::-webkit-details-marker { display: none; }
 .fold > summary::after { content: "›"; margin-left: auto; color: var(--ink3); font-size: 1.375rem; transform: rotate(90deg); transition: transform .15s var(--ease-out); }
 .fold[open] > summary::after { transform: rotate(-90deg); }
-.fold > summary .ibtn { margin-left: 2px; }
 .pickrow { display: block; width: 100%; padding: 13px 2px; margin: 4px 0 2px; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: none; color: var(--ink2); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
 .pickrow b { color: var(--ink); font-weight: 600; }
 .pickrow i { font-style: normal; color: var(--ink3); }
@@ -1396,6 +1387,7 @@ a.dayl:active { color: var(--green); }
 .vsname-btn { min-width: 0; min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--line2); border-radius: var(--r-s); background: var(--card); color: var(--ink); font: inherit; font-size: 0.9375rem; font-weight: 600; line-height: 1.2; text-align: center; cursor: pointer; }
 .vsname-btn .nm { min-width: 0; text-wrap: balance; overflow-wrap: anywhere; }
 .vsname-btn i { font-style: normal; font-size: 0.8125rem; color: var(--ink3); flex: none; }
+@media (max-width: 340px) { .vsname-btn { padding: 7px 5px; gap: 3px; font-size: 0.8125rem; } }
 .vsname-btn:active { background: var(--card2); }
 .vspick { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; margin: 6px 0 10px; }
 .swapb { width: 42px; height: 42px; flex: none; border-radius: 50%; border: 1px solid var(--line2); background: var(--card); color: var(--ink2); font-size: 1.125rem; cursor: pointer; }

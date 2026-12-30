@@ -26,10 +26,6 @@ export function sgWords(sg, them) {
   return `${head} ${fmtSigned(p.teeToGreen, 2)} of it tee to green and ${fmtSigned(p.putting, 2)} on the greens, over the ${plural(sg.split.holes, "hole")} where both kept putts.`;
 }
 
-export const SG_TIP = `<p>The published version of this compares every shot with what a tour player would do from the same distance and lie. A scorecard has neither, so this compares you with the people who actually played the same holes on the same day.</p>
-<p><b>Strokes gained</b> is what they averaged on a hole less what you took: plus means you took fewer. <b>Putting</b> is the same sum on putts alone, and <b>tee to green</b> is whatever is left over, so on the same holes the two always add back up to the total.</p>
-<p>Every figure is an average per 18 holes, so rounds of different lengths compare. A hole picked up is left out, and the putting split only counts holes where both cards wrote putts down; when that is fewer holes than the total, the split adds up to its own figure, which the card states.</p>`;
-
 export function statHolesOf(rounds, pid) {
   const out = [];
   for (const { M } of rounds) { const p = M.players.find(x => x.id === pid); if (p) out.push(...p.stats); }

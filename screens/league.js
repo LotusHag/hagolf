@@ -6,9 +6,9 @@ import { ELO_KS, ELO_WINS, MAJOR_WEIGHTS, computeLeaving, dayCard, decidesMajor,
 import * as F from "../social.js";
 import * as S from "../store.js";
 import * as Y from "../sync.js";
-import { ICONS, appTheme, avatar, bind, bindChips, confirmSheet, courseBy, esc, figRow, firstName, fmtDate, go, h2tip, iconBtn, infoBtn, inits, leagueBadge, leagueLookName, leagueTheme, ordinal, page, paint, plainTips, plural, promptSheet, qrHtml, resumeHash, roundClub, roundLoop, roundWhere, sect, shareLink, shareSheet, sheet, shortDate, swatchStrip, themeHere, themePin, themeRadios, tip, toast, ui } from "../ui.js";
+import { ICONS, appTheme, avatar, bind, bindChips, confirmSheet, courseBy, esc, figBlock, figLink, figRow, firstName, fmtDate, go, h2, iconBtn, inits, leagueBadge, leagueLookName, leagueTheme, ordinal, page, paint, plural, promptSheet, qrHtml, resumeHash, roundClub, roundLoop, roundWhere, sect, shareLink, shareSheet, sheet, shortDate, swatchStrip, themeHere, themePin, themeRadios, toast, ui } from "../ui.js";
 import { comingUp, eventRow, newEvent, settingUp } from "./event.js";
-import { ELO_BASIS, FORMAT_BLURB, FORMAT_MODE, FORMAT_NAMES, H2H_BASES, MATCH_BASIS, basisRow, basisTaker, basisWord, boardLine, boardOverTime, climbs, dayCount, dayIs, dayWhere, dayWinners, daysPlayed, eloDay, eloDelta, formatNote, isMajorDay, isMajors, isMyRow, layoutOf, leagueResults, leftLine, leftOut, majorName, majorTimes, marksMajors, matchSentence, myRow, nameHtml, numbered, pickSeason, placeOrdinal, placeText, rankedDay, seasonBar, seasonRounds, shownSeason, sinceLast, siteOf, standingsFor, standingsTable, tieWords, unconfirmed } from "./formats.js";
+import { ELO_BASIS, FORMAT_BLURB, FORMAT_MODE, FORMAT_NAMES, H2H_BASES, MATCH_BASIS, basisRow, basisTaker, boardLine, boardOverTime, climbs, dayCount, dayIs, dayWhere, dayWinners, daysPlayed, eloDay, eloDelta, formatNote, isMajorDay, isMajors, isMyRow, layoutOf, leagueResults, leftLine, leftOut, majorName, majorTimes, marksMajors, matchSentence, myRow, nameHtml, numbered, pickSeason, placeOrdinal, placeText, rankedDay, seasonBar, seasonRounds, shownSeason, sinceLast, siteOf, standingsFor, standingsTable, tieWords, unconfirmed } from "./formats.js";
 import { candidateSub, claimSheet } from "./gate.js";
 import { brandField } from "./partner.js";
 import { inPlayoff, playoffSheet } from "./playoff.js";
@@ -376,16 +376,20 @@ function dayImage(C, c, D, board, move, run = null) {
 
 // The header's icons and menus, on every view.
 
-/** ⋯: inviting and the settings, kept off the page. */
+/** ⋯: what the page on screen can do (`C.more`: icon, name, run), then inviting and the settings, all kept off the page. */
 async function leagueMenu(C) {
   const { g } = C;
   const others = accountsOn([...((heldMembers.get(C.gid) || {}).members || []).map(m => ({ account: m.id, name: m.name || "Somebody" })),
     ...C.Ms.flatMap(M => (S.getRound(M.id) || { entries: [] }).entries).map(e => ({ account: e.accountId, name: e.name }))]), theirs = !!g.owner && g.owner !== S.myAccount();
+  const row = (key, icon, name) => `<button data-sheet="${key}"><span class="lead">${ICONS[icon]}<div class="name">${esc(name)}</div></span></button>`;
+  const more = C.more || [];
   const v = await sheet({ title: g.name, body: `<div class="list">
-      ${C.runs || !isMajors(g) ? `<button data-sheet="invite"><span class="lead">${ICONS.friend}<div><div class="name">Invite people</div><div class="muted small">To their inbox, or the group link</div></div></span><span class="chev">›</span></button>` : ""}
-      ${C.runs ? `<button data-sheet="settings"><span class="lead">${ICONS.settings}<div><div class="name">Settings</div><div class="muted small">Name, scoring, Elo, majors, who can read it, look</div></div></span><span class="chev">›</span></button>` : ""}
+      ${more.map((m, i) => row(`more:${i}`, m.icon, m.name)).join("")}
+      ${C.runs || !isMajors(g) ? row("invite", "friend", "Invite people") : ""}
+      ${C.runs ? row("settings", "settings", "Settings") : ""}
       ${reportRow(theirs || others.length)}
     </div>`, actions: [{ label: "Close", value: "no" }] });
+  if (v && v.startsWith("more:")) return more[Number(v.slice(5))].run();
   if (v === "invite") return inviteSheet(g);
   if (v === "settings") return go(`#league/${C.gid}/admin`);
   if (v === "report") return reportWhat(theirs && { kind: "society", id: C.gid, name: g.name }, others);
@@ -534,19 +538,8 @@ function socLine(C, Sx, move) {
   const d = r && move && move.was ? (move.was.has(r.id) ? move.was.get(r.id) - r.place : null) : undefined;
   const mv = d === undefined ? "" : d === null ? ", new" : d > 0 ? ` <i class="mv up">▲${d}</i>` : d < 0 ? ` <i class="mv dn">▼${-d}</i>` : "";
   const suffix = r && !r.tied ? ordinal(r.place).slice(String(r.place).length) : "";
-  return `<div class="socline lhero">${leagueBadge(C.g, "big")}<div class="nm"><b>${esc(C.g.name)}</b><span>${esc([daysPlayed(C.g, C.Ms), plural(Sx.rows.length, "player")].join(", "))}</span></div>
+  return `<div class="socline lhero">${leagueBadge(C.g, "big")}<div class="nm"><span>${esc([daysPlayed(C.g, C.Ms), plural(Sx.rows.length, "player")].join(", "))}</span></div>
     ${r ? `<a class="you" href="#league/${C.gid}/p/${esc(r.id)}"><b>${placeText(r)}${suffix}<small>of ${Sx.rows.length}</small></b><span>${esc(L.value)} ${esc(L.unit)}${mv}</span></a>` : ""}</div>`;
-}
-
-/** Under the board: the whole table, the other tables these days make, and how this one is ranked. */
-function boardFoot(C, cut) {
-  const others = C.formats.filter(f => f !== C.kind), names = others.map(f => FORMAT_NAMES[f]);
-  const said = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] || "";
-  return `<div class="rows foot">
-    ${cut ? "" : `<a class="hrow" href="#league/${C.gid}/table/${C.kind}"><span class="t"><b>The whole table</b></span><span class="chev">›</span></a>`}
-    ${others.length ? `<a class="hrow" href="#league/${C.gid}/table/${others[0]}"><span class="t"><b>${esc(said)}</b><span>The other ${others.length === 1 ? "table" : "tables"} these days make</span></span><span class="chev">›</span></a>` : ""}
-    <button type="button" class="hrow" data-tip="How the table is ranked"><span class="t"><b>How the table is ranked</b></span><span class="chev">›</span></button><template>${formatNote(C.kind, C.g)}<p>${esc(tieWords(C.kind))}</p></template>
-  </div>`;
 }
 
 /** The sentences that are only true sometimes, and are therefore only drawn when they are. */
@@ -574,7 +567,7 @@ function boardView(C, keepScroll) {
     ? `<button class="tblhead" data-act="board-pick">${esc(FORMAT_NAMES[C.kind])} <i aria-hidden="true">⌄</i></button>`
     : `<div class="tblhead one">${esc(FORMAT_NAMES[C.kind])}</div>`;
   const graph = !!ui.graphOn[gid] && climbs(C.kind) && datesIn(C.Ms) >= 2;
-  const SHOWN = 6;
+  const SHOWN = 20;
   const shown = Sx.rows.length > SHOWN + 1 ? Sx.rows.slice(0, SHOWN) : Sx.rows;
   const table = Sx.rows.length ? `<div class="rows lboard">${shown.map(r => boardRow(C, r, move, Sx)).join("")}
       ${shown.length < Sx.rows.length ? `<a class="hrow more" href="#league/${gid}/table/${C.kind}"><span class="t"><b>The whole table</b><span>${plural(Sx.rows.length, "player")}</span></span><span class="chev">›</span></a>` : ""}</div>`
@@ -587,8 +580,8 @@ function boardView(C, keepScroll) {
     <div class="tblbar">${pick}${climbBtn(C.kind, C.Ms, graph)}</div>
     ${graph ? climbBlock(C, C.kind) : table}
     ${boardNotes(C, Sx)}
-    ${lastDay(C, Sx, move, nCards)}
-    ${boardFoot(C, !graph && shown.length < Sx.rows.length)}`;
+    ${lastDay(C, Sx, move, nCards)}`;
+  C.more = [fullTable(C, Sx)];
   shell(g, g.name, body, { keepScroll, runs: C.runs, seg: "" });
   wireBoard(C, Sx);
   freshGolfers(C, `#league/${gid}`, () => boardView(ctx(g), true));
@@ -606,22 +599,21 @@ function tableView(C, fmt, keep = false) {
   const Sx = standingsFor(C.g, C.Ms, C.members, kind);
   const move = sinceLast(C.g, C.Ms, C.members, kind);
   const mine = myRow(Sx.rows, C.me);
+  C.more = [fullTable(Cx, Sx)];
   const head = C.formats.length > 1
     ? `<button class="tblhead" data-act="table-pick">${esc(FORMAT_NAMES[kind])} <i aria-hidden="true">⌄</i></button>`
     : `<div class="tblhead one">${esc(FORMAT_NAMES[kind])}</div>`;
-  shell(C.g, C.g.name, plainTips(`
-    <div class="tblbar">${head}${climbBtn(kind, C.Ms)}${infoBtn(FORMAT_NAMES[kind], `${formatNote(kind, C.g)}<p>${esc(tieWords(kind))}</p>${C.formats.length > 1 ? `<p>${plural(C.formats.length, "way")} of scoring these days${mine ? `; you are ${placeOrdinal(mine)} here` : ""}. Tap the name over the table to change it.</p>` : ""}`)}</div>
+  shell(C.g, C.g.name, `
+    <div class="tblbar">${head}${climbBtn(kind, C.Ms)}</div>
     ${Sx.rows.length ? `<div class="rows lboard roomy">${Sx.rows.map(r => boardRow(Cx, r, move, Sx)).join("")}</div>`
       : `<p class="muted center" style="margin:22px 0">${kind in ELO_BASIS ? "Nobody has a rating yet. It needs two of the society's players out on the same day." : kind in MATCH_BASIS ? `Nobody has played a match yet. A ${esc(FORMAT_NAMES[kind])} table needs two of its players out on the same day.` : "Nothing to rank yet."}</p>`}
-    ${boardNotes(Cx, Sx)}
-    <div class="rows foot"><button class="hrow" data-act="board-cols"><span class="t"><b>Every column</b></span><span class="chev">›</span></button></div>`),
+    ${boardNotes(Cx, Sx)}`,
     { back: `#league/${C.gid}`, runs: C.runs, keepScroll: keep });
   freshGolfers(C, location.hash, () => tableView(ctx(C.g), fmt, true));
   bind(async ev => {
     if (await common(C, ev)) return;
     const b = ev.target.closest("[data-act]");
     if (!b) return;
-    if (b.dataset.act === "board-cols") return columnsSheet(Cx, Sx);
     if (b.dataset.act === "table-pick") {
       const v = await formatSheet(Cx);
       if (v) { ui.boardOf[C.gid] = v; go(`#league/${C.gid}/table/${v}`); }
@@ -669,7 +661,6 @@ function wireBoard(C, Sx) {
     if (!b) return;
     const act = b.dataset.act;
     if (act === "board-pick") { const v = await formatSheet(C); if (v) { ui.boardOf[C.gid] = v; redraw(C.gid); } return; }
-    if (act === "board-cols") return columnsSheet(C, Sx);
     if (act === "new-in-league" && !isMajors(C.g)) return playToday(C);
     if (act === "new-event") return newEvent(C.gid);
     if (act === "claim-me") { try { const r = await F.candidatesOf(C.gid); await claimSheet(C.gid, r.candidates); redraw(C.gid); } catch (e) { toast(e.message, 5000); } }
@@ -695,9 +686,10 @@ async function formatSheet(C) {
   return v && v !== "no" && C.formats.includes(v) ? v : null;
 }
 
+const fullTable = (C, Sx) => ({ icon: "table", name: "Every column", run: () => columnsSheet(C, Sx) });
 /** Every column of the table it is called on, as the app has always drawn it, with its own words under it. */
 const columnsSheet = (C, Sx) => sheet({ title: FORMAT_NAMES[C.kind],
-  body: `<div class="tscroll">${standingsTable(C.kind, Sx, C.g, C.me, "nowrap")}</div><div class="tipbody" style="margin-top:12px">${formatNote(C.kind, C.g)}</div>`,
+  body: `<div class="tscroll">${standingsTable(C.kind, Sx, C.g, C.me, "nowrap")}</div><div class="tipbody" style="margin-top:12px">${formatNote(C.kind, C.g)}<p>${esc(tieWords(C.kind))}</p></div>`,
   actions: [{ label: "Done", value: "ok", kind: "primary" }] });
 
 // The days a society has played.
@@ -762,35 +754,30 @@ function daysView(C, only = false) {
       n ? plural(n, "player") : teams.length ? teamCount(teams) : "", ...matches].filter(Boolean).join(", ");
     return figRow(`#league/${C.gid}/day/${cardKey(c)}`, dayTitle(C.g, c), top ? esc(D.value(top)) : teams.length ? esc(teams[0].rows[0].main) : "", top ? D.unit : "", sub);
   };
-  const newRow = `<button class="hrow more" data-act="new-event"><span class="t"><b>${majors || only ? "New major" : "New event"}</b></span><span class="chev">›</span></button>`;
   if (only) {
     const W = majorWins(C, cards);
     const kinds = ["Stableford", "Gross", "Match"].filter(k => [...W.values()].some(w => w.kinds[k]));
     const rows = majorsStandings(C.Ms, C.members).rows.map(r => ({ ...r, w: W.get(r.id) || { n: 0, kinds: {} } })).sort((x, y) => y.w.n - x.w.n || x.name.localeCompare(y.name));
     const table = rows.length ? `<h2>${ICONS.trophy}Major wins</h2><div class="card"><table class="formtbl"><tr><th>Player</th><th>Majors</th>${kinds.map(k => `<th>${k}</th>`).join("")}</tr>
       ${rows.map(r => `<tr${r.w.n ? "" : ' class="muted"'}><td>${nameHtml(r)}</td><td class="g">${r.w.n || "&ndash;"}</td>${kinds.map(k => `<td>${r.w.kinds[k] || "&ndash;"}</td>`).join("")}</tr>`).join("")}</table></div>` : "";
-    shell(C.g, C.g.name, plainTips(`
+    C.more = C.runs ? [{ icon: "flag", name: "New major", run: () => newEvent(C.gid, true) }] : [];
+    shell(C.g, C.g.name, `
       ${table}
-      ${upcoming.length || setup ? `<h2>${ICONS.flag}Coming up</h2><div class="rows">${setup}${upcoming.map(eventRow).join("")}${C.runs ? newRow : ""}</div>` : C.runs ? `<div class="rows">${newRow}</div>` : ""}
-      ${cards.length ? `<h2>${ICONS.trophy}Played</h2><div class="rows">${cards.map(row).join("")}</div>` : `<p class="muted center" style="margin:30px 0">No major played yet.</p>`}
-      ${tip("<p>A major is a day that matters more. The organisers make a day one as they set it up, or once it is played. It hands out a Stableford and a gross trophy, a tie for either goes to extra holes, and the settings say what it counts for in the Elo.</p>", "What a major is")}`),
+      ${upcoming.length || setup ? `<h2>${ICONS.flag}Coming up</h2><div class="rows">${setup}${upcoming.map(eventRow).join("")}</div>` : ""}
+      ${cards.length ? `<h2>${ICONS.trophy}Played</h2><div class="rows">${cards.map(row).join("")}</div>` : `<p class="muted center" style="margin:30px 0">No major played yet.</p>`}`,
       { back: "#leagues", runs: C.runs, seg: "majors" });
-    bind(async ev => {
-      if (await common(C, ev)) return;
-      if (ev.target.closest("[data-act=new-event]")) return newEvent(C.gid, true);
-    });
+    bind(ev => common(C, ev));
     return;
   }
+  C.more = [...C.runs && !majors ? [{ icon: "flag", name: "New event", run: () => newEvent(C.gid) }] : [],
+    ...C.runs || (A.signedIn() && !majors) ? [{ icon: "card", name: "Add or take out a card", run: () => go(`#league/${C.gid}/rounds`) }] : []];
   // a player in a society of majors has no Members tab, so leaving it is offered here
   const leave = majors && !C.runs && S.myMembership(C.gid) ? `<button class="quietlink" data-act="leave">Leave this society</button>` : "";
-  shell(C.g, C.g.name, plainTips(`
-    ${upcoming.length || setup ? `<h2>${ICONS.flag}Coming up</h2><div class="rows">${setup}${upcoming.map(eventRow).join("")}${C.runs ? newRow : ""}</div>` : C.runs ? `<div class="rows">${newRow}</div>` : ""}
+  shell(C.g, C.g.name, `
+    ${majors ? C.runs ? `<button class="btn primary big" data-act="new-event">New major</button>` : "" : `<button class="btn primary big" data-act="new-in-league">Start the day</button>`}
+    ${upcoming.length || setup ? `<h2>${ICONS.flag}Coming up</h2><div class="rows">${setup}${upcoming.map(eventRow).join("")}</div>` : ""}
     ${cards.length ? `<h2>${ICONS.card}Played</h2><div class="rows">${cards.map(row).join("")}</div>` : `<p class="muted center" style="margin:30px 0">${majors ? "No major played yet." : "No days played in this society yet."}</p>`}
-    ${majors ? "" : `<button class="btn primary big" data-act="new-in-league">Start the day</button>`}
-    ${C.runs || (A.signedIn() && !majors) ? `<div class="rows" style="margin-top:18px"><a class="hrow" href="#league/${C.gid}/rounds"><span class="t"><b>Add or take out a card</b><span>Every finished card, in this society or waiting to go in</span></span><span class="chev">›</span></a></div>` : ""}
-    ${leave}
-    ${majors ? tip("<p>Every day this society plays is a major: every card in it with the same date on the same loop is one field, however many groups went out. Each major hands out two trophies, a Stableford one and a gross one.</p><p>Golfers level on the total for a trophy play extra holes for it, once every group is in: whoever is not best on one drops out, until one is left. An organiser enters each extra hole and the par it is played to.</p><p>The organisers set each major up as an event, with its field and tee times. Players score their own group on the day; once a card is finished only the organisers change it.</p>", "One day is one major")
-      : tip("<p>A society counts by the day, not by the card a group handed in. Every card in this society with the same date on the same loop is one day, so two fourballs round the same nine on a Sunday are one field of eight rather than two fields of four. A golfer on two of those cards, going round again, makes the second a day of its own, so nobody is in one field twice.</p><p>That is what every table here is built on.</p>", "One day, every group's card")}`),
+    ${leave}`,
     { back: "#leagues", runs: C.runs, seg: "days" });
   bind(async ev => {
     if (await common(C, ev)) return;
@@ -945,7 +932,7 @@ function movedOnTheDay(C, move) {
     .filter(x => x.d !== null && x.d !== 0).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 3);
   if (!climbed.length) return "";
   const n = move.onTheDay.length;
-  return `${h2tip("What it changed", `Where everybody stood in the ${esc(FORMAT_NAMES[C.kind])} table before this day, against where they stand after it.`)}
+  return `${h2("What it changed")}
     ${n > 1 ? `<p class="muted small">All ${n} groups' cards of ${esc(fmtDate(move.day))} together: the table moves by the day.</p>` : ""}
     <div class="rows">${climbed.map(({ r, d }) => `<a class="hrow" href="#league/${C.gid}/p/${esc(r.id)}">
       <span class="t"><b>${nameHtml(r)}</b><span>${ordinal(move.was.get(r.id))} to ${placeOrdinal(r)}</span></span>
@@ -970,24 +957,22 @@ function playerView(C, pid, keep = false) {
   // a name nobody has claimed can be sent a link that joins them as it; the list is asked for once, then this redraws
   const mayInvite = A.signedIn() && (C.runs || !isMajors(C.g));
   const free = mayInvite ? heldFree.get(C.gid) : null;
-  const invite = free && free.find(c => c.id === pid)
-    ? `<button class="hrow" data-act="send-name"><span class="t"><b>Invite ${esc(firstName(name))} to the society</b><span>A link that works once and joins them as ${esc(name)}</span></span><span class="chev">›</span></button>` : "";
-  shell(C.g, name, plainTips(`
+  C.more = [
+    ...!isMajors(C.g) && others.length ? [{ icon: "people", name: "Head to head", run: async () => {
+      const v = await pickMember(C, `${firstName(name)} against`, pid);
+      if (v) go(`#league/${C.gid}/vs/${pid}/${v}`);
+    } }] : [],
+    { icon: "card", name: "Everything they have played", run: () => go(personHash(pid)) },
+    ...free && free.find(c => c.id === pid) ? [{ icon: "friend", name: `Invite ${firstName(name)}`, run: () => sendNameLink(C.g, pid, name) }] : [],
+  ];
+  shell(C.g, name, `
     <section class="inplay"><div class="rule"></div>
       <div class="k">${esc(FORMAT_NAMES[C.kind])}</div><h1>${esc(name)}</h1>
       <p class="where">${esc([row ? `${placeOrdinal(row)} of ${Sx.rows.length}` : "not in this table", L ? `${L.value} ${L.unit}` : "", hi === undefined ? "" : `index ${fmtIndex(Number(hi))}`].filter(Boolean).join(", "))}</p></section>
     ${isMajors(C.g) ? `${majorsPlayerBody(C.g, C.Ms, C.members, pid)}
-    <div class="rows"><a class="hrow" href="${personHash(pid)}"><span class="t"><b>Everything they have played</b><span>Every card, in every society</span></span><span class="chev">›</span></a>${invite}</div>` : `
+    ` : `
     ${p ? leaguePlayerBody(C.g, C.Ms, C.members, pid) : `<p class="muted small center">No handicap index on these cards, so ${esc(firstName(name))} counts only in the tables played without a handicap.</p>`}
-    ${sect(`${firstName(name)} against`)}
-    <div class="rows">${others.slice(0, 5).map(o => `<a class="hrow" href="#league/${C.gid}/vs/${esc(pid)}/${esc(o.id)}">
-      <span class="t"><b>${nameHtml(o)}</b><span>${placeOrdinal(o)} in this table</span></span><span class="chev">›</span></a>`).join("")}
-      ${others.length > 5 ? `<button class="hrow" data-act="pick-rival"><span class="t"><b>Somebody else</b><span>${plural(others.length - 5, "more player")} in this society</span></span><span class="chev">›</span></button>` : ""}</div>
-    ${sect("Elsewhere")}
-    <div class="rows">
-      <a class="hrow" href="${personHash(pid)}"><span class="t"><b>Everything they have played</b><span>Every card, in every society</span></span><span class="chev">›</span></a>
-      ${invite}
-    </div>`}`),
+`}`,
     { back: `#league/${C.gid}`, runs: C.runs, keepScroll: keep });
   bind(async ev => {
     if (await common(C, ev)) return;
@@ -1050,16 +1035,13 @@ function vsView(C, a, b, part = "") {
   const H = headToHead(C.Ms, a, b, basis);
   const A_ = nameOf(a), B_ = nameOf(b), fA = firstName(A_), fB = firstName(B_), [mA, mB] = twoMarks(A_, B_);
   const [, basisName, roundWord, holeWord] = basisRow(basis);
-  const head = infoBtn("Match play or stroke play?", `<p>This page keeps two scores, and they are two different games. Both are settled on ${esc(basisName.toLowerCase())}.</p>
-      <p><b>Stroke play</b> settles the big score at the top: each day they played together goes to ${esc(roundWord)}. <b>Match play</b> settles the hole-by-hole part: every hole is its own contest, won by ${esc(holeWord)}, added up as one long match.</p>
-      <p>${h2hKind ? `This society keeps a ${esc(FORMAT_NAMES[h2hKind])} table, so that is what it opens on.` : "A day only one of them finished a card for goes to the one who did, the way a hole does."}</p>`);
   const here = `#league/${C.gid}/vs/${esc(a)}/${esc(b)}`;
   const sides = `<div class="vspick">
     <button class="vsname-btn" data-act="pick-a"><span class="nm">${esc(A_)}</span><i aria-hidden="true">⌄</i></button>
     <button class="swapb" data-act="vsswap" title="Swap">&#8646;</button>
     <button class="vsname-btn" data-act="pick-b"><span class="nm">${esc(B_)}</span><i aria-hidden="true">⌄</i></button></div>`;
   let body;
-  if (!H.rounds.length) body = `${sides}${head}<p class="muted center" style="margin:30px 0">${esc(fA)} and ${esc(fB)} have not played a day together in this society yet.</p>`;
+  if (!H.rounds.length) body = `${sides}<p class="muted center" style="margin:30px 0">${esc(fA)} and ${esc(fB)} have not played a day together in this society yet.</p>`;
   else {
     const tot = H.winsA + H.ties + H.winsB;
     const pc = n => `${(n / tot) * 100}%`;
@@ -1073,25 +1055,32 @@ function vsView(C, a, b, part = "") {
       <div class="tug"><i class="a" style="width:${pc(H.winsA)}"></i><i class="t" style="width:${pc(H.ties)}"></i><i class="b" style="width:${pc(H.winsB)}"></i></div>
       <div class="vsline">${verdict}${H.ties ? `, ${plural(H.ties, "halved")}` : ""}, ${plural(H.rounds.length, "day")} together, ${streak}</div></div>`;
     const P = h2hParts(C.Ms, H, a, b, A_, B_, basis);
-    const holesBlock = `${h2tip("Match play, hole by hole", `Every hole the two of them have played together, each one won by ${esc(holeWord)}. Added up as one long match: ${esc(fA)}'s holes on the left, halved holes in the middle, ${esc(fB)}'s on the right.`, "flag")}<div class="card">
+    const holesBlock = `${h2("Match play, hole by hole", "flag")}<div class="card">
       <div class="modeline"><span class="modetag">Match play</span><span>a hole goes to ${esc(basisTaker(basis))}</span></div>
       <div class="tug big"><i class="a" style="width:${(H.holesA / holes) * 100}%"></i><i class="t" style="width:${(H.holesHalved / holes) * 100}%"></i><i class="b" style="width:${(H.holesB / holes) * 100}%"></i></div>
       <div class="holeskey"><span><b>${H.holesA}</b> ${esc(fA)}</span><span class="muted">${H.holesHalved} halved</span><span><b>${H.holesB}</b> ${esc(fB)}</span></div>
       <p class="muted small" style="margin:10px 0 0">All ${holes} holes together as one long match: ${H.up === 0 ? "dead level" : `${esc(H.up > 0 ? fA : fB)} would be ${Math.abs(H.up)} up`}.</p></div>`;
-    const list = `${h2tip("Every day together", `One line a day, newest first: the two ${esc(basisWord(basis))} totals for that day, the winner's in colour. The line underneath says how the same day went as a match, hole by hole.`, "card")}<div class="list">${[...H.rounds].reverse().map(r => `<a class="h2hrow" href="#review/${r.id}">
+    const list = `${h2("Every day together", "card")}<div class="list">${[...H.rounds].reverse().map(r => `<a class="h2hrow" href="#review/${r.id}">
       <div class="when"><b>${esc(fmtDate(r.date))}</b><small class="muted">${esc(r.where)}, ${r.up === 0 ? "match halved" : `${Math.abs(r.up)} up ${esc(firstName(r.up > 0 ? A_ : B_))}`}</small></div>
       <div class="sc"><b class="${r.winner === "a" ? "wa" : ""}">${num(r.scoreA)}</b><s>&#8211;</s><b class="${r.winner === "b" ? "wb" : ""}">${num(r.scoreB)}</b></div></a>`).join("")}</div>`;
-    const more = `<h2>${ICONS.chart}More</h2><div class="rows">
-      ${figRow(`${here}/side`, "Side by side", "", "", "points a round, par or better, par 3s, 4s and 5s")}
-      ${figRow(`${here}/match`, "As one long match", H.up === 0 ? "AS" : Math.abs(H.up), H.up === 0 ? "" : "up", `${H.up === 0 ? "dead level" : esc(H.up > 0 ? fA : fB)} over ${plural(holes, "hole")}`)}
-      ${P.records ? figRow(`${here}/records`, "Records", "", "", "biggest win, best round, longest run of wins") : ""}
-      <button type="button" class="hrow" data-act="vsbasis"><span class="t"><b>Compared on ${esc(basisName.toLowerCase())}</b><span>stroke play settles the day, match play each hole</span></span><span class="chev">›</span></button></div>`;
+    const wide = [[H.widestA, fA], [H.widestB, fB]].filter(([w]) => w && w.margin !== null).sort((x, y) => y[0].margin - x[0].margin)[0];
+    const gap = H.avgPtsA === null || H.avgPtsB === null ? 0 : Math.round((H.avgPtsA - H.avgPtsB) * 10) / 10;
+    const more = figBlock([
+      figLink(`${here}/match`, H.up === 0 ? "AS" : Math.abs(H.up), H.up === 0 ? "" : "up", H.up === 0 ? "one long match" : `${H.up > 0 ? fA : fB}, long match`),
+      figLink(`${here}/side`, gap ? `+${Math.abs(gap).toFixed(1)}` : "AS", gap ? "pts" : "", gap ? `${gap > 0 ? fA : fB}, a round` : "points a round"),
+      P.records && figLink(`${here}/records`, wide ? `+${wide[0].margin}` : "–", "", wide ? `${wide[1]}, biggest win` : "records"),
+    ]);
     body = part === "side" ? sides + P.tapes : part === "match" ? sides + holesBlock : part === "records" ? sides + P.records
-      : sides + hero + head + P.chart + P.holes + list + more;
+      : sides + hero + more + P.chart + P.holes + list;
   }
-  shell(C.g, part ? VS_PAGES[part] : C.g.name, `${plainTips(body)}
-    ${!part && C.members.length > 2 ? `${sect(`${fA} against`)}<div class="rows">${C.members.filter(m => m !== a && m !== b).slice(0, 5).map(m => `<a class="hrow" href="#league/${C.gid}/vs/${esc(a)}/${esc(m)}">
-      <span class="t"><b>${esc(firstName(nameOf(m)))}</b></span><span class="chev">›</span></a>`).join("")}</div>` : ""}`,
+  C.more = [{ icon: "table", name: `Compared on ${basisName.toLowerCase()}`, run: async () => {
+    const v = await sheet({ title: "Compare them on",
+      lead: "The same two players, read three ways. Stroke play settles the day; match play settles each hole.",
+      body: `<div class="fmtpicks">${H2H_BASES.map(([k, label, rw]) => `<button class="fmtpick${k === basis ? " on" : ""}" data-sheet="${k}"><span><b>${esc(label)}</b><small>the day goes to ${esc(rw)}</small></span></button>`).join("")}</div>`,
+      actions: [{ label: "Cancel", value: "no" }] });
+    if (v && v !== "no") { ui.basis[C.gid] = v; redraw(C.gid, "vs", a, b); }
+  } }];
+  shell(C.g, part ? VS_PAGES[part] : C.g.name, body,
     { runs: C.runs, seg: part ? null : "vs", back: part ? here : "#leagues" });
   freshGolfers(C, location.hash, () => vsView(ctx(C.g), a, b, part));
   bind(async ev => {
@@ -1103,13 +1092,6 @@ function vsView(C, a, b, part = "") {
       const v = await pickMember(C, first ? "On the left" : "On the right", first ? b : a);
       if (v) go(first ? `#league/${C.gid}/vs/${v}/${b}` : `#league/${C.gid}/vs/${a}/${v}`);
       return;
-    }
-    if (el && el.dataset.act === "vsbasis") {
-      const v = await sheet({ title: "Compare them on",
-        lead: "The same two players, read three ways. Stroke play settles the day; match play settles each hole.",
-        body: `<div class="fmtpicks">${H2H_BASES.map(([k, label, rw]) => `<button class="fmtpick${k === basis ? " on" : ""}" data-sheet="${k}"><span><b>${esc(label)}</b><small>the day goes to ${esc(rw)}</small></span></button>`).join("")}</div>`,
-        actions: [{ label: "Cancel", value: "no" }] });
-      if (v && v !== "no") { ui.basis[C.gid] = v; redraw(C.gid, "vs", a, b); }
     }
   });
 }
@@ -1126,7 +1108,7 @@ function statsView(C, keep = false, part = "") {
   const body = majors ? majorsStatsBody(C.g, C.Ms, C.members)
     : who ? `${part ? `<p class="subline">${esc(saidIn(C, who))}, ${esc(C.g.name)}</p>` : ""}${leaguePlayerBody(C.g, C.Ms, C.members, who, part) || `<p class="muted small center" style="margin:30px 0">No handicap index on these cards, so ${esc(firstName(saidIn(C, who)))} counts only in the tables played without a handicap.</p>`}`
     : societyNumbers(C.g, C.Ms, C.members, part);
-  shell(C.g, part ? NUMBER_PAGES[part] : C.g.name, `${filter}${plainTips(body)}`, { back: part ? `#league/${C.gid}/stats` : "#leagues", runs: C.runs, keepScroll: keep, seg: part ? null : "stats" });
+  shell(C.g, part ? NUMBER_PAGES[part] : C.g.name, `${filter}${body}`, { back: part ? `#league/${C.gid}/stats` : "#leagues", runs: C.runs, keepScroll: keep, seg: part ? null : "stats" });
   bind(async ev => {
     if (await common(C, ev)) return;
     const b = ev.target.closest("[data-act]");
@@ -1146,7 +1128,7 @@ function statsView(C, keep = false, part = "") {
 /** The honours board, on a page of its own off the numbers: every record, and each one's top ten a tap away. */
 function honoursView(C) {
   if (isMajors(C.g)) return go(`#league/${C.gid}/stats`);
-  shell(C.g, "Honours board", C.Ms.length ? plainTips(honoursPage(C.g, C.Ms, C.members)) : `<p class="muted center" style="margin:30px 0">No days played in this society yet.</p>`,
+  shell(C.g, "Honours board", C.Ms.length ? honoursPage(C.g, C.Ms, C.members) : `<p class="muted center" style="margin:30px 0">No days played in this society yet.</p>`,
     { back: `#league/${C.gid}/stats`, runs: C.runs });
   bind(async ev => {
     if (await common(C, ev)) return;
@@ -1565,6 +1547,48 @@ async function otherSheet(C, id, name) {
   if (v.act === "link") await sendNameLink(g, id, name);
 }
 
+/** Everybody on the cards, or members only. */
+async function countsSheet({ g, gid }) {
+  await sheet({ title: "Who counts in the table", lead: "Everyone on the society's cards, every day; or members only, each from the date beside them, and anyone else an organiser puts in. Everyone stays on their own card.",
+    body: segs3("only", g.membersOnly ? "members" : "everyone", [["everyone", "Everyone on the cards"], ["members", "Members only"]]),
+    actions: [{ label: "Done", value: "no", kind: "primary" }],
+    onOpen: el => el.addEventListener("click", ev2 => {
+      const x = ev2.target.closest("[data-act=only]");
+      if (!x) return;
+      g.membersOnly = x.dataset.v === "members"; S.saveLeague(g);
+      x.parentElement.querySelectorAll("button").forEach(y => { y.classList.toggle("on", y === x); y.setAttribute("aria-pressed", y === x); });
+    }) });
+  return membersView(ctx(g), true);
+}
+
+/** The links out there, each to be called back. */
+async function linksSheet({ gid }, R, again) {
+  const inv = (R && R.invites) || [];
+  const v = await sheet({ title: "Invite links", lead: inv.length ? "" : "No links yet. Invite people makes the group link.",
+    body: `<div class="list">${inv.map(i => i.reusable ? `<div><div><div class="name">Group link</div><div class="muted small">${plural(i.uses || 0, "person", "people")} joined with it, reset it in Settings</div></div></div>`
+      : `<div><div><div class="name">${i.personal ? "Invite to a friend" : "Link for one person"}</div><div class="muted small">works once, expires ${esc(shortDate(String(i.expires).slice(0, 10)))}</div></div><button class="btn small" data-sheet="revoke:${esc(i.id)}">Revoke</button></div>`).join("")}</div>`,
+    actions: [{ label: "Done", value: "no", kind: "primary" }] });
+  if (v && v.startsWith("revoke:")) { try { await F.revokeInvite(gid, v.slice(7)); toast("Link revoked"); again(); } catch (e) { toast(e.message, 5000); } }
+}
+
+/** One person under two names, made one. */
+async function mergeSheet(C, again) {
+  const opts = sel => C.members.map((m, i) => `<option value="${m}" ${sel === i ? "selected" : ""}>${esc(saidIn(C, m))}</option>`).join("");
+  window.__mg = [C.members[0], C.members[1]];
+  const v = await sheet({ title: "Two spellings of one person?", lead: "Merge them: every round, score and course handicap moves to the kept name, and the old spelling becomes an alias.",
+    body: `<div class="merge"><select id="mkeep">${opts(0)}</select><span>←</span><select id="mdrop">${opts(1)}</select></div>`,
+    actions: [{ label: "Merge into the first name", value: "merge", kind: "primary" }, { label: "Cancel", value: "no" }],
+    onOpen: el => el.addEventListener("change", () => { window.__mg = [el.querySelector("#mkeep").value, el.querySelector("#mdrop").value]; }) });
+  const [keep, drop] = window.__mg; window.__mg = null;
+  if (v !== "merge") return;
+  if (keep === drop) return toast("Pick two different names");
+  if (!await confirmSheet("Merge these names?", `${saidIn(C, drop)} becomes ${saidIn(C, keep)} on every phone. This cannot be undone.`, { label: "Merge", danger: true })) return;
+  const merged = await Y.mergeFresh(keep, drop);
+  if (!merged) return toast("Those two cannot be merged on this phone", 5000);
+  if (merged.offline) return toast("Their cards could not be read from the server, so nothing was merged: try again when you're online", 6000);
+  toast(merged.skipped ? `Merged. ${plural(merged.skipped, "card")} you don't run keep the old name` : "Merged", merged.skipped ? 6000 : undefined); return again();
+}
+
 /** Who is in it and who counts, each member's settings, how people join, and leaving: the people side of a society. */
 function membersView(C, fresh = false) {
   const { g, gid, runs } = C;
@@ -1588,15 +1612,13 @@ function membersView(C, fresh = false) {
     : R.error ? `<p class="muted small">The members could not be read. Try again in a moment.</p>`
     : `<h2>${ICONS.users}${plural(R.members.length, "member")}</h2><div class="card">${R.members.map(memberRow).join("")}</div>
       ${mineM && mineM.claim === "none" && R.free.length ? `<button class="btn small" data-act="claim-me" style="margin-top:8px">Which player on the cards is me?</button>` : ""}`;
-  const grp = R && R.invites ? R.invites.find(i => i.reusable) : null;
-  const linksSub = !R || !R.invites ? "" : grp ? `the group link, ${plural(grp.uses || 0, "person", "people")} joined with it` : R.invites.length ? plural(R.invites.length, "link for one person", "links for one person") : "none yet";
-  const rows = `<div class="list">
-    ${runs || !isMajors(g) ? `<button data-act="invite"><span class="lead">${ICONS.friend}<div><div class="name">Invite people</div><div class="muted small">To their inbox, or the group link</div></div></span><span class="chev">›</span></button>` : ""}
-    ${roster ? "" : runs && A.signedIn() ? `<button data-act="counts"><span class="lead">${ICONS.table}<div><div class="name">Who counts in the table</div><div class="muted small">${g.membersOnly ? "Members only, each from the date beside them" : "Everyone on the cards"}</div></div></span><span class="chev">›</span></button>`
-      : `<div><span class="lead">${ICONS.table}<div><div class="name">Who counts in the table</div><div class="muted small">${g.membersOnly ? "Members only, each from the date beside them" : "Everyone on the cards"}</div></div></span></div>`}
-    ${runs && A.signedIn() ? `<button data-act="links"><span class="lead">${ICONS.link}<div><div class="name">Invite links</div><div class="muted small">${esc(linksSub)}</div></div></span><span class="chev">›</span></button>` : ""}
-    ${runs && C.members.length > 1 ? `<button data-act="merge-open"><span class="lead">${ICONS.people}<div><div class="name">Two spellings of one person?</div><div class="muted small">Merge them into one</div></div></span><span class="chev">›</span></button>` : ""}
-  </div>`;
+  const again = () => redraw(gid, "members");
+  C.more = runs ? [
+    ...roster || !A.signedIn() ? [] : [{ icon: "table", name: "Who counts in the table", run: () => countsSheet(C) }],
+    ...A.signedIn() ? [{ icon: "link", name: "Invite links", run: () => linksSheet(C, R, again) }] : [],
+    ...C.members.length > 1 ? [{ icon: "people", name: "Merge two spellings of a name", run: () => mergeSheet(C, again) }] : [],
+  ] : [];
+  const inviteBtn = runs || !isMajors(g) ? `<button class="btn wide" data-act="invite">Invite people</button>` : "";
   // a name nobody on Hagolf has said is them, whether or not the golfer behind it has an account
   const unclaimed = R && R.free && R.free.length && (runs || !isMajors(g)) ? `<h2>${ICONS.users}Not claimed yet</h2>${roster ? `<p class="muted small" style="margin:-4px 4px 8px">A link joins them as that name; their address has to be on the members list too.</p>` : ""}${nameList(R.free, false)}` : "";
   const leave = !S.myMembership(gid) && g.owner !== me ? "" : g.owner === me
@@ -1605,55 +1627,17 @@ function membersView(C, fresh = false) {
   shell(g, g.name, `${list}
     ${others.length ? `<h2>${ICONS.users}Others on the cards</h2><div class="card">${others.map(otherRow).join("")}</div>` : ""}
     ${roster ? rosterJoin(g, roster) : ""}
-    ${rows}
+    ${inviteBtn}
     ${unclaimed}
     ${leave}`, { runs, seg: "members", keepScroll: fresh });
-  const again = () => redraw(gid, "members");
   bind(async ev => {
     if (await common(C, ev)) return;
     if (roster && await rosterAct(ev, roster)) return again();
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;
-    if (act === "counts") {
-      await sheet({ title: "Who counts in the table", lead: "Everyone on the society's cards, every day; or members only, each from the date beside them, and anyone else an organiser puts in. Everyone stays on their own card.",
-        body: segs3("only", g.membersOnly ? "members" : "everyone", [["everyone", "Everyone on the cards"], ["members", "Members only"]]),
-        actions: [{ label: "Done", value: "no", kind: "primary" }],
-        onOpen: el => el.addEventListener("click", ev2 => {
-          const x = ev2.target.closest("[data-act=only]");
-          if (!x) return;
-          g.membersOnly = x.dataset.v === "members"; S.saveLeague(g);
-          x.parentElement.querySelectorAll("button").forEach(y => { y.classList.toggle("on", y === x); y.setAttribute("aria-pressed", y === x); });
-        }) });
-      return membersView(ctx(g), true);
-    }
-    if (act === "links") {
-      const inv = (R && R.invites) || [];
-      const v = await sheet({ title: "Invite links", lead: inv.length ? "" : "No links yet. Invite people makes the group link.",
-        body: `<div class="list">${inv.map(i => i.reusable ? `<div><div><div class="name">Group link</div><div class="muted small">${plural(i.uses || 0, "person", "people")} joined with it, reset it in Settings</div></div></div>`
-          : `<div><div><div class="name">${i.personal ? "Invite to a friend" : "Link for one person"}</div><div class="muted small">works once, expires ${esc(shortDate(String(i.expires).slice(0, 10)))}</div></div><button class="btn small" data-sheet="revoke:${esc(i.id)}">Revoke</button></div>`).join("")}</div>`,
-        actions: [{ label: "Done", value: "no", kind: "primary" }] });
-      if (v && v.startsWith("revoke:")) { try { await F.revokeInvite(gid, v.slice(7)); toast("Link revoked"); again(); } catch (e) { toast(e.message, 5000); } }
-      return;
-    }
     if (act === "member") { const m = R.members.find(x => x.id === b.dataset.id); return m && memberSheet(C, m, R); }
     if (act === "other") return otherSheet(C, b.dataset.id, b.dataset.name);
-    if (act === "merge-open") {
-      const opts = sel => C.members.map((m, i) => `<option value="${m}" ${sel === i ? "selected" : ""}>${esc(saidIn(C, m))}</option>`).join("");
-      window.__mg = [C.members[0], C.members[1]];
-      const v = await sheet({ title: "Two spellings of one person?", lead: "Merge them: every round, score and course handicap moves to the kept name, and the old spelling becomes an alias.",
-        body: `<div class="merge"><select id="mkeep">${opts(0)}</select><span>←</span><select id="mdrop">${opts(1)}</select></div>`,
-        actions: [{ label: "Merge into the first name", value: "merge", kind: "primary" }, { label: "Cancel", value: "no" }],
-        onOpen: el => el.addEventListener("change", () => { window.__mg = [el.querySelector("#mkeep").value, el.querySelector("#mdrop").value]; }) });
-      const [keep, drop] = window.__mg; window.__mg = null;
-      if (v !== "merge") return;
-      if (keep === drop) return toast("Pick two different names");
-      if (!await confirmSheet("Merge these names?", `${saidIn(C, drop)} becomes ${saidIn(C, keep)} on every phone. This cannot be undone.`, { label: "Merge", danger: true })) return;
-      const merged = await Y.mergeFresh(keep, drop);
-      if (!merged) return toast("Those two cannot be merged on this phone", 5000);
-      if (merged.offline) return toast("Their cards could not be read from the server, so nothing was merged: try again when you're online", 6000);
-      toast(merged.skipped ? `Merged. ${plural(merged.skipped, "card")} you don't run keep the old name` : "Merged", merged.skipped ? 6000 : undefined); return again();
-    }
     if (act === "send-name") return sendNameLink(g, b.dataset.pid, b.dataset.name);
     if (act === "claim-me") { try { await claimSheet(gid, (await F.candidatesOf(gid)).candidates); again(); } catch (e) { toast(e.message, 5000); } }
     if (act === "leave") return leaveSociety(C, roster);

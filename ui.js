@@ -170,7 +170,7 @@ const SEGS = ["days", "stats", "vs", "members"];
 function placeOf(h) {
   const [n, a, b, c, , e] = h.slice(1).split("/");
   if (n === "score" || n === "review") return `card/${a}`;
-  if ((n === "stats" || n === "me") && !a) return "stats";   // #stats is Me; a number's page and the rounds are screens of their own under it
+  if (((n === "stats" || n === "me" || n === "bag" || n === "people") && !a) || h === "#stats/rounds") return "stats";   // the strip on Me; a number's page is a screen of its own under it
   if (n === "league" && b === "table") return `league/${a}/table`;
   // a society's tabs are one place: the board, a tab, or a head-to-head pair; a page under a tab (Numbers' holes
   // by par, a pair's records) is a screen of its own, so back from it lands on the tab
@@ -762,43 +762,23 @@ export function viewer(items, start = 0) {
   show();
 }
 
-// ---------------------------------------------------------------- explanations behind an "i", tab rows
-// The words ride in a <template> beside the button, built where the numbers are built, and open in a sheet.
-export const infoBtn = (title, text, cls = "") => `<button type="button" class="ibtn${cls ? ` ${cls}` : ""}" data-tip="${esc(title)}" aria-label="How this works${title ? `: ${esc(title)}` : ""}"><i aria-hidden="true">i</i></button><template>${text}</template>`;
-export const h2tip = (title, text, icon = "") => `<div class="tiphead"><h2>${icon ? ICONS[icon] : ""}${esc(title)}</h2>${infoBtn(title, text)}</div>`;
-export const tip = (text, label = "How this works") => `<div class="tiphead solo"><span>${esc(label)}</span>${infoBtn(label, text)}</div>`;
+// ---------------------------------------------------------------- section headings, rows of figures, tab rows
+export const h2 = (title, icon = "") => `<h2>${ICONS[icon] || ""}${esc(title)}</h2>`;
 /** A section label with the hairline running off it, and an optional link or control at the far end. */
 export const sect = (label, end = "") => `<div class="sect"><span class="caps">${esc(label)}</span><span class="fill"></span>${end}</div>`;
 /** The same, where the label is itself a control (the board's heading is its own format switch). */
 export const sectRaw = (labelHtml, end = "") => `<div class="sect">${labelHtml}<span class="fill"></span>${end}</div>`;
 /** A part of a screen in a box of its own, headed by an icon, so one part never runs into the next. */
 export const panel = (icon, label, inner, end = "", cls = "") => `<section class="panel ${cls}"><div class="ph">${ICONS[icon] || ""}<span class="caps">${esc(label)}</span>${end}</div>${inner}</section>`;
+/** A figure that opens its own page, in a block of them: the number, and what it is under it. */
+export const figLink = (href, fig, unit, label) => `<a href="${href}"><b class="num">${fig}${unit ? `<span class="u">${esc(unit)}</span>` : ""}</b><small>${esc(label)}</small></a>`;
+export const figBlock = cells => `<div class="card"><div class="sleads grid numgrid">${cells.filter(Boolean).join("")}</div></div>`;
 /** A row with one figure on it: the title, a line under it, the number with its unit, and a chevron. A link, or a button with `act`. */
 export const figRow = (href, title, fig, unit = "", sub = "", act = "") => {
   const v = fig === null || fig === undefined || fig === "" ? "" : `<span class="v num">${fig}${unit ? `<small class="u">${esc(unit)}</small>` : ""}</span>`;
   const inner = `<span class="t"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${v}<span class="chev">›</span>`;
   return href ? `<a class="hrow lead" href="${href}">${inner}</a>` : `<button type="button" class="hrow lead" data-act="${esc(act)}">${inner}</button>`;
 };
-/**
- * A screen without its (i) buttons: every one is taken off the headings it sat on and gathered into one row at the
- * foot, "How this is worked out", that opens them all in one sheet. The charts stay where they are.
- */
-export function plainTips(html, label = "How this is worked out") {
-  const tips = [];
-  const out = html.replace(/<button type="button" class="ibtn[^"]*" data-tip="([^"]*)"[^>]*><i aria-hidden="true">i<\/i><\/button><template>([\s\S]*?)<\/template>/g, (m, title, text) => { tips.push([title, text]); return ""; })
-    .replace(/<div class="tiphead solo"><span>[^<]*<\/span><\/div>/g, "");
-  if (!tips.length) return out;
-  const body = tips.map(([t, x]) => `<h4>${t}</h4>${/^\s*<p[\s>]/.test(x) ? x : `<p>${x}</p>`}`).join("");
-  return `${out}<div class="rows foot explain"><button type="button" class="hrow" data-tip="${esc(label)}"><span class="t"><b>${esc(label)}</b></span><span class="chev">›</span></button><template>${body}</template></div>`;
-}
-document.addEventListener("click", ev => {
-  const b = ev.target.closest("[data-tip]");
-  const t = b && b.nextElementSibling;
-  if (!t || t.tagName !== "TEMPLATE") return;
-  ev.preventDefault();   // an i inside a <summary> would otherwise toggle the fold behind the sheet
-  const html = t.innerHTML.trim();
-  sheet({ title: b.dataset.tip, body: `<div class="tipbody">${/^<(p|h4)[\s>]/.test(html) ? html : `<p>${html}</p>`}</div>` });
-});
 export const subtabs = (buttons, small = false) => `<div class="tabrow"><div class="subtabs${small ? " small" : ""}">${buttons}</div></div>`;
 export function cueTabs() {
   document.querySelectorAll(".tabrow").forEach(w => {
