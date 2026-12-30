@@ -5,33 +5,15 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as Y from "../sync.js";
 import * as Mo from "../model.js";
-import { page, bind, esc, go, toast, plural, firstName, ordinal, fmtDate, courseTitle, courseBy, noCourse, sheet, confirmSheet, formSheet, onDesk, ui, monthShort, roundName, parseHI, hiOk } from "../ui.js";
-import { runsIt } from "./league.js";
-import { dayIs, markOf } from "./formats.js";
-import { formatLabel, matchRound } from "./home.js";
+import { page, bind, esc, go, toast, plural, firstName, ordinal, fmtDate, courseTitle, courseBy, noCourse, confirmSheet, formSheet, onDesk, ui, monthShort, roundName, parseHI, hiOk } from "../ui.js";
+import { runsEventCard, lockedCard, runsCard, fixtureCard } from "./rights.js";
+import { dayIs, markOf, formatLabel } from "./formats.js";
 import { seatMe, liveSheet, askMyIndex, fillMySeat } from "./together.js";
-import { addSheet, inviteSheet, refreshTeam, dropRound, takeOff } from "./players.js";
+import { addSheet, inviteSheet, dropRound, takeOff } from "./players.js";
 import * as Fl from "../flights.js";
+import { matchRound } from "./liveboard.js";
+import { planOf, people, sideOf, scrambleMatch, rebuildTeams, seatOnEvent, TEAM_MOST } from "./eventseats.js";
 
-/** Whoever runs a card: its owner, or an organiser of the society whose day it is. */
-export const runsCard = r => {
-  const me = S.myAccount();
-  if (!r.owner || r.owner === me) return true;
-  const g = r.leagueId && S.getLeague(r.leagueId);
-  return !!g && runsIt(g);
-};
-
-/**
- * A society fixture's card: the Worker makes its event, and on a site's major each stage's card, for a society. Postponing the fixture
- * is the way off it, never discarding the card; finished, it is still the fixture's result, so it stays the fixture's.
- */
-export const fixtureEvent = S.fixtureEvent;
-export const fixtureCard = r => !!r.eventId && fixtureEvent(S.getEvent(r.eventId));
-
-/** Whoever runs an event's card (or a society fixture's): the card's runner, or the event's maker. */
-export const runsEventCard = r => runsCard(r) || (!!r.eventId && (S.getEvent(r.eventId) || {}).owner === S.myAccount());
-/** A finished card I do not run: I change my own scores on it and nothing else, as the server does (index.js refusedOnCard). */
-export const lockedCard = r => r.status === "done" && !runsEventCard(r);
 /** My own seat, or a scramble team I play in. */
 const ownSeat = (r, e) => { const mine = S.mySeat(r); return !!mine && !!e && (e === mine || e.playerId === mine.playerId || (e.role === "team" && (e.members || []).includes(mine.playerId))); };
 /**
@@ -42,7 +24,7 @@ export function writesSeat(r, e) {
   if (runsEventCard(r)) return true;
   if (!r.eventId) return r.status !== "done" || ownSeat(r, e);
   if (r.status === "done") return false;
-  // a major is filled in on its day, live, as the Worker holds to (index.js onTheDay)
+  // a major is filled in on its day, live, as the Worker holds to (api/rights.js onTheDay)
   if (majorCard(r) && r.date && r.date !== S.today()) return false;
   const mine = S.mySeat(r);
   return !!mine && !!e && S.groupOf(mine) === S.groupOf(e);
@@ -52,40 +34,11 @@ const majorCard = r => { const g = r.leagueId && S.getLeague(r.leagueId); return
 /** Whether this phone changes a seat's penalties, tee and index: as its scores, but on a finished card only whoever runs it. */
 export const setsSeat = (r, e) => writesSeat(r, e) && !lockedCard(r);
 
-const planOf = r => ({ times: [], teams: [], ...(r.event || {}) });
-const people = r => r.entries.filter(e => e.role !== "team");
-const scrambleMatch = f => String(f || "").startsWith("scramblematch");
 const { minutes, clock } = S;
 const holeName = (c, h) => `${ordinal(c.first_hole + (h || 1) - 1)}`;
 export const halfPts = n => n === 0.5 ? "½" : `${Math.floor(n)}${n % 1 ? "½" : ""}`;
 
-const TEAM_MOST = 4;
-
 function savePlan(r, patch) { r.event = { ...planOf(r), ...patch }; S.saveRound(r); }
-
-/** A scramble plays one ball a team: a group is one team, or in a scramble match its two sides are. Made again whenever the groups change. */
-function rebuildTeams(r, c) {
-  const old = r.entries.filter(e => e.role === "team");
-  if (!Mo.isTeamFormat(r.format) && !old.length) return;
-  if (old.some(e => e.scores.some(v => v !== null))) return toast("Teams already have scores; move players on the card itself");
-  // a member's side is its team's id; it goes back to the team's A or B before the teams are made again
-  for (const e of people(r)) if (e.role === "member") { const t = old.find(x => x.playerId === e.side); e.role = "player"; e.side = t && (t.side === "A" || t.side === "B") ? t.side : e.side === "A" || e.side === "B" ? e.side : null; S.saveEntry(r, e); }
-  for (const t of old) S.removeEntry(r, r.entries.indexOf(t));
-  if (!Mo.isTeamFormat(r.format)) return;
-  const vs = scrambleMatch(r.format);
-  for (const g of Mo.groupsOf(people(r))) {
-    const mine = people(r).filter(e => S.groupOf(e) === g);
-    for (const sd of vs ? ["A", "B"] : [null]) {
-      const ms = mine.filter(e => !sd || e.side === sd);
-      // a field not drawn yet is not one team of eight
-      if (!ms.length || ms.length > TEAM_MOST) continue;
-      const t = S.addTeam(r, c.n, { name: "Team", members: ms.map(e => e.playerId), tee: ms[0].tee || r.defaultTee, group: g });
-      t.squad = ms[0].squad || 0;
-      if (sd) t.side = sd;
-      refreshTeam(r, c, t);
-    }
-  }
-}
 
 /** What a group is doing now: handed in, on the course, or still to go off. */
 function groupState(r, g, slot) {
@@ -95,12 +48,6 @@ function groupState(r, g, slot) {
   if (thru) return `thru ${thru}`;
   return slot && slot.t ? (r.date === S.today() ? `due ${slot.t}` : "") : "";
 }
-
-const sideOf = (r, e) => {
-  if (e.role !== "member") return e.side;
-  const t = r.entries.find(x => x.role === "team" && (x.members || []).some(m => m === e.playerId || m === e.name));
-  return t ? t.side : null;
-};
 
 /** A knockout's odd one out: alone on their side of a group with nobody to play, so they go through without a card to score. */
 export const hasBye = (r, e) => !!e && Mo.isMatchFormat(r.format) && people(r).length > 1 && !!sideOf(r, e)
@@ -349,44 +296,6 @@ export function stillToDo(r) {
   if (!P.times.length) return ["times", "tee times not set"];
   if (others && P.sent !== drawKey(r)) return ["send", P.sent ? "draw changed since it was sent" : "draw not sent"];
   return null;
-}
-
-/**
- * Somebody new on an event: the smallest group, the shorter side of its match, the smaller team. A drawn card keeps
- * its groups: on a match already drawn, or every group of it full, or a scramble card with a team on it, they get a
- * group of their own to be placed by hand, the way the draw leaves its odd ones out: true then. A drawn fourball never
- * takes a fifth, and a drawn team is never undone by a late name. `teamed` is whether the scramble had teams before a
- * batch of names went on, so a field put on one by one is not drawn by its own first name.
- */
-export function seatOnEvent(r, c, e, teamed = r.entries.some(x => x.role === "team")) {
-  const others = people(r).filter(x => x !== e), gs = Mo.groupsOf(others), match = Mo.isMatchFormat(r.format);
-  const n = g => others.filter(x => S.groupOf(x) === g).length;
-  const scored = x => x.scores.some(v => v !== null);
-  const k = planOf(r).teams.length, onTeam = i => others.filter(x => x.squad === i).length;
-  if (k && !e.squad) e.squad = Array.from({ length: k }, (_, i) => i + 1).sort((x, y) => onTeam(x) - onTeam(y))[0];
-  const full = gs.length > 0 && gs.every(g => n(g) >= TEAM_MOST);
-  const sided = match && others.some(x => sideOf(r, x));
-  const drawn = sided && (gs.length > 1 || full || others.some(scored));
-  const playing = Mo.isTeamFormat(r.format) && teamed;
-  if (drawn || playing) {
-    e.group = (gs[gs.length - 1] || 0) + 1;
-    e.side = null;
-    S.saveEntry(r, e);
-    // never a lone golfer on a scramble card: a team of their own until they are placed
-    if (Mo.isTeamFormat(r.format)) { const t = S.addTeam(r, c.n, { name: "Team", members: [e.playerId], tee: e.tee || r.defaultTee, group: e.group }); t.squad = e.squad || 0; refreshTeam(r, c, t); }
-    toast(runsCard(r) ? `${firstName(e.name)} has no match yet: in group ${e.group} to place by hand` : `You're in group ${e.group} until whoever runs it gives you a match`, 5000);
-    return true;
-  }
-  // one group before the draw is the whole field, however many; once there are groups, a full set opens another
-  e.group = gs.length > 1 && full ? gs[gs.length - 1] + 1 : gs.length <= 1 ? gs[0] || 1 : gs.reduce((best, g) => (n(g) < n(best) ? g : best), gs[0]);
-  // sides go on as people come while the group is still a match; a bigger field waits for the draw
-  if (match) {
-    const mates = others.filter(x => S.groupOf(x) === e.group), on = sd => mates.filter(x => sideOf(r, x) === sd).length;
-    e.side = mates.length < TEAM_MOST ? (on("A") <= on("B") ? "A" : "B") : null;
-  }
-  S.saveEntry(r, e);
-  rebuildTeams(r, c);
-  return false;
 }
 
 /**

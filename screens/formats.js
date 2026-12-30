@@ -1,7 +1,7 @@
 // The ways a league is scored, in words, and what a screen asks of a society's tables (worked out in model.js).
 import * as S from "../store.js";
 import { esc, plural, safeCompute, ui, sheet, ordinal, courseTitle, fmtDate } from "../ui.js";
-import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_GROSS_CAP, ELO_MATCH_ROUND, majorSetting, eloSetting, eloTypical, MAJOR_LEAD, decidesMajor, majorMarkOf, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, apartRemoved, markTwins, inSeatOrder } from "../model.js";
+import { readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, forTable, forKind, numbered, standingsFor, computeLeaving, isMatchFormat, standings, eloStandings, GP_POINTS, ELO, ELO_WEIGHTS, ELO_GROSS_CAP, ELO_MATCH_ROUND, majorSetting, eloSetting, eloTypical, MAJOR_LEAD, decidesMajor, majorMarkOf, leagueCards, tableMembers, fmtParAvg, fix, REMOVED, inSeatOrder, FORMATS_ROUND } from "../model.js";
 // the society's tables are worked out in model.js, so a society's site reads them exactly as here
 export { MATCH_TABLES, readsMatches, GP_BASIS, MATCH_BASIS, ELO_BASIS, GROSS_KINDS, forTable, numbered, standingsFor, dayBasis, dayBoard, dayWinners, rankedDay } from "../model.js";
 
@@ -402,3 +402,8 @@ export function standingsTable(kind, Sx, g, me, cls = "") {
   return `<table class="stand ${cls}"><thead><tr><th class="pos">#</th><th class="l">Player</th><th>P</th><th>W</th><th>D</th><th>L</th><th>Up</th><th>Pts</th></tr></thead>
     <tbody>${rows.map(r => `<tr class="${mark(r)}"><td class="pos">${placeText(r)}</td><td class="l">${nameHtml(r)}</td><td>${r.played}</td><td>${r.won}</td><td>${r.drawn}</td><td>${r.lost}</td><td>${r.up > 0 ? "+" : ""}${r.up}</td><td class="acc">${r.points}</td></tr>`).join("")}</tbody></table>`;
 }
+
+export const formatLabel = k => (FORMATS_ROUND.find(f => f.key === k) || FORMATS_ROUND[0]).label;
+
+/** The format a casual card starts in: the last one picked, if it is still on offer. A society's stroke day is not. */
+export const offeredFormat = k => k !== "stroke" && FORMATS_ROUND.some(f => f.key === k) ? k : "stableford";

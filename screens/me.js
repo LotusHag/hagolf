@@ -11,12 +11,12 @@ import { fmtIndex, STAT_SWITCHES } from "../model.js";
 import { wipe } from "../idb.js";
 import { KINDS_WORDS } from "./kinds.js";
 import { sendMyLink, showMyLink } from "./people.js";
-import { keepPage, setUnits, stats } from "./mine.js";
+import { keepPage, stats } from "./mine.js";
 import { courses } from "./clubs.js";
 import { scanAnswer, answerScan } from "./course.js";
 import { CLOTH, HAIR, STANCES, BLANK, swatchOf, parseLook, lookString } from "../avatar.js";
-
-const row = (href, icon, title, sub = "") => `<a href="${href}"><span class="lead">${ICONS[icon]}<div><div class="name">${esc(title)}</div>${sub ? `<div class="muted small">${sub}</div>` : ""}</div></span><span class="chev">›</span></a>`;
+import { setUnits } from "./range.js";
+import { row } from "./mehead.js";
 
 /** Everything Hagolf keeps on this phone gone, and the app started again from the door. */
 async function clearPhone() {
@@ -28,22 +28,6 @@ async function clearPhone() {
 export function me(section) {
   if (section) return SECTIONS[section] ? SECTIONS[section]() : go("#me");
   stats();
-}
-
-/** The top of Me, above the stats: who you are, your golfer, your bag, your friends, and the way into settings. */
-export function meHead() {
-  const acct = A.account();
-  const held = F.held();
-  const clubs = S.bag().length;
-  return `${acct ? `<div class="person"><a href="#me/golfer" aria-label="Your golfer">${avatar(acct.name || "?", "big", acct.look)}</a><div class="who"><div class="name">${esc(acct.name || "No name yet")}</div>
-      <div class="handle">${acct.hi !== null && acct.hi !== undefined ? `index ${esc(fmtIndex(Number(acct.hi)))}` : "no index yet"}</div></div><a class="btn small" href="#me/account">Edit</a></div>`
-      : `<div class="card"><div class="muted small">Not signed in.</div><a class="btn primary" href="#welcome" style="margin-top:8px">Sign in</a></div>`}
-    <div class="list">
-      ${acct ? row("#me/golfer", "golf", "Your golfer", acct.look ? "" : "Make one") : ""}
-      ${row("#bag", "bag", "My bag", clubs ? "" : "Add your clubs")}
-      ${acct ? row("#people", "people", "People", held.incoming.length ? `${plural(held.incoming.length, "request")} waiting` : "") : ""}
-      ${row("#me/settings", "settings", "Settings")}
-    </div>`;
 }
 
 function settings() {

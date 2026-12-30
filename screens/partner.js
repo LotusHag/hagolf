@@ -17,7 +17,6 @@ import { fmtToPar } from "../model.js";
 import { previewPage } from "./gate.js";
 
 export const KIND_WORD = { course: "Golf course", company: "Company" };
-const card = (title, body) => `<div class="card">${title ? `<div class="name" style="margin-bottom:6px">${esc(title)}</div>` : ""}${body}</div>`;
 // a name typed as =HYPERLINK(...) would run in the partner's spreadsheet, so text that starts like a formula is quoted
 const csvCell = v => { let s = v === null || v === undefined ? "" : String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const downloadCsv = (name, rows) => saveFiles([new File([rows.map(r => r.map(csvCell).join(",")).join("\n")], `${name}.csv`, { type: "text/csv" })], name);

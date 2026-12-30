@@ -6,9 +6,9 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, ui, plural, fmtDate, courseTitle } from "../ui.js";
 import { courseOf } from "./public.js";
-import { liveBoard, formatLabel } from "./home.js";
 import { teeSheet, teamTable } from "./event.js";
-import { leftLine, nameHtml } from "./formats.js";
+import { leftLine, nameHtml, formatLabel } from "./formats.js";
+import { liveBoard } from "./liveboard.js";
 
 let sock = null, sockFor = null;
 

@@ -6,7 +6,8 @@ import * as Mo from "./model.js";
 import { isMatch, onNet, flightsIn, flightById, fromField, flightTitle, carried, FLIGHT_FORMATS, STAGE_FORMATS, ONE_ROUND, stageFormatName, isStrokeFormat } from "./plan.js";
 export * from "./plan.js";
 import { courseBy, plural, firstName } from "./ui.js";
-import { liveBoard, matchRound } from "./screens/home.js";
+import { liveBoard, matchRound } from "./screens/liveboard.js";
+import { placed } from "./places.js";
 
 // Golf Goons Rulebook Format 1: in a major, Stableford and stroke play are one round giving both titles (plan.js ONE_ROUND)
 const majorPlan = P => !!P && !!(P.major || P.fixture);
@@ -114,13 +115,6 @@ export function standing(e, f, P = planOf(e), { carry = true } = {}) {
   const out = [...rows.values()].filter(x => keep(x.key)).sort((a, b) => (!!b.holes - !!a.holes) || (decided ? a.rank - b.rank : 0)
     || score(a) - score(b) || (from.length === 1 ? a.rank - b.rank : 0) || String(a.name).localeCompare(String(b.name)));
   return placed(out, (x, y) => !!x.holes === !!y.holes && (decided ? x.cardPlace === y.cardPlace : score(x) === score(y)));
-}
-
-/** Places down a board, 1, 2, 3: a row `level` with the one above it shares its place, and both are `tied`. */
-export function placed(rows, level) {
-  rows.forEach((x, i) => { x.place = i && level(x, rows[i - 1]) ? rows[i - 1].place : i + 1; });
-  for (const x of rows) x.tied = rows.filter(y => y.place === x.place).length > 1;
-  return rows;
 }
 
 /** Whoever a flight's board leaves out, once each: on its own card or a card it adds on, the card could not rank them. */

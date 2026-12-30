@@ -4,10 +4,10 @@
 import { brandForCourse } from "../brand.js";
 import * as S from "../store.js";
 import { page, bind, esc, go, ui, plural, courseTitle, courseBy, sheet, ICONS, tip, shortDate as uiShortDate } from "../ui.js";
-import { formatLabel, formatSheet, offeredFormat } from "./home.js";
+import { formatSheet } from "./home.js";
 import { dayCardId, joinDay } from "./together.js";
 import { seriesCourse, playedMajor } from "./series.js";
-import { siteOf } from "./formats.js";
+import { siteOf, formatLabel, offeredFormat } from "./formats.js";
 import { seat, courseSwaps } from "./players.js";
 import { teeFor } from "../flights.js";
 

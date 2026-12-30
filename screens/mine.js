@@ -2,14 +2,14 @@
 // and which extras I keep. The stats are one row of tabs over the same numbers.
 import * as S from "../store.js";
 import * as A from "../auth.js";
-import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, iconBtn, shareSheet, emptyState, ordinal, sheet, formSheet, confirmSheet, figRow, plainTips } from "../ui.js";
-import { condWords, unitsSwitch, freshSession } from "./range.js";
-import { computeLeaving, fix, STAT_SWITCHES, matchWith } from "../model.js";
+import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, monthYear, scrollPos, scrollAt, roundWhere, roundClub, roundLoop, resumeHash, safeCompute, ICONS, iconBtn, shareSheet, emptyState, ordinal, sheet, formSheet, confirmSheet, plainTips } from "../ui.js";
+import { condWords, unitsSwitch, freshSession, setUnits } from "./range.js";
+import { computeLeaving, STAT_SWITCHES, matchWith } from "../model.js";
 import { myGame, gameBody, playerRing, numberRows } from "./stats.js";
-import { nineName } from "./play.js";
-import { dayBlock, nowCard, formatLabel } from "./home.js";
+import { dayBlock, nowCard } from "./home.js";
+import { formatLabel } from "./formats.js";
 import { mineImages } from "../images.js";
-import { meHead } from "./me.js";
+import { meHead } from "./mehead.js";
 
 // Every topic of my game is a page of its own, one tap from a row on Me. Putts and strokes gained were tabs of their
 // own before they became Shots, and head to head lives inside a society now: an old link still lands somewhere sensible.
@@ -133,11 +133,6 @@ function roundsList() {
 }
 
 // ---------------------------------------------------------------- my bag
-/** Metres or yards, for the bag and every hole's length; kept on the account so another phone follows. */
-export function setUnits(v) {
-  S.setSetting("units", v);
-  if (A.signedIn()) A.update({ units: v }).catch(() => {});
-}
 
 export function bagPage() {
   const clubs = S.bag(), u = S.units(), sessions = S.rangeSessions(), retired = S.retiredClubs();

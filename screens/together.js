@@ -6,10 +6,10 @@ import * as Y from "../sync.js";
 import * as F from "../social.js";
 import { page, bind, esc, go, ui, toast, firstName, courseBy, courseTitle, fmtDate, sheet, rememberIntent, resumeHash, plural, shareLink, promptSheet, parseHI, hiOk } from "../ui.js";
 import { isMatchFormat } from "../model.js";
-import { formatLabel } from "./home.js";
-import { seatOnEvent } from "./event.js";
 import { previewPage } from "./gate.js";
 import { teeFor } from "../flights.js";
+import { formatLabel } from "./formats.js";
+import { seatOnEvent } from "./eventseats.js";
 
 /** A society's day on one loop is one card, whichever phone starts it first and however offline it is. */
 export function dayCardId(leagueId, date, slug) {

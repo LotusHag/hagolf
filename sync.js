@@ -358,7 +358,7 @@ function trim(table, row) {
     else if (!same(v, b[c])) { out[c] = v; was[c] = b[c] ?? null; at[c] = moved[c] && same(moved[c].v, v) ? moved[c].at : row.updated_at; }
   }
   // what each column was changed from, and when: the server takes it whatever the clocks say while that is still so,
-  // and otherwise when it changed after the stored column did (index.js upsert)
+  // and otherwise when it changed after the stored column did (api/upsert.js upsert)
   if (Object.keys(was).length) return { ...out, _base: was, _at: at };
   if (rec) { rec.updated_at = b.updated_at; rec.dev = b.device_id; }
   return null;

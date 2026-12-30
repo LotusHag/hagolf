@@ -736,7 +736,7 @@ function ticketCard(T, P, probe, M, p, line) {
   const stubW = 2.25, hero = heroOf(probe, { w: stubW - 0.5, h: 2.4 }, 18);
   if (P.ph || hero.kind !== "logo" || hero.wide) return ticketCardFoot(T, P, probe, M, p, line, fm, card);
   // full: the stub is a column at the left, the tear runs down the card
-  const H = P.minH, cardH = H - 2 * fm, tearX = fm + stubW;
+  const H = P.minH, tearX = fm + stubW;
   const fig = new Fig(P.w, H, T);
   ticketUnder(fm, card)(fig);
   fig.line(tearX, fm + 0.3, tearX, H - fm - 0.3, T.INK_3, 1, [3, 4]);

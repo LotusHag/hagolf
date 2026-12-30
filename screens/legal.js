@@ -4,7 +4,7 @@ import * as A from "../auth.js";
 import { page } from "../ui.js";
 
 /** When the terms or the privacy policy last changed in a way that matters: a new date here is said once on Home (home.js). Keep the site's pages in step. */
-export const LEGAL_CHANGED = "25 December 2026";
+export const LEGAL_CHANGED = "30 December 2026";
 
 const back = () => (history.length > 1 ? "#home" : "#welcome");
 

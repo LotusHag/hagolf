@@ -10,12 +10,10 @@ import * as Mo from "../model.js";
 import { page, bind, esc, go, ui, toast, plural, firstName, courseBy, noCourse, parseHI, hiOk, confirmSheet, promptSheet, sheet, teeColor, shareLink, qrHtml, fmtDate, avatar, roundName, roundWhere, iconBtn, ICONS } from "../ui.js";
 import { handicapFor, scratchFor, fmtHcp, fmtIndex } from "../model.js";
 import { brandField } from "./partner.js";
-import { formatLabel } from "./home.js";
-import { readsMatches, isMajors } from "./formats.js";
-import { runsIt } from "./league.js";
-import { runsCard, runsEventCard, fixtureCard, lockedCard } from "./event.js";
+import { readsMatches, isMajors, formatLabel } from "./formats.js";
+import { runsIt, runsCard, runsEventCard, fixtureCard, lockedCard } from "./rights.js";
 import { teeFor } from "../flights.js";
-
+import { pchOf } from "./liveboard.js";
 
 // no question first: Undo is right there, and Recently deleted at the foot of Stats › Rounds brings it back for 30 days after that
 export function dropRound(rid) {
@@ -40,8 +38,6 @@ function setTypedHi(r, e, v) {
   else if (!hasHi(e) || hi !== Number(e.hi)) S.setEntryHi(r, e, hi);
   return true;
 }
-/** The course handicap a seat plays off: its own, or on a card still being played the club table's for its tee. A finished card keeps what it was played off. */
-export const pchOf = (r, e) => e.courseHandicap ?? (r.status === "done" ? null : S.getPch(e.contactId || e.playerId, r.course, e.tee));
 // one against one or two against two, each with a side; a scramble match picks sides by team
 const sidedMatch = f => f === "match" || f === "matchpts";
 export function seatInfo(r, c, e) {
@@ -375,7 +371,7 @@ export function seat(r, c, p, hi, accountId, theirs = false) {
   return e;
 }
 
-/** A course handicap the server takes: a whole number from -25 to 90 (index.js RANGES). */
+/** A course handicap the server takes: a whole number from -25 to 90 (api/shapes.js RANGES). */
 export const chOk = n => Number.isInteger(n) && n >= -25 && n <= 90;
 const CH_RANGE = "A course handicap is a whole number from -25 to 90";
 

@@ -9,10 +9,11 @@ import { page, bind, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firs
 import { handicapFor, scratchFor, stableford } from "../model.js";
 import { scoreStepper, extrasRows, mark, movePad, stepped } from "../pad.js";
 import { statTap, statStep, seedStats, penAdd } from "./extras.js";
-import { dropRound, inviteSheet, pchOf, statsPick } from "./players.js";
-import { formatLabel, liveBoard, pointsHidden } from "./home.js";
-import { nameHtml, dayIs } from "./formats.js";
-import { writesSeat, setsSeat, runsEventCard, runsCard, hasBye, fixtureCard, lockedCard } from "./event.js";
+import { dropRound, inviteSheet, statsPick } from "./players.js";
+import { nameHtml, dayIs, formatLabel } from "./formats.js";
+import { writesSeat, setsSeat, hasBye } from "./event.js";
+import { runsEventCard, runsCard, fixtureCard, lockedCard } from "./rights.js";
+import { pchOf, liveBoard, pointsHidden } from "./liveboard.js";
 
 const groupOf = rid => ui.groupFilter[rid] || 0;
 const seatNow = (r, pid) => r.entries.find(e => e.playerId === pid) || null;

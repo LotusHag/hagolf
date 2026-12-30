@@ -4,7 +4,7 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
-import { page, bind, esc, go, toast, plural, ordinal, ICONS, emptyState, sheet, promptSheet, leagueBadge } from "../ui.js";
+import { page, bind, esc, go, toast, ICONS, emptyState, sheet, promptSheet, leagueBadge } from "../ui.js";
 import { FORMAT_NAMES, leagueResults, standingsFor, standingValue, myRow, placeOrdinal, daysPlayed } from "./formats.js";
 
 export function leagues() {

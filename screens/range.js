@@ -4,7 +4,7 @@
 import * as S from "../store.js";
 import { page, bind, esc, go, plural, formSheet, confirmSheet } from "../ui.js";
 import { CONDITIONS, TEMPS, figureOf, median } from "../distances.js";
-import { setUnits } from "./mine.js";
+import * as A from "../auth.js";
 
 const isTemp = k => TEMPS.some(t => t.key === k);
 /** One temperature band at a time; the conditions tick freely. */
@@ -225,4 +225,10 @@ async function editShot(clubId, i) {
   if (v === "drop") shots.splice(i, 1); else shots[i] = [carry, total];
   setFigure(clubId, { shots });
   draw();
+}
+
+/** Metres or yards, for the bag and every hole's length; kept on the account so another phone follows. */
+export function setUnits(v) {
+  S.setSetting("units", v);
+  if (A.signedIn()) A.update({ units: v }).catch(() => {});
 }
