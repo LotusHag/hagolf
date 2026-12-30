@@ -530,7 +530,11 @@ input.efv.hi { text-align: center; font-weight: 600; }
 .ptot { display: flex; align-items: baseline; gap: 3px; }
 .ptot b { font-size: 1rem; line-height: 1; color: var(--ink); }
 .ptot small { font-size: 0.625rem; color: var(--ink3); }
-.ptot small + b { margin-left: 7px; }
+.ptot small + b, .ptgl { margin-left: 7px; }
+/* points, or to par after a tap: a thumb's height without making the row taller */
+.ptgl { position: relative; display: flex; align-items: baseline; gap: 3px; padding: 0; border: 0; background: none; cursor: pointer; }
+.ptgl::after { content: ""; position: absolute; inset: -14px -8px; }
+.ptgl b { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .phole { min-width: 38px; padding: 4px 8px; border-radius: 999px; text-align: center; font-size: 0.9375rem; line-height: 1.1;
   background: var(--green-fill); color: var(--green-ink); }
 .phole.nil { background: var(--card2); color: var(--ink3); }

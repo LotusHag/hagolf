@@ -4,7 +4,7 @@
 //
 // Both screens draw it: the scoring screen once per player, and the check screen for the hole being corrected,
 // so a number goes into a card one way and is put right the same way.
-import { hasFairway, soFar, STAT_START, waterOf } from "./model.js";
+import { hasFairway, STAT_START, waterOf } from "./model.js";
 
 /** Nested rings for under par, nested squares for over, plain ink for par: `scoreGlyph` in draw.js, in CSS. */
 export const markCls = d => d <= -2 ? "c2" : d === -1 ? "c1" : d === 0 ? "" : d === 1 ? "s1" : "s2";
@@ -81,9 +81,4 @@ export function extrasRows(c, e, i, h, kinds, asking = false) {
   return `<div class="pxtra">
     ${on.map(step).join("")}
     ${fw ? `<div class="xfw"><span class="xlab">Fairway</span><div class="xrow3">${opt("left", "←", "Missed left")}${opt("hit", "✓", "Fairway hit")}${opt("right", "→", "Missed right")}</div></div>` : ""}</div>`;
-}
-
-/** The running Stableford for one player over the holes they have actually finished. */
-export function ptsSoFar(e, info) {
-  return info ? soFar(e.scores, e.penalties, info.par, info.strokes).pts : 0;
 }

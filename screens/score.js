@@ -7,7 +7,7 @@ import * as Y from "../sync.js";
 import * as Mo from "../model.js";
 import { page, bind, esc, go, plural, courseBy, noCourse, ui, sheet, ICONS, firstName, toast, land , roundName, roundPlace} from "../ui.js";
 import { handicapFor, scratchFor, stableford } from "../model.js";
-import { scoreStepper, extrasRows, ptsSoFar, mark, stepped } from "../pad.js";
+import { scoreStepper, extrasRows, mark, stepped } from "../pad.js";
 import { statTap, statStep, seedStats, penAdd } from "./extras.js";
 import { dropRound, inviteSheet, pchOf, statsPick } from "./players.js";
 import { formatLabel, liveBoard, pointsHidden } from "./home.js";
@@ -34,20 +34,22 @@ function block(r, c, e, i, h, kinds) {
     return `<div class="prow skip" data-i="${esc(i)}"><div class="phead"><span class="pname">${esc(e.name)}</span>
       <span class="muted small">joins at hole ${c.first_hole + e.fromHole - 1}</span></div></div>`;
   const v = e.scores[h], st = info && !c.unlisted ? info.strokes[h] : 0;
-  const entered = e.scores.some(x => x !== null);
+  // the card as it stood on this hole: going back takes the totals back with it
+  const upTo = S.scoresTo(r, e, h), entered = upTo.some(x => x !== null);
   // points come off the same strokes in every format, so every card shows them beside the total; a match on strokes counts strokes
   const scored = !!info && !c.unlisted && !(Mo.isMatchFormat(r.format) && !Mo.onPoints(r.format));
   // counted the way the boards count it: a pick-up is NO_SCORE strokes, penalties on top
   const pen = Mo.penaltyStrokes(e.penalties, e.scores.length);
   const pts = !scored || v === null ? null : stableford(Mo.holeStrokes(v, pen[h]), par, info.strokes[h]);
-  const zero = e.scores.map(() => 0), t = Mo.soFar(e.scores, e.penalties, info ? info.par : zero, info ? info.strokes : zero);
+  const zero = e.scores.map(() => 0), t = Mo.soFar(upTo, e.penalties, info ? info.par : zero, info ? info.strokes : zero);
   const gross = t.gross, toPar = info ? t.gross - t.par : null;
   // with points hidden, the second number is net to par, the way stroke play is counted
   const net = scored && pointsHidden(r), byPts = scored && !net;
-  const vsPar = net ? toPar - t.shots : toPar, total = byPts ? ptsSoFar(e, info) : null;
+  const vsPar = net ? toPar - t.shots : toPar;
+  const figure = byPts && !ui.tallyPar ? `<b class="num">${t.pts}</b><small>${t.pts === 1 ? "pt" : "pts"}</small>`
+    : vsPar !== null ? `<b class="num">${Mo.fmtToPar(vsPar)}</b><small>${net ? "net" : "to par"}</small>` : "";
   const tally = !entered ? "" : `<span class="ptally">
-      <span class="ptot"><b class="num">${gross}</b><small>strokes</small>${byPts ? `<b class="num">${total}</b><small>${total === 1 ? "pt" : "pts"}</small>`
-        : vsPar !== null ? `<b class="num">${vsPar === 0 ? "E" : vsPar > 0 ? `+${vsPar}` : vsPar}</b><small>${net ? "net" : "to par"}</small>` : ""}</span>
+      <span class="ptot"><b class="num">${gross}</b><small>strokes</small>${byPts ? `<button class="ptgl" data-act="tally" aria-label="${ui.tallyPar ? `${Mo.fmtToPar(vsPar)} to par, show points` : `${plural(t.pts, "pt")}, show to par`}">${figure}</button>` : figure}</span>
       ${byPts ? (pts === null ? `<b class="phole gap" aria-hidden="true"></b>` : `<b class="phole num ${pts ? "" : "nil"}">${plural(pts, "pt")}</b>`) : ""}</span>`;
   const who = e.role === "team" ? `<small class="members">${esc(r.entries.filter(m => e.members.includes(m.playerId)).map(m => firstName(m.name)).join(" · "))}</small>` : "";
   return `<div class="prow" data-i="${esc(i)}">
@@ -313,7 +315,7 @@ export function score(rid, hArg) {
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
-    const act = b.dataset.act;
+    const act = b.dataset.act, at = [...document.querySelectorAll(".ptgl")].indexOf(b);
     // a penalty half added is let go by any other tap, and its row drawn back to the stepper
     if (ui.penAsk && act !== "pen-add" && !(act === "x-inc" && b.dataset.k === "penaltyShots")) {
       const open = r.entries.find(x => ui.penAsk === `${x.playerId}|${h}`);
@@ -323,6 +325,7 @@ export function score(rid, hArg) {
     if (act === "bag") return bagSheet(r, c, h);
     if (act === "board") { const v = await boardSheet(r, c); if (v && String(v).startsWith("gf-")) { ui.groupFilter[rid] = Number(String(v).slice(3)); delete ui.groupAuto[rid]; return score(rid, h); } return; }
     if (act === "menu") return menuSheet(r, c, h);
+    if (act === "tally") { ui.tallyPar = !ui.tallyPar; score(rid, h); return document.querySelectorAll(".ptgl")[Math.max(0, at)]?.focus(); }
     if (act === "set-par") { S.setPar(r, h, Number(b.dataset.p)); return score(rid, h); }
     if (act === "concede") {
       if (!shown.every(x => writesSeat(r, x))) return;

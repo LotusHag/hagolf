@@ -2,7 +2,7 @@
 // leagues, league-round attachments, courses added on phones, course handicaps from club tables, settings.
 // Every record carries updated_at and deleted; the queue remembers which records changed and when.
 import { DATA } from "./data.js";
-import { STAT_SWITCH_KEYS, emptyStat, blankStat, UNLISTED_TEE, playStart, missedHole, tableCounting, FORMATS_ROUND } from "./model.js";
+import { STAT_SWITCH_KEYS, emptyStat, blankStat, UNLISTED_TEE, playStart, startedOn, missedHole, tableCounting, FORMATS_ROUND } from "./model.js";
 import { mirror } from "./idb.js";
 import { crestOf, crestKey } from "./avatar.js";
 import { learn } from "./distances.js";
@@ -857,6 +857,13 @@ export const startOf = (r, e) => groupStart(r, groupOf(e));
 export function joinsLate(r, e, h) {
   const c = courseBy(r.course);
   return missedHole(h, c ? c.n : e.scores.length, e.fromHole || 1, startOf(r, e) ?? 0);
+}
+/** An entry's scores up to and with hole `h`, in the order its group walks them; the holes after it are blank. */
+export function scoresTo(r, e, h) {
+  const n = e.scores.length, seats = r.entries.filter(x => groupOf(x) === groupOf(e));
+  const first = k => seats.filter(x => (x.scores[k] ?? null) !== null).map(x => x.scoreTs[k] || "").sort()[0] ?? null;
+  const start = startOf(r, e) ?? startedOn([...Array(n).keys()].map(first)), at = k => (k - start + n) % n;
+  return e.scores.map((v, k) => at(k) <= at(h) ? v : null);
 }
 export const manyGroups = r => new Set(r.entries.map(groupOf)).size > 1;
 /** Whether a group has handed its card in. */

@@ -2517,6 +2517,25 @@ export function playStart(stamps, fallback = 0) {
 }
 
 /**
+ * The hole a card still being scored was started on, for a total that must never drop a hole: a score put right later
+ * is not taken for a start, which playStart may do. `at` is when each hole was first entered, null while it is open.
+ * With holes open it is the one after the longest open stretch; on a full card another hole than the first needs the
+ * order of entry to speak for it clearly. O(n^3) on a full card, n at most 18.
+ */
+export function startedOn(at) {
+  const n = at.length, open = h => at[(h + n) % n] === null, all = [...Array(n).keys()];
+  if (all.every(open)) return 0;
+  if (all.some(open)) {
+    const before = h => { let k = 0; while (open(h - k - 1)) k++; return k; };
+    return all.filter(h => !open(h)).reduce((a, h) => before(h) > before(a) ? h : a);
+  }
+  const wrong = s => { let k = 0; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (at[(s + i) % n] > at[(s + j) % n]) k++; return k; };
+  const best = all.slice(3).reduce((a, s) => wrong(s) < wrong(a) ? s : a, 0);
+  // a real start there puts every hole before it after every other; a scanned card, all entered at once, does not
+  return wrong(0) > best * (n - best) * 0.75 && wrong(best) * 4 < wrong(0) ? best : 0;
+}
+
+/**
  * Every run of three holes or more at par or better, read in the order each player walked them: from the hole
  * they teed off on round to the one before it (10 to 18, then 1 to 9, for a group off the tenth), and from the
  * last hole of one card into the first of their next. A hole left blank breaks a run, inside a round or at the
