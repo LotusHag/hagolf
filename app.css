@@ -522,20 +522,21 @@ input.efv.hi { text-align: center; font-weight: 600; }
 .prows { border-top: 1px solid var(--line); }
 .prow { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
 .prow.skip { opacity: .55; }
-.phead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-.pname { flex: 1 1 0; min-width: 5.5em; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 2.5rem; margin-bottom: 8px; }
+.pname { flex: 1 1 0; min-width: 0; font-size: 1rem; font-weight: 700; line-height: 1.2; overflow-wrap: break-word; }
 .pname .dots { font-style: normal; color: var(--ink3); font-size: 0.6875rem; letter-spacing: 2px; margin-left: 6px; }
 /* the card so far in quiet ink, and what this hole gave as the one green thing, always at the right edge */
-.ptally { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; }
-.ptot { display: flex; align-items: baseline; gap: 3px; }
+.ptally { flex: none; display: flex; align-items: center; gap: 8px; }
+.ptot { display: flex; gap: 4px; }
+/* a figure over its unit in a column of one width, so points and to par take the same room */
+.pfig { display: grid; justify-items: center; gap: 4px; width: 2.375rem; }
 .ptot b { font-size: 1rem; line-height: 1; color: var(--ink); }
-.ptot small { font-size: 0.625rem; color: var(--ink3); }
-.ptot small + b, .ptgl { margin-left: 7px; }
+.ptot small { font-size: 0.625rem; line-height: 1; white-space: nowrap; color: var(--ink3); }
 /* points, or to par after a tap: a thumb's height without making the row taller */
-.ptgl { position: relative; display: flex; align-items: baseline; gap: 3px; padding: 0; border: 0; background: none; cursor: pointer; }
-.ptgl::after { content: ""; position: absolute; inset: -14px -8px; }
-.ptgl b { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-.phole { min-width: 38px; padding: 4px 8px; border-radius: 999px; text-align: center; font-size: 0.9375rem; line-height: 1.1;
+.ptgl { position: relative; padding: 0; border: 0; background: none; cursor: pointer; }
+.ptgl::after { content: ""; position: absolute; inset: -8px -4px; }
+.ptgl small { color: var(--green-text); }
+.phole { min-width: 3.25rem; padding: 4px 6px; white-space: nowrap; border-radius: 999px; text-align: center; font-size: 0.9375rem; line-height: 1.1;
   background: var(--green-fill); color: var(--green-ink); }
 .phole.nil { background: var(--card2); color: var(--ink3); }
 .phole.gap { visibility: hidden; }
@@ -558,32 +559,32 @@ input.efv.hi { text-align: center; font-weight: 600; }
 
 /* the extras, on the same stepper as the score so one hand learns one control; smaller, because they are
    the second question on the hole and never the first */
-/* tiles of one shape, the fairway among them, on a second row when a phone is too narrow for 44 px each */
-.pxtra { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
-.xst, .xfw { flex: 1 1 auto; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); padding: 3px 2px 1px; text-align: center; }
-.xfw { flex-grow: 1.5; }
-/* − and + take the tile's whole height, the label lying over them, so each is 44 px without the tile growing */
-.xst { display: grid; grid-template: auto 1fr / minmax(44px, 1fr) auto minmax(44px, 1fr); align-items: center; padding: 0 0 1px; }
-.xst .xlab { grid-area: 1 / 1 / 2 / -1; padding-top: 3px; pointer-events: none; }
+/* tiles of one height on one row, the fairway among them: + above the count and − below it, each 44 px however narrow the tile */
+.pxtra { display: flex; gap: 5px; margin-top: 5px; }
+.xst, .xfw { flex: 1 1 0; min-width: 0; height: 100px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); padding: 3px 2px 1px; text-align: center; }
+.xfw { flex: 0 0 100px; }
+/* the label and the count lie over the two buttons, which share the tile between them */
+.xst { position: relative; display: grid; grid-template: 54px 44px / 1fr; padding: 0; }
+.xst .xlab { position: absolute; inset: 3px 0 auto; pointer-events: none; }
 .xrow { display: contents; }
-.xrow3 { display: grid; grid-template-columns: repeat(3, minmax(44px, 1fr)); gap: 2px; }
 .xlab { display: block; font-size: 0.5625rem; color: var(--ink3); font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
-.xb { grid-area: 1 / 1 / 3 / 2; align-self: stretch; min-height: 46px; border: 0; background: none; color: var(--ink2); font-size: 1.1875rem; line-height: 1; padding: 0.75rem 0 0; }
-.xv ~ .xb { grid-column: 3; }
+.xb { grid-area: 1 / 1; border: 0; background: none; color: var(--ink2); font-size: 1.1875rem; line-height: 1; padding: 6px 0 0; }
+.xb[data-act="x-dec"] { grid-area: 2 / 1; padding: 16px 0 0; }
 .xb:active { color: var(--green); }
-.xv { grid-area: 2 / 2; position: relative; display: inline-grid; place-items: center; justify-self: center; width: 24px; height: 24px; line-height: 1;
+.xv { position: absolute; left: 50%; top: 57px; transform: translate(-50%, -50%); pointer-events: none; display: inline-grid; place-items: center; width: 24px; height: 24px; line-height: 1;
   font-size: 0.9375rem; color: var(--ink3); border: 1.5px solid transparent; border-radius: 50%; }
 .xv.on { color: var(--ink); font-weight: 600; }
 /* the card's notation carried onto the greens: the ordinary two-putt rings once, anything better rings twice */
 .xv.r1 { color: var(--sc-birdie-ink); border-color: var(--sc-birdie); }
 .xv.r2 { color: var(--sc-birdie-ink); border-color: var(--sc-birdie); box-shadow: 0 0 0 1.5px var(--card), 0 0 0 3px var(--sc-birdie); }
-/* sand and penalties start at nothing, and nothing is a dash, not a nought to be read as a number */
+/* sand and penalties start at nothing: a quiet 0, as a dash over the − would read as an equals sign */
 .xv.none { color: var(--ink3); font-weight: 500; }
 /* the standard answer, shown before the hole is scored: there to be read, not yet written down */
 .xv.soft { color: var(--ink3); font-weight: 400; border-color: var(--line2); box-shadow: none; }
 /* a penalty asks where it went, in the stepper's place; the ones in the water ride the count as a drop */
-.xrow2 { grid-area: 1 / 1 / 3 / -1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; }
-.xrow2 .xfwb { display: flex; align-items: center; justify-content: center; gap: 2px; min-height: 44px; padding-top: 0.75rem; font-size: 0.75rem; letter-spacing: .3px; }
+.xrow2 { grid-area: 1 / 1 / 3 / 2; display: grid; grid-template-rows: 54px 44px; }
+.xrow2 .xfwb { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 0.75rem; }
+.xrow2 .xfwb:first-child { padding-top: 12px; }
 .xrow2 svg, .xwet svg { width: 8px; height: 10px; fill: currentColor; }
 .xrow2 .xfwb:first-child { color: var(--sc-bogey-ink); }
 .xwet { position: absolute; left: calc(100% - 2px); top: -3px; display: flex; align-items: center; gap: 1px;
@@ -592,15 +593,31 @@ input.efv.hi { text-align: center; font-weight: 600; }
   background: none; color: var(--ink3); font-size: 0.9375rem; font-weight: 700; line-height: 1; }
 .xfwb:active { background: var(--card2); }
 .xfwb.on { border-color: var(--green); background: var(--green-soft); color: var(--green-text); }
-/* the fairway's three take the tile's whole height too, the label over them; what is picked is drawn round the glyph alone */
-.xfw { display: grid; padding: 0 1px 1px; }
-.xfw .xlab, .xfw .xrow3 { grid-area: 1 / 1; }
-.xfw .xlab { align-self: start; padding-top: 3px; pointer-events: none; z-index: 1; }
-.xrow3 .xfwb, .xrow3 .xfwb.on { min-height: 46px; padding-top: 0.875rem; border: 0; background: none; }
-.xrow3 .xfwb span { display: grid; place-items: center; height: 28px; border: 1px solid transparent; border-radius: var(--r-xs); }
-.xrow3 .xfwb.on span { border-color: var(--green); background: var(--green-soft); }
-.xrow3 .xfwb.soft { color: var(--ink3); }
-.xrow3 .xfwb.soft span { border-color: var(--line2); background: none; }
+/* the fairway from the tee: each side's button is the tile's whole wedge on that side, the picked one drawn round its glyph alone */
+.xfw { position: relative; padding: 0; }
+.xfw .xlab { position: absolute; inset: 3px 0 auto; z-index: 1; pointer-events: none; }
+.xfw .xlab.miss { color: var(--ink); }
+.xpad .xfwb, .xpad .xfwb.on { position: absolute; inset: 0; border: 0; border-radius: 0; background: none; }
+.xpad .long { clip-path: polygon(0 0, 100% 0, 68% 44%, 32% 44%); }
+.xpad .short { clip-path: polygon(0 100%, 100% 100%, 68% 70.5%, 32% 70.5%); }
+.xpad .left { clip-path: polygon(0 0, 32% 44%, 32% 70.5%, 0 100%); }
+.xpad .right { clip-path: polygon(100% 0, 68% 44%, 68% 70.5%, 100% 100%); }
+.xpad .hit { clip-path: inset(44% 32% 29.5%); }
+.xpad .xfwb span { position: absolute; left: 50%; top: 57px; width: 26px; height: 26px; margin: -13px; display: grid; place-items: center; border: 1px solid transparent; border-radius: var(--r-xs); }
+.xpad .long span { top: 30px; }
+.xpad .short span { top: 84px; }
+.xpad .left span { left: 17px; }
+.xpad .right span { left: calc(100% - 17px); }
+.xpad svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: var(--icap); stroke-linejoin: var(--ijoin); }
+.xpad .left svg { transform: rotate(-90deg); }
+.xpad .right svg { transform: rotate(90deg); }
+.xpad .short svg { transform: rotate(180deg); }
+.xpad .xfwb.on span { border-color: var(--green); background: var(--green-soft); }
+.xpad .xfwb.soft { color: var(--ink3); }
+.xpad .xfwb.soft span { border-color: var(--line2); background: none; }
+/* the wedge would cut the ring off, so it goes round the glyph */
+.xpad .xfwb:focus-visible { outline: none; }
+.xpad .xfwb:focus-visible span { outline: 2px solid var(--green); outline-offset: -1px; }
 
 /* the hole sheet: everything that is reference rather than scoring */
 /* a match card's board: the players take the width, who leads in bold, the score a short column at the right */

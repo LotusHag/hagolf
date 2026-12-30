@@ -17,6 +17,14 @@ import { writesSeat, setsSeat, runsEventCard, runsCard, hasBye, fixtureCard, loc
 const groupOf = rid => ui.groupFilter[rid] || 0;
 const seatNow = (r, pid) => r.entries.find(e => e.playerId === pid) || null;
 const rowOf = pid => [...document.querySelectorAll(".prow")].find(el => el.dataset.i === pid) || null;
+/** Every golfer's heading is one height: a name too long for it is set smaller, never cut off, and only grows the row at the smallest size. */
+const fitNames = (els = document.querySelectorAll(".phead")) => {
+  for (const head of els) {
+    const name = head.querySelector(".pname"), room = parseFloat(getComputedStyle(head).minHeight);
+    name.style.fontSize = "";
+    for (let px = parseFloat(getComputedStyle(name).fontSize); name.offsetHeight > room && px > 11;) name.style.fontSize = `${px = Math.max(11, px - 1)}px`;
+  }
+};
 /** The card as the model reads it, one group of it when `g` is given: on a card of several groups each plays its own match. */
 const groupRound = (r, g) => { const m = { ...S.toModelRound(r), final: false }; if (g) m.entries = m.entries.filter(e => (e.group || 1) === g); return m; };
 const infoFor = (r, c, e) => {
@@ -46,10 +54,10 @@ function block(r, c, e, i, h, kinds) {
   // with points hidden, the second number is net to par, the way stroke play is counted
   const net = scored && pointsHidden(r), byPts = scored && !net;
   const vsPar = net ? toPar - t.shots : toPar;
-  const figure = byPts && !ui.tallyPar ? `<b class="num">${t.pts}</b><small>${t.pts === 1 ? "pt" : "pts"}</small>`
-    : vsPar !== null ? `<b class="num">${Mo.fmtToPar(vsPar)}</b><small>${net ? "net" : "to par"}</small>` : "";
+  const fig = (n, unit) => `<b class="num">${n}</b><small>${unit}</small>`;
+  const figure = byPts && !ui.tallyPar ? fig(t.pts, t.pts === 1 ? "pt" : "pts") : vsPar !== null ? fig(Mo.fmtToPar(vsPar), net ? "net" : "to par") : "";
   const tally = !entered ? "" : `<span class="ptally">
-      <span class="ptot"><b class="num">${gross}</b><small>strokes</small>${byPts ? `<button class="ptgl" data-act="tally" aria-label="${ui.tallyPar ? `${Mo.fmtToPar(vsPar)} to par, show points` : `${plural(t.pts, "pt")}, show to par`}">${figure}</button>` : figure}</span>
+      <span class="ptot"><span class="pfig">${fig(gross, "strokes")}</span>${byPts ? `<button class="pfig ptgl" data-act="tally" aria-label="${ui.tallyPar ? `${Mo.fmtToPar(vsPar)} to par, show points` : `${plural(t.pts, "pt")}, show to par`}">${figure}</button>` : figure && `<span class="pfig">${figure}</span>`}</span>
       ${byPts ? (pts === null ? `<b class="phole gap" aria-hidden="true"></b>` : `<b class="phole num ${pts ? "" : "nil"}">${plural(pts, "pt")}</b>`) : ""}</span>`;
   const who = e.role === "team" ? `<small class="members">${esc(r.entries.filter(m => e.members.includes(m.playerId)).map(m => firstName(m.name)).join(" · "))}</small>` : "";
   return `<div class="prow" data-i="${esc(i)}">
@@ -279,6 +287,10 @@ export function score(rid, hArg) {
   SEEN.set(here, now);
   page(roundName(r), body, { back: "#home", bar, sub: [dayIs(r, true), dayIs(r, true) && formatLabel(r.format) === formatLabel("stableford") ? "" : formatLabel(r.format), roundPlace(r, c)].filter(Boolean).join(" · "), bell: false, keepScroll: again,
     actions: `<button class="iconbtn" data-act="bag" aria-label="My bag">${ICONS.bag}</button><button class="iconbtn" data-act="board" aria-label="The board">${ICONS.table}</button><button class="iconbtn" data-act="menu" aria-label="More">${ICONS.more}</button>` });
+  fitNames();
+  // the theme's own font can arrive after the first measure, and a turned phone has another width
+  document.fonts?.ready.then(() => fitNames());
+  window.onresize = () => fitNames();
 
   const remark = () => {
     const chip = document.querySelector(`.holestrip [data-h="${h}"]`);
@@ -292,7 +304,7 @@ export function score(rid, hArg) {
   };
   const refresh = e => {
     const el = rowOf(e.playerId);
-    if (el) el.outerHTML = block(r, c, e, e.playerId, h, kinds);
+    if (el) { el.outerHTML = block(r, c, e, e.playerId, h, kinds); fitNames(rowOf(e.playerId).querySelectorAll(".phead")); }
     now[e.playerId] = e.scores[h];
     remark();
   };

@@ -1008,7 +1008,7 @@ export const STAT_KEYS = STAT_KINDS.map(k => k.key);
 export const STAT_SWITCHES = STAT_KINDS.filter(k => !k.derived);
 export const STAT_SWITCH_KEYS = STAT_SWITCHES.map(k => k.key);
 
-/** The ways a fairway can be missed. The app writes `hit` or `miss`; the rest are for a card read off paper. */
+/** The ways a fairway can be missed. An old `miss` has no side. */
 export const FAIRWAY_MISSES = ["left", "right", "short", "long"];
 const isMiss = f => f !== null && f !== undefined && f !== "hit";
 
@@ -1223,13 +1223,13 @@ export function statReadings(x, { per18 = false } = {}) {
   if (x.gir) rate("gir", x.gir.hit, x.gir.holes, { title: "Greens in regulation", label: "greens in regulation", short: "GIR", group: "striking", min: 4 });
   if (x.fairway) {
     rate("fairway", x.fairway.hit, x.fairway.holes, { title: "Fairways hit", label: "fairways hit", short: "Fairways", group: "striking", min: 4 });
-    const L = x.fairway.misses.left, R = x.fairway.misses.right;
+    const { left: L, right: R, long, short } = x.fairway.misses;
     // A count of each side, never a headline: it has no single number to compare and it is the widest thing
     // a tile is ever asked to hold, so it goes where there is room for it.
     if (L + R >= 4) num("fairwayMiss", null, {
       title: "Where the tee shot misses", short: "Misses", group: "striking", deep: true, big: `${L}L · ${R}R`,
       label: L === R ? "missed both ways" : `misses mostly ${L > R ? "left" : "right"}`,
-      sub: `${L + R} tee shot${s(L + R)} missed` });
+      sub: `${L + R + long + short} tee shot${s(L + R + long + short)} missed${long ? `, ${long} long` : ""}${short ? `, ${short} short` : ""}` });
   }
   if (x.fromFairway) {
     const f = x.fromFairway;

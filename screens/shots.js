@@ -64,8 +64,7 @@ function sgSection(sg, who) {
 
 // ---------------------------------------------------------------- off the tee
 /** Where the tee shots went, fanned out from the tee: the longer the arm, the more often the ball went that way. */
-function teeFan(hit, left, right) {
-  const total = hit + left + right;
+function teeFan(hit, left, right, total) {
   if (!total) return "";
   const W = 300, R = 118, H = R + 50, cx = W / 2, cy = H - 8, r0 = 30;
   const arms = [["left", left, -62, -22], ["hit", hit, -20, 20], ["right", right, 22, 62]];
@@ -90,15 +89,17 @@ function teeFan(hit, left, right) {
 function teeSection(x) {
   const f = x.fairway;
   if (!f || f.holes < 4) return "";
-  const L = f.misses.left, R = f.misses.right, sideless = f.holes - f.hit - L - R;
+  const L = f.misses.left, R = f.misses.right, { long, short } = f.misses, sideless = f.vague, seen = f.holes - sideless;
+  const depth = [["long", long], ["short", short]].filter(([, n]) => n).map(([w, n]) => `${pctOf(n, seen)}% ${w}`).join(" · ");
   const bias = L + R < 4 ? "" : Math.abs(L - R) <= Math.max(1, (L + R) * 0.15) ? "Misses go both ways."
     : `Misses go ${L > R ? "left" : "right"}: ${Math.max(L, R)} of ${L + R}.`;
   const ff = x.fromFairway;
-  return `${h2tip("Off the tee", `<p>Every par 4 and par 5 where the tee shot was kept: on the fairway, or missed left or right. A par 3 has no fairway, so it is never asked.</p>
+  return `${h2tip("Off the tee", `<p>Every par 4 and par 5 where the tee shot was kept: on the fairway, or missed left, right, long or short. A par 3 has no fairway, so it is never asked.</p>
       <p><b>From the fairway</b> and <b>GIR after hitting the rough</b> are how often the green was then hit in regulation, which is what finding the fairway is worth to you.</p>${sideless > 0 ? `<p>${plural(sideless, "miss", "misses")} kept without a side ${sideless === 1 ? "is" : "are"} left out of the fan.</p>` : ""}`, "tee")}
     <div class="card">
       ${leads([lead(fmtPct(f.pct), "fairways hit", `${f.hit} of ${f.holes}`)])}
-      ${teeFan(f.hit, L, R)}
+      ${teeFan(f.hit, L, R, seen)}
+      ${depth ? `<p class="small center" style="margin:4px 0 0">${depth}</p>` : ""}
       ${bias ? `<p class="muted small center" style="margin:4px 0 0">${esc(bias)}</p>` : ""}
       ${ff ? `<div class="subhead">Greens hit after it</div>${meter("From the fairway", ff.hit.gir, ff.hit.holes, "up")}${meter("GIR after hitting the rough",ff.miss.gir, ff.miss.holes)}` : ""}
     </div>`;

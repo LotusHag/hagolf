@@ -76,7 +76,7 @@ export function seedStats(r, e, h, c, kinds) {
   if (Object.keys(patch).length) S.setStat(r, e, h, patch);
 }
 
-// The fairway is the one extra that is a side rather than a count, so it keeps its three chips and this tap.
+// The fairway is a side rather than a count. A second tap on a side is back to the middle, on the middle it is not kept.
 export function statTap(r, e, h, act, b) {
   const v = e.stats[h] || {};
   if (act === "st-putt") {
@@ -84,7 +84,7 @@ export function statTap(r, e, h, act, b) {
     if (want === 4) return S.setStat(r, e, h, { putts: cur !== null && cur >= 4 ? (cur >= 9 ? null : cur + 1) : 4 });
     return S.setStat(r, e, h, { putts: cur === want ? null : want });
   }
-  if (act === "st-fw") { const want = b.dataset.v; return S.setStat(r, e, h, { fairway: v.fairway === want ? null : want }); }
+  if (act === "st-fw") { const want = b.dataset.v; return S.setStat(r, e, h, { fairway: v.fairway !== want ? want : want === "hit" ? null : "hit" }); }
   const k = b.dataset.k;
   if (k === "penaltyShots") { const n = v.penaltyShots ?? 0; return S.setStat(r, e, h, { penaltyShots: n >= 3 ? null : n + 1 }); }
   if (k === "bunker") return S.setStat(r, e, h, { bunker: v.bunker ? null : true });
