@@ -4,7 +4,7 @@
 import { brandForCourse } from "../brand.js";
 import * as S from "../store.js";
 import { page, bind, esc, go, ui, plural, courseTitle, courseBy, sheet, ICONS, shortDate as uiShortDate } from "../ui.js";
-import { formatSheet } from "./home.js";
+import { formatSheet } from "./log.js";
 import { dayCardId, joinDay } from "./together.js";
 import { seriesCourse, playedMajor } from "./series.js";
 import { siteOf, formatLabel, offeredFormat } from "./formats.js";

@@ -1020,7 +1020,7 @@ async function splitSheet(e, P, rid) {
 function series(id, tab = null) {
   const e = S.getEvent(id);
   // drawn again after a sync took it away: say so where the page was, rather than send the phone elsewhere
-  if (!e) return page("An event", `<p class="muted">This event is not here any more: whoever ran it may have cancelled it.</p><a class="btn" href="#home">Back to Play</a>`, { back: "#home", bell: false });
+  if (!e) return page("An event", `<p class="muted">This event is not here any more: whoever ran it may have cancelled it.</p><a class="btn" href="#home">Back</a>`, { back: "#home", bell: false });
   // a society fixture's field, cards and seating are the society site's: its organisers change a major's stages, nothing else
   const P = Fl.planOf(e), field = S.fieldOf(id), taking = playing(id).length, fixture = fixtureEvent(e), past = S.playedEvent(e), runs = runsField(e), place = S.myPlace(id);
   const g = e.leagueId ? S.getLeague(e.leagueId) : null;

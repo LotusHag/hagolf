@@ -4,8 +4,9 @@ import * as S from "../store.js";
 import * as A from "../auth.js";
 import * as N from "../notify.js";
 import * as F from "../social.js";
-import { page, bind, esc, go, toast, firstName, ICONS, emptyState, sheet, promptSheet, leagueBadge } from "../ui.js";
+import { page, bind, redraw, esc, go, toast, firstName, ICONS, emptyState, sheet, promptSheet, leagueBadge } from "../ui.js";
 import { FORMAT_NAMES, leagueResults, standingsFor, standingValue, myRow, placeOrdinal, daysPlayed } from "./formats.js";
+import { haveLink } from "./log.js";
 
 export function leagues() {
   const me = S.me();
@@ -24,7 +25,7 @@ export function leagues() {
     ${invites.length ? `<h2>Invitations</h2><div class="list">${invites.map(n => `<div><span class="lead">${ICONS.mail}<div><div class="name">${esc(n.league_name)}</div><div class="muted small">${n.actor_name ? `${esc(n.actor_name)} invited you` : "You are invited"}</div></div></span>
       <span class="btnrow" style="margin:0;flex:none"><button class="btn small primary" data-act="accept" data-token="${esc(n.token)}" data-key="${esc(N.keyOf(n))}">Join</button><button class="btn small" data-act="decline" data-token="${esc(n.token)}" data-key="${esc(N.keyOf(n))}">No</button></span></div>`).join("")}</div>` : ""}
     ${rows ? `<div class="list">${rows}</div>` : emptyState("trophy", "No societies yet", "A society is a running table over the rounds added to it.")}
-    <div class="btnrow"><button class="btn" data-act="new">${ICONS.plus} New society</button></div>`, { back: "", tabs: "leagues" });
+    <div class="btnrow"><button class="btn" data-act="new">${ICONS.plus} New society</button></div>`, { tabs: "home" });
   bind(async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
@@ -43,6 +44,18 @@ export function leagues() {
       leagues();
     }
   });
+}
+
+/** The societies I am in, from the name at the top of the one on screen, and the two ways into another. */
+export async function societySheet(here) {
+  const row = (key, lead, name, on = false) => `<button data-sheet="${esc(key)}"${on ? ` class="on" aria-current="true"` : ""}><span class="lead">${lead}<div class="name">${esc(name)}</div></span>${on ? ICONS.check : ""}</button>`;
+  const v = await sheet({ title: "Your societies", body: `<div class="list socs">${S.leagues().map(g => row(`g:${g.id}`, leagueBadge(g), g.name, g.id === here)).join("")}
+    ${row("new", ICONS.plus, "New society")}${row("link", ICONS.link, "Join with a link")}</div>` });
+  if (v === "new") return newLeagueSheet();
+  if (v === "link") return haveLink();
+  if (!v || v === `g:${here}`) return;
+  S.setSetting("homeLeague", v.slice(2));
+  if (["", "#home"].includes(location.hash)) redraw(); else go("#home");
 }
 
 /** Name it, done: it starts with the standard tables, and everything else lives under its Settings. `brand` presets a partner's look. */
@@ -66,5 +79,7 @@ export async function newLeagueSheet(brand = null) {
       f.addEventListener("submit", ev => { ev.preventDefault(); submit(); });
       el.querySelector("[data-sheet=ok]").addEventListener("click", ev => { ev.stopPropagation(); submit(); });
     } });
-  if (made) go(`#league/${made.id}`);
+  if (!made) return;
+  S.setSetting("homeLeague", made.id);
+  go(`#league/${made.id}`);
 }

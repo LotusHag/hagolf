@@ -125,7 +125,7 @@ export async function joinCard(code, pick = null) {
   page("Join a card", `<p class="muted center">Opening the card…</p>`, { back: "#home", bell: false });
   let info;
   try { info = await A.api(`/round/invite/${encodeURIComponent(code)}`); } catch (e) {
-    return page("Join a card", `<div class="banner warn">${esc(e.message)}</div><a class="btn" href="#home">Back to Play</a>`, { back: "#home" });
+    return page("Join a card", `<div class="banner warn">${esc(e.message)}</div><a class="btn" href="#home">Back</a>`, { back: "#home" });
   }
   const mine = info.seats.find(s => s.mine);
   page("Join a card", `${cardHead(info.round)}

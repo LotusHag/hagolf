@@ -6,7 +6,7 @@ import { page, bind, esc, go, toast, ui, plural, firstName, fmtDate, shortDate, 
 import { condWords, unitsSwitch, freshSession, setUnits } from "./range.js";
 import { computeLeaving, STAT_SWITCHES, matchWith } from "../model.js";
 import { myGame, gameBody, playerRing, numberRows } from "./stats.js";
-import { dayBlock, nowCard } from "./home.js";
+import { dayBlock, nowCard } from "./front.js";
 import { formatLabel } from "./formats.js";
 import { mineImages } from "../images.js";
 import { meHead, meTabs, meFrame } from "./mehead.js";
@@ -43,7 +43,7 @@ export function stats(view, topic) {
   if (view === "rounds") return roundsList();
   if (view === "t" && PAGES[t]) return topicPage(t);
   const game = myGame(), { p } = game;
-  page("Me", `
+  page("Stats", `
     ${meTabs("")}
     ${meHead()}
     ${p ? `${playerRing(p)}${myRows(p)}`
@@ -113,7 +113,7 @@ function roundsList() {
   const list = shown.filter(hit);
   // a round of an event that was called off went with the event: it is not this phone's to bring back
   const gone = S.recentlyDeleted().filter(r => (r.status !== "done" || S.iPlayed(r)) && !(r.eventId && !S.getEvent(r.eventId)));
-  page("Me", `
+  page("Stats", `
     ${meTabs("rounds")}
     ${open.map(nowCard).join("")}
     <div class="filter mini"><button data-act="rf" data-v="all" class="${f === "all" ? "on" : ""}">All</button><button data-act="rf" data-v="mine" class="${f === "mine" ? "on" : ""}">Mine</button><button data-act="rf" data-v="shared" class="${f === "shared" ? "on" : ""}">Shared</button></div>
@@ -142,7 +142,7 @@ export function bagPage() {
     return `<button data-act="club" data-id="${esc(c.club_id)}"><div><div class="name">${esc(S.clubLabel(c, clubs))}</div>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</div>
       <span class="num bagnum">${k.carry ? S.lengthIn(k.carry) : "–"}<small>${k.total ? ` / ${S.lengthIn(k.total)}` : ""} ${u}</small></span></button>`;
   };
-  page("Me", `
+  page("Stats", `
     ${meTabs("bag")}
     ${unitsSwitch()}
     ${clubs.length ? `<button class="btn primary wide" data-act="log">Log a range session</button>

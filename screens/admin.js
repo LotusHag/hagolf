@@ -8,7 +8,7 @@ import { DATA } from "../data.js";
 import { page, bind, esc, go, toast, ui, plural, leagueBadge, fmtDate, ago, sheet, confirmSheet, saveFiles, slugFile, subtabs, sect, roundWhere } from "../ui.js";
 import { previewPage } from "./gate.js";
 import { KIND_WORD } from "./partner.js";
-import { refusalText } from "./home.js";
+import { refusalText } from "./front.js";
 import { REASONS } from "../reasons.js";
 
 const DESK = [["requests", "Course requests"], ["reports", "Reports"], ["people", "Look up"], ["scans", "Scans"], ["partners", "Partners"], ["enquiries", "Enquiries"], ["phone", "This phone"]];

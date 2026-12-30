@@ -423,7 +423,8 @@ export const TROPHIES = {
   bunker: I(`<path d="M4.5 10h10l-1.5 11.5H6z"/><path d="M6 10a3.5 3.5 0 0 1 7 0"/><path d="M19 2.5v11"/><path d="M17 13.5h4l-.6 4.5a1.4 1.4 0 0 1-2.8 0z"/>`),
   blowups:I(`<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="m12.6 4-1.4 2.4 1.8 1.4-1.3 2.4"/><path d="M8 6H5a3 3 0 0 0 3 4"/><path d="M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4"/><path d="M8 21h8"/><path d="M9 17h6v4"/>`),
 };
-export const TABS = [["home", "#home", "Play", "golf"], ["leagues", "#leagues", "Societies", "leagues"], ["me", "#me", "Me", "me"]];
+// the two tabs, with + Log between them (app.js opens its sheet)
+export const TABS = [["home", "#home", "Society", "trophy"], ["me", "#me", "Stats", "chart"]];
 
 // ---------------------------------------------------------------- the page shell
 let toastTimer = null;
@@ -435,18 +436,21 @@ export const whileShown = () => ({ signal: shownFor.signal });
 /**
  * One screen. A top-level screen (tabs given) carries the brand, the bell and the gear; a sub-screen carries a back arrow
  * and a title. `actions` are extra header buttons, `bar` a fixed action bar instead of the tabs, `bare` the
- * gate (no chrome at all). `inPlace` names the screen: drawn again under the same name, only what differs changes. A screen with no `back` and a `tabs` key is top level and gets the centred masthead.
+ * gate (no chrome at all). `pick` is a title of its own that opens something. `inPlace` names the screen: drawn again under the same name, only what differs changes. A screen with no `back` and a `tabs` key is top level and gets the centred masthead.
  */
-export function page(title, body, { back = "#home", bar = "", sub = "", tabs = null, brand = false, keepScroll = false, bare = false, actions = "", bell = true, wide = false, inPlace = null } = {}) {
+export function page(title, body, { back = "#home", bar = "", sub = "", tabs = null, brand = false, keepScroll = false, bare = false, actions = "", bell = true, wide = false, inPlace = null, pick = "" } = {}) {
   drawn = true;
   const y = keepScroll ? scrollPos() : 0;
   const badge = N.actionable();
-  const nav = tabs ? `<nav class="tabs">${TABS.map(([k, h, l, ic]) => `<a href="${h}" class="${k === tabs ? "on" : ""}">${ICONS[ic]}${l}${tabBadge(k) ? `<span class="n">${tabBadge(k)}</span>` : ""}</a>`).join("")}</nav>` : "";
+  const tab = ([k, h, l, ic]) => `<a href="${h}" class="${k === tabs ? "on" : ""}">${ICONS[ic]}${l}${tabBadge(k) ? `<span class="n">${tabBadge(k)}</span>` : ""}</a>`;
+  const nav = tabs ? `<nav class="tabs">${tab(TABS[0])}<button type="button" class="logkey" data-act="log">${ICONS.plus}Log</button>${tab(TABS[1])}</nav>` : "";
   const bellBtn = bell && A.signedIn() ? `<a class="iconbtn ${location.hash === "#updates" ? "on" : ""}" href="#updates" aria-label="Updates">${ICONS.bell}${badge ? `<span class="n">${badge}</span>` : N.unread() ? `<span class="n quiet">${N.unread()}</span>` : ""}</a>` : "";
   const gearBtn = "";
   // a top-level screen (a tab, nothing to go back to) carries the masthead: the title centred between the
   // bell and the gear. Everything reached from one keeps the back arrow and a title on the left.
-  const head = !back && tabs
+  const head = pick
+    ? `<header class="top soc"><h1 class="ttl">${pick}</h1><div class="acts">${actions}${bellBtn}</div></header>`
+    : !back && tabs
     ? `<header class="top mast"><div class="acts">${bellBtn}</div>
       <div class="ttl">${brand ? `<div class="wordmark" role="heading" aria-level="1">Hagolf</div>` : `<h1>${esc(title)}</h1>`}${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
       <div class="acts end">${actions}${gearBtn}</div></header>`
@@ -852,6 +856,7 @@ export const themeForRound = rid => B.brandTheme(B.brandOfRound(rid)) || S.leagu
 const ROUND_SCREENS = ["players", "score", "review", "attach"];
 export function themeHere() {
   const [name, arg] = location.hash.replace(/^#/, "").split("/");
+  if (!name || name === "home") return themeFor(S.homeLeague());
   if (arg && name === "league") return themeFor(S.getLeague(arg));
   if (arg && ROUND_SCREENS.includes(name)) return themeForRound(arg);
   return appTheme();

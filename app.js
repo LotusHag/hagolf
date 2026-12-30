@@ -8,6 +8,7 @@ import * as B from "./brand.js";
 import { applyBrand, toast, atDoor, TABS } from "./ui.js";
 import { route } from "./router.js";
 import { home } from "./screens/home.js";
+import { logSheet } from "./screens/log.js";
 
 const onHome = () => !location.hash || location.hash === "#home";
 
@@ -47,6 +48,8 @@ Y.onChange(({ changed, status }) => {
 });
 S.setOnSave(Y.schedulePush);
 
+document.addEventListener("click", ev => { if (ev.target.closest("nav.tabs [data-act=log]")) logSheet(); });
+
 // Landing on a tab is when you look to see what changed, so it fetches; only on navigation, since route() also
 // runs after every pull that changed something and syncing there would loop.
 const onTab = () => { const h = location.hash || "#home"; return TABS.some(([, href]) => href === h); };
@@ -55,7 +58,7 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); window
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").then(reg => {
     const watch = w => w && w.addEventListener("statechange", () => {
-      if (w.state === "installed" && navigator.serviceWorker.controller) { window.__updateReady = true; window.__updateWorker = w; toast("New version ready: go Home and tap the banner", 4000); if (onHome()) home(); }
+      if (w.state === "installed" && navigator.serviceWorker.controller) { window.__updateReady = true; window.__updateWorker = w; toast("New version ready: open Society and tap the banner", 4000); if (onHome()) home(); }
     });
     watch(reg.installing);
     reg.addEventListener("updatefound", () => watch(reg.installing));

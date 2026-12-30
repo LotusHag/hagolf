@@ -319,7 +319,7 @@ async function joinEvent(r, c) {
 // ---------------------------------------------------------------- the page
 export function event(rid) {
   const r = S.getRound(rid);
-  if (!r) return page("An event", `<p class="muted">This card is not here any more: whoever ran the event may have cancelled it.</p><a class="btn" href="#home">Back to Play</a>`, { back: "#home", bell: false });
+  if (!r) return page("An event", `<p class="muted">This card is not here any more: whoever ran the event may have cancelled it.</p><a class="btn" href="#home">Back</a>`, { back: "#home", bell: false });
   if (!r.event) return go("#home");
   const c = courseBy(r.course);
   if (!c) return noCourse(r);
